@@ -3549,6 +3549,25 @@
       }
     },
     {
+      "name": "full-stdout",
+      "component": "C13",
+      "a": [
+        "sh",
+        "{root}/tests/port/cli/full.sh",
+        "{bmb}",
+        "{root}/tests/port/sat/lint.bmb"
+      ],
+      "b": [
+        "sh",
+        "{root}/tests/port/cli/full.sh",
+        "{build:stage1}",
+        "{root}/tests/port/sat/lint.bmb"
+      ],
+      "inputs": {
+        "none": true
+      }
+    },
+    {
       "name": "dump-runtime",
       "component": "C8",
       "a": [

@@ -855,7 +855,7 @@ mod mcp {
         json::Value::Object(kv)
     }
 
-    #[summary("Serves standard input and output until the end of input (stage0 serve): one response line per request, written out before the next line is read; with --stats, the counts of the front-end cache on standard error after each reply. The error is that of a line that cannot be read")]
+    #[summary("Serves standard input and output until the end of input (stage0 serve): one response line per request, written out before the next line is read; with --stats, the counts of the front-end cache on standard error after each reply. The error is that of a line that cannot be read; a reply that cannot be written ends the process in the output check of the runtime, as stage0 ends in stdout_failed (141 for a closed pipe, otherwise one line on standard error and 101)")]
     #[effects(alloc, io, nondet)]
     fn serve(root: &str, given: &[String]) -> Result<(), String> {
         let fl: Flags = flags_of(given);
