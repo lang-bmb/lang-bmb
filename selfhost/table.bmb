@@ -9,7 +9,7 @@ mod table {
     impl<V> Table<V> {
         #[summary("Slot of the value of key k (index in items): a slot is given only as the slot of a node whose key is k (keyed)")]
         #[effects(pure)]
-        #[uses(keyed, names, node_of, within)]
+        #[uses(node_of)]
         fn find(self: &Table<V>, k: &str) -> (r: Option<usize>)
             ensures within(r, self.items.len()), keyed(self.nodes.as_slice(), k, r),
         {
@@ -70,7 +70,6 @@ mod table {
 
         #[summary("Slot of the n-th value in key order (index in items)")]
         #[effects(pure)]
-        #[uses(within)]
         fn nth(self: &Table<V>, n: usize) -> (r: Option<usize>)
             ensures within(r, self.items.len()),
         {
@@ -241,7 +240,6 @@ mod table {
 
     #[summary("Node number of key k. 0 if absent. A number other than 0 is that of a node whose key is k (names): the text order has no two different texts of which neither is before the other")]
     #[effects(pure)]
-    #[uses(names)]
     fn seek(ns: &[Node], root: usize, k: &str) -> (r: usize)
         ensures names(ns, r, k),
     {

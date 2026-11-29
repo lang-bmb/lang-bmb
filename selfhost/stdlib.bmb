@@ -76,7 +76,6 @@ mod stdlib {
 
     #[summary("Adds the library units the program names, down to those that those units name, to the program as a single unit std. E0309 if the program has a unit named std")]
     #[effects(alloc)]
-    #[uses(source::room, source::small)]
     fn add(sm: &mut source::SourceMap, program: &mut ast::Program, diags: &mut diag::Diags) -> () {
         for a in 0..program.mods.len() {
             if program.mods[a].name.name.as_str() == "std" {

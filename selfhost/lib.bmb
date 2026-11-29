@@ -151,7 +151,6 @@ mod lib {
 
     #[summary("The stage between the parser and the checker's body check, as text (stage0 lib::dump_stage): on a syntax error, diagnostics only, like dump parse. Otherwise the diagnostics so far, a --- line, the text of that stage. For now std (the normal form of the program with the library units it names added)")]
     #[effects(alloc)]
-    #[uses(source::room, source::small)]
     fn dump_stage(stage: &str, files: &[Input], rlimit: u64) -> Outcome {
         let mut sm: source::SourceMap = source::SourceMap { files: Vec::new() };
         let mut diags: diag::Diags = diag::Diags { items: Vec::new(), aliases: Vec::new() };
@@ -237,7 +236,6 @@ mod lib {
 
     #[summary("Tokens of the files as JSONL: the output the lexer's differential test compares")]
     #[effects(alloc)]
-    #[uses(source::room, source::small)]
     fn dump_tokens(files: &[Input]) -> Outcome {
         let mut sm: source::SourceMap = source::SourceMap { files: Vec::new() };
         let mut diags: diag::Diags = diag::Diags { items: Vec::new(), aliases: Vec::new() };
@@ -390,7 +388,6 @@ mod lib {
 
     #[summary("Normal form of the program as only read (not checked) from the files: the output the parser's differential test compares. Unit texts in name order with one blank line in between")]
     #[effects(alloc)]
-    #[uses(source::room, source::small)]
     fn format_parsed(files: &[Input]) -> Outcome {
         let mut sm: source::SourceMap = source::SourceMap { files: Vec::new() };
         let mut diags: diag::Diags = diag::Diags { items: Vec::new(), aliases: Vec::new() };
@@ -427,7 +424,6 @@ mod lib {
 
     #[summary("Front end: reads the files as one program, attaches the library units it calls (ADR-0092 §1), and checks it (frontend of stage0 lib.rs)")]
     #[effects(alloc)]
-    #[uses(source::room, source::small)]
     fn frontend(files: &[Input], sm: &mut source::SourceMap, diags: &mut diag::Diags) -> Front {
         let mut mods: Vec<ast::Mod> = Vec::new();
         let mut k: usize = 0;

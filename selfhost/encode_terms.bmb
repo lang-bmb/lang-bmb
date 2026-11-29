@@ -1544,7 +1544,6 @@ mod encode_terms {
 
     #[summary("The numeral term of v (stage0 num)")]
     #[effects(alloc)]
-    #[uses(wide::divisor)]
     fn num(v: &Int) -> String {
         let mut s: String = String::new();
         if v.neg {
@@ -1559,7 +1558,6 @@ mod encode_terms {
 
     #[summary("The value of a numeral term, `5` or `(- 5)` (stage0 numeral): None for other text and for a magnitude above the largest i128")]
     #[effects(pure)]
-    #[uses(wide::small, wide::stepped)]
     fn numeral(t: &str) -> Option<Int> {
         if !is_numeral(t) {
             return None;

@@ -395,7 +395,6 @@ mod query {
 
     #[summary("The definition the first argument names, as its slot in the index's definitions (the `def` of stage0 Model::query): a message when there is no argument or it names no definition")]
     #[effects(alloc)]
-    #[uses(slot_in)]
     fn def_at(cx: &Ctx, args: &[String]) -> (r: Result<usize, String>)
         ensures slot_in(r, cx.ix.defs.items.len()),
     {
@@ -1278,7 +1277,6 @@ mod query {
 
     #[summary("The type declaration the first argument names, as its slot in the index's types, when it names one (the `ty` of stage0 Model::query)")]
     #[effects(pure)]
-    #[uses(table::within)]
     fn type_at(cx: &Ctx, args: &[String]) -> (r: Option<usize>)
         ensures table::within(r, cx.ix.types.items.len()),
     {

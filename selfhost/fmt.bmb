@@ -429,7 +429,6 @@ mod fmt {
 
         #[summary("The name if the count is written as the name of a const, otherwise the number")]
         #[effects(alloc)]
-        #[uses(wide::divisor)]
         fn count_text(self: &Printer, rp: &ast::Repeat) -> String {
             let mut i: usize = self.lens.len();
             while i > 0

@@ -816,7 +816,6 @@ mod ast {
 
     #[summary("Text of v written in the normal form of radix r: prefix, lowercase digits, no _ separators, no leading zeros (ADR-0019 §1)")]
     #[effects(alloc)]
-    #[uses(wide::divisor)]
     fn radix_text(r: Radix, v: wide::U128) -> String {
         let mut out: String = String::new();
         match r {

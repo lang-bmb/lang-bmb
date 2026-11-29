@@ -1015,7 +1015,6 @@ mod encode_query {
 
     #[summary("v in decimal, with a minus sign when negative (Rust's to_string of an i128)")]
     #[effects(alloc)]
-    #[uses(wide::divisor)]
     fn int_text(v: &encode_terms::Int) -> String {
         let mut s: String = String::new();
         if v.neg {

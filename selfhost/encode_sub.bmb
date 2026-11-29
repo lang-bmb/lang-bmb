@@ -994,7 +994,6 @@ mod encode_sub {
 
     #[summary("a + b in i128 (Rust's checked_add): None when the sum is outside it")]
     #[effects(pure)]
-    #[uses(int_added, int_made, wide::subtracted, wide::summed)]
     fn int_add(a: encode_terms::Int, b: encode_terms::Int) -> (r: Option<encode_terms::Int>)
         ensures int_added(r, a, b),
     {
@@ -1061,7 +1060,6 @@ mod encode_sub {
 
     #[summary("Whether a < b. A zero is zero whatever its sign says")]
     #[effects(pure)]
-    #[uses(int_below)]
     fn int_less(a: encode_terms::Int, b: encode_terms::Int) -> (r: bool)
         ensures r == int_below(a, b),
     {
@@ -1093,7 +1091,6 @@ mod encode_sub {
 
     #[summary("The integer of sign neg and magnitude mag, None outside i128. Zero is not negative")]
     #[effects(pure)]
-    #[uses(int_made)]
     fn int_make(neg: bool, mag: wide::U128) -> (r: Option<encode_terms::Int>)
         ensures int_made(r, neg, mag),
     {
@@ -1125,7 +1122,6 @@ mod encode_sub {
 
     #[summary("a * b in i128 (Rust's checked_mul): None when the product is outside it")]
     #[effects(pure)]
-    #[uses(int_made, int_multiplied, wide::multiplied)]
     fn int_mul(a: encode_terms::Int, b: encode_terms::Int) -> (r: Option<encode_terms::Int>)
         ensures int_multiplied(r, a, b),
     {
@@ -1142,7 +1138,6 @@ mod encode_sub {
 
     #[summary("-a in i128 (Rust's checked_neg): None for the least i128")]
     #[effects(pure)]
-    #[uses(int_made, int_negated)]
     fn int_neg(a: encode_terms::Int) -> (r: Option<encode_terms::Int>)
         ensures int_negated(r, a),
     {
@@ -1165,7 +1160,6 @@ mod encode_sub {
 
     #[summary("a - b in i128 (Rust's checked_sub): None when the difference is outside it")]
     #[effects(pure)]
-    #[uses(int_added, int_subtracted)]
     fn int_sub(a: encode_terms::Int, b: encode_terms::Int) -> (r: Option<encode_terms::Int>)
         ensures int_subtracted(r, a, b),
     {
@@ -1329,7 +1323,6 @@ mod encode_sub {
 
     #[summary("The value of a bit-vector literal of a model (`#x0f`, `#b101`, `(_ bv5 8)`) as an integer of type i (stage0 model_int)")]
     #[effects(alloc)]
-    #[uses(wide::small, wide::stepped)]
     fn model_int(v: &str, i: ast::IntTy) -> Option<encode_terms::Int> {
         let mut u: wide::U128 = wide::zero();
         let hex: bool = encode_terms::starts_at(v, 0, "#x");
@@ -1423,7 +1416,6 @@ mod encode_sub {
 
     #[summary("The i128 Rust reads from text a: digits after an optional `+` or `-`. None for other text and outside i128")]
     #[effects(pure)]
-    #[uses(wide::small, wide::stepped)]
     fn parse_i128(a: &str) -> Option<encode_terms::Int> {
         let mut from: usize = 0;
         let mut neg: bool = false;
@@ -1449,7 +1441,6 @@ mod encode_sub {
 
     #[summary("The u128 Rust reads from text a: digits after an optional `+`")]
     #[effects(pure)]
-    #[uses(wide::small, wide::stepped)]
     fn parse_u128(a: &str) -> Option<wide::U128> {
         let mut from: usize = 0;
         if a.len() > 0 && a.as_bytes()[0] == 43 {
@@ -1708,7 +1699,6 @@ mod encode_sub {
 
     #[summary("The decimal text of v")]
     #[effects(alloc)]
-    #[uses(wide::divisor)]
     fn unsigned_text(v: wide::U128) -> String {
         let mut s: String = String::new();
         wide::push_radix(&mut s, v, 10);

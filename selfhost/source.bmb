@@ -13,7 +13,7 @@ mod source {
 
     impl SourceMap {
         #[effects(alloc)]
-        #[uses(file_ok, small)]
+        #[uses(file_ok)]
         fn add(self: &mut SourceMap, name: String, text: String) -> u32
             requires small(text.as_str()), room(self),
         {

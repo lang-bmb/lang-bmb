@@ -231,7 +231,7 @@ mod incremental {
 
     #[summary("Any entry of kind stored under key, whatever its path (stage0 Store::find): the settled entries in slot order first, then the slots of a lazy load, each by its last line whose digest holds. Proof keys name nothing, so a renamed definition finds the entry its old name stored. A payload is given only when the store keeps an entry or a line whose key is equal to key (stored)")]
     #[effects(alloc)]
-    #[uses(from_lines, kept, settled, waiting)]
+    #[uses(kept, settled, waiting)]
     fn find(st: &Store, kind: &str, key: &str) -> (r: Option<String>)
         ensures stored(st, key, r),
     {
@@ -287,7 +287,7 @@ mod incremental {
 
     #[summary("The payload stored in slot (kind, path) when its key is key (stage0 Store::get): the settled entry, or for a lazy load the last line whose digest holds. A payload is given only when the store keeps an entry or a line whose key is equal to key (stored)")]
     #[effects(alloc)]
-    #[uses(from_lines, kept, settled, waiting)]
+    #[uses(kept, settled, waiting)]
     fn get(st: &Store, kind: &str, path: &str, key: &str) -> (r: Option<String>)
         ensures stored(st, key, r),
     {
@@ -696,7 +696,6 @@ mod incremental {
 
     #[summary("The last line of a slot whose digest holds (a slot's value in stage0's lazy load). The entry's key is that of one of the slot's lines (from_lines)")]
     #[effects(alloc)]
-    #[uses(from_lines, line_key)]
     fn last_valid(ls: &Lines) -> (r: Option<Entry>)
         ensures from_lines(r, ls),
     {
@@ -759,7 +758,7 @@ mod incremental {
 
     #[summary("The stored proof result of definition path, relocated to d's current spans (stage0 proof_lookup). An entry stored under the same key for another path (a rename, or a definition equal up to names) is kept under this path too, so that it stays when the other one changes. A payload is the obligations, the resource units in all and at most, the script's digest and the node list, split at single spaces; anything else is no hit. A hit is given only when the store kept, before the call, an entry or a line whose key is equal to the key the session holds for path (reused): a stored proof result is reused only under an equal key (ADR-0162, decision 1)")]
     #[effects(alloc)]
-    #[uses(keyed_hit, reused, stored, under)]
+    #[uses(keyed_hit)]
     fn lookup(s: &mut Session, path: &str, d: &ast::FnDef) -> (r: Option<Hit>)
         ensures reused(old(s), path, r),
     {

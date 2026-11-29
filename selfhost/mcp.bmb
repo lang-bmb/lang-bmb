@@ -1452,7 +1452,6 @@ mod mcp {
 
     #[summary("Brings the front-end results to the files as just read, in program order (stage0 FrontCache::update), redoing only what they changed: a file whose name, position and text are those of the last call is not lexed or parsed again; any change runs the checker over the whole program again and drops the map index. When nothing changed, everything is kept")]
     #[effects(alloc)]
-    #[uses(source::room, source::small)]
     fn update(front: &mut Front, read: &[lib::Input]) -> () {
         let mut same: bool = is_loaded(&front.fe) && read.len() == front.files.len();
         for i in 0..read.len()

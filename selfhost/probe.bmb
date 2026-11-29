@@ -195,7 +195,6 @@ mod probe {
 
     #[summary("The answer to a probe as JSONL (stage0 probe): per candidate its number, its text and, for a kept one, holds on both; for one that left, the round and where it failed or was undecided (`-` for the other) with the counterexample; for one that does not check, its error; then the row of the probe with the kept ones, whether the definition proves with them, and the rounds. The error is that of a program that does not check, of a definition or a loop that is not there, or of more than 16 candidates or none. bounded is whether the search within small bounds is on")]
     #[effects(alloc, io, nondet)]
-    #[uses(source::room, source::small)]
     fn probe(files: &[lib::Input], def: &str, loop_index: usize, candidates: &[String], bounded: bool) -> Result<String, String> {
         if candidates.len() == 0 || candidates.len() > 16 {
             return Err(String::from("give 1 to 16 candidates"));

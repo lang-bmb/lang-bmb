@@ -686,7 +686,6 @@ mod lexer {
 
     #[summary("Integer literal: 0x, 0o, 0b and _ separators (ADR-0048 §3), same as Rust. Digits are hex in a 0x literal and decimal elsewhere (a decimal digit outside the radix is an error) and what follows is the suffix")]
     #[effects(alloc)]
-    #[uses(wide::small)]
     fn int_lit(file: u32, text: &str, start: usize, out: &mut Vec<Token>, diags: &mut diag::Diags) -> usize
         requires start < text.len(),
     {

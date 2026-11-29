@@ -54,7 +54,7 @@ mod solver {
 
     #[summary("Sends one command of the current query, as the solver receives it, and reads its answer (stage0 Solver::ask). A `(reset)` starts a query: a process that answered a query alone answers no other and is closed, and when there is no process one is started, under the deciding limit when the query before ended at it and under the working limit otherwise. When the process ends at its memory limit, the query is undecided only if it was that process's first query and the limit was the deciding one. Otherwise what the process held from earlier queries, or its smaller limit, may have ended it: the query is asked again from its `(reset)`, alone in a new process under the deciding limit, whose first query it then is, and that answer stands (ADR-0129). A process whose answer reached answer_lines is retired, and what follows of the query gets the same error without being sent. Every process this lets go of is closed first")]
     #[effects(alloc, io, nondet)]
-    #[uses(fits, kept, live, none, settled, started_with, working)]
+    #[uses(fits, settled)]
     fn ask(s: &mut Solver, sent: &str) -> (r: Result<String, String>) {
         let reset: bool = fmt::trim(sent) == "(reset)";
         if reset {
@@ -155,7 +155,7 @@ mod solver {
 
     #[summary("Ends the solver's process as stage0 does where it drops the solver, and gives its exit status (stage0 Solver::close); None when there is no process or its wait failed. Until the next `(reset)` starts a new one, a command is answered with the error `z3 closed`. A solver must be closed before it is let go of: nothing else ends and reaps its process")]
     #[effects(alloc, io, nondet)]
-    #[uses(fits, none, settled)]
+    #[uses(fits, settled)]
     fn close(s: &mut Solver) -> (r: Option<i32>)
         ensures none(&s.proc),
     {
@@ -185,7 +185,7 @@ mod solver {
 
     #[summary("The error for a process that ended at its memory limit (stage0 Proc::ended): Z3 ends with 101 at `-memory` and its message goes to its standard error. Waits for the process, which leaves the slot, and remembers its status; a process waited for before is not waited for again. The wait closes the process's input first, which stage0's does not: a process that is still running here (it closed its output, or stopped reading, without ending) is ended by the end of its input, where stage0 waits until it ends by itself")]
     #[effects(alloc, io, nondet)]
-    #[uses(kept, live, settled)]
+    #[uses(settled)]
     fn ended(p: &mut Proc) -> (r: Option<String>)
         ensures !live(p), kept(p, old(p)),
     {
@@ -290,7 +290,7 @@ mod solver {
 
     #[summary("Whether the slot is empty")]
     #[effects(pure)]
-    #[uses(none, settled)]
+    #[uses(settled)]
     fn is_none(o: &Option<Proc>) -> (r: bool)
         ensures r == none(o),
     {
@@ -390,7 +390,7 @@ mod solver {
 
     #[summary("Sends one command to the process and reads its answer (stage0 Proc::ask): the command and a newline in one write. A write that fails is the error of a process that ended at its memory limit, or `z3 input closed` with the system's text. A process that has been waited for is not written to and stays so: it gets the error stage0 gets from writing to a process that is gone, where the system's text is that of a closed pipe")]
     #[effects(alloc, io, nondet)]
-    #[uses(kept, live, refused, settled)]
+    #[uses(settled)]
     fn proc_ask(p: &mut Proc, text: &str) -> (r: Result<String, String>)
         ensures !live(old(p)) ==> !live(p) && refused(&r), kept(p, old(p)),
     {
@@ -409,7 +409,7 @@ mod solver {
 
     #[summary("Asks the process to end, reads what it still writes (drain) and waits for it (stage0's Drop of Proc), and gives its exit status. A process waited for before is neither written to nor waited for again: its remembered status is the answer, as stage0's second wait gives the first one's")]
     #[effects(alloc, io, nondet)]
-    #[uses(live, settled)]
+    #[uses(settled)]
     fn proc_close(p: &mut Proc) -> (r: Option<i32>)
         ensures !live(p),
     {
@@ -451,7 +451,7 @@ mod solver {
 
     #[summary("Reads one complete s-expression or atom from the solver (stage0 read_response): lines until the parentheses are balanced and no string literal or quoted symbol is open, white space trimmed from both ends. A parenthesis inside a string literal or a quoted symbol does not count (an error message may quote one). The end of the output is the error of a process that ended at its memory limit, or `z3 exited unexpectedly`. At most answer_lines lines are read: an answer that has not ended there is the error `z3 answer too long`, and the process is waited for (its pipes closed, so one still writing ends), as it answers nothing more (ADR-0151)")]
     #[effects(alloc, io, nondet)]
-    #[uses(kept, live, settled)]
+    #[uses(settled)]
     fn read_response(p: &mut Proc) -> (r: Result<String, String>)
         ensures !live(old(p)) ==> !live(p), kept(p, old(p)),
     {
@@ -542,7 +542,7 @@ mod solver {
 
     #[summary("Closes the process of a slot, if it holds one, and empties the slot: what stage0 does by dropping the process")]
     #[effects(alloc, io, nondet)]
-    #[uses(live, none, settled)]
+    #[uses(settled)]
     fn retire(slot: &mut Option<Proc>) -> ()
         ensures none(slot),
     {
@@ -639,7 +639,7 @@ mod solver {
 
     #[summary("Starts the pinned Z3 for the asker who (stage0 Solver::start), under the working limit of the asker's memory limit. Fails if the solver is missing or a different version (z3 remembers a passed check), or does not start; a failed start is one attempted start, which the caller counts, as there is no solver to count it")]
     #[effects(alloc, io, nondet)]
-    #[uses(fits, settled, started_with, working)]
+    #[uses(fits, settled)]
     fn start(who: Asker, z3: &mut toolchain::Z3) -> (r: Result<Solver, String>) {
         let checked: String = toolchain::check_z3(z3)?;
         let limit: u64 = query_memory_mb(who);
@@ -649,7 +649,7 @@ mod solver {
 
     #[summary("Starts the pinned Z3 with memory limit memory in megabytes (stage0 Proc::start): `z3 -in -smt2 -t:BACKSTOP -T:HARD -memory:MEMORY` with its standard error discarded, then `(set-option :print-success true)`, so that every command answers and an error is seen at the command that caused it. A process that does not answer `success` to that is closed")]
     #[effects(alloc, io, nondet)]
-    #[uses(kept, live, settled, started_with)]
+    #[uses(settled)]
     fn start_proc(memory: u64) -> (r: Result<Proc, String>)
         ensures started_with(&r, memory),
     {
@@ -744,7 +744,6 @@ mod solver {
 
     #[summary("The verdict the solver's answer to check-sat states by itself: unsat for the word `unsat` and for nothing else (ADR-0153, P1: the one place an unsat verdict is made), sat for `sat`, None for any other answer")]
     #[effects(pure)]
-    #[uses(unsat_word)]
     fn verdict_word(got: &str) -> (r: Option<Answer>)
         ensures unsat_word(&r) == (got == "unsat"),
     {

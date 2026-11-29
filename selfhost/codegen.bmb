@@ -1241,7 +1241,6 @@ mod codegen {
 
         #[summary("Value of an expression (stage0 expr). For now literals, scalar local variables, unary·binary operations, blocks, scalar if, calls of non-generic functions")]
         #[effects(alloc)]
-        #[uses(wide::divisor)]
         fn expr(self: &mut Gen, e: &ast::Expr, ck: &body::Checked, tb: &lowered::Tables, f: usize) -> CVal
             decreases f,
         {
@@ -1647,7 +1646,6 @@ mod codegen {
 
         #[summary("Fills an array of memory values at ptr (stage0 init_data_array): a literal evaluates all elements and copies them to their own memory before writing, a repeat evaluates the value once, another array value is copied whole")]
         #[effects(alloc)]
-        #[uses(wide::divisor)]
         fn init_data_array(self: &mut Gen, e: &ast::Expr, ptr: &str, t: &ast::TypeKind, ck: &body::Checked, tb: &lowered::Tables, f: usize) -> ()
             decreases f,
         {
@@ -1731,7 +1729,6 @@ mod codegen {
 
         #[summary("Fills with a repeat (stage0 init_array's Repeat arm): evaluates the value once and writes in a loop")]
         #[effects(alloc)]
-        #[uses(wide::divisor)]
         fn init_repeat(self: &mut Gen, rp: &ast::Repeat, ptr: &str, elem: &str, ck: &body::Checked, tb: &lowered::Tables, f: usize) -> ()
             decreases f,
         {
@@ -2386,7 +2383,6 @@ mod codegen {
 
         #[summary("Whether the obligation of code at e is proved and its runtime check dropped (stage0 proved). Every dropped check asks here; a yes has its witness among the usable proofs (ADR-0153, P2)")]
         #[effects(alloc)]
-        #[uses(held)]
         fn proved(self: &Gen, code: &str, e: &ast::Expr) -> (r: bool)
             ensures r ==> held(self.held.obls.as_slice(), code, e.span),
         {
@@ -3109,7 +3105,6 @@ mod codegen {
 
         #[summary("Unary operation (stage0 expr's Unary arms): negation is that text if a literal, fneg if f64, subtraction from 0 if an integer. ! inverts if bool and inverts the bits of its own width if an integer")]
         #[effects(alloc)]
-        #[uses(wide::divisor)]
         fn unary(self: &mut Gen, e: &ast::Expr, op: ast::UnOp, x: &ast::Expr, ck: &body::Checked, tb: &lowered::Tables, f: usize) -> CVal
             decreases f,
         {
@@ -5769,7 +5764,6 @@ mod codegen {
 
     #[summary("Whether ps has the obligation of code at position s, found by its key (a binary search, as usable_in) and then read: the answer yes names an element that is that obligation")]
     #[effects(alloc)]
-    #[uses(held)]
     fn witness(ps: &Proofs, code: &str, s: source::Span) -> (r: bool)
         ensures r ==> held(ps.obls.as_slice(), code, s),
     {

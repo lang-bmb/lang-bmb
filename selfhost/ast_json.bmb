@@ -3203,7 +3203,6 @@ mod ast_json {
 
     #[summary("The decimal digits n as a number of 128 bits; None when it does not fit")]
     #[effects(pure)]
-    #[uses(wide::small)]
     fn dec_u128(n: &str) -> Option<wide::U128> {
         let mut v: wide::U128 = wide::zero();
         for i in 0..n.len()

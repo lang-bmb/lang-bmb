@@ -40,7 +40,6 @@ mod prove {
 
     #[summary("The solver's verdict r as an Ans: kind 0 for unsat and for nothing else (ADR-0153, P1)")]
     #[effects(alloc)]
-    #[uses(is_unsat)]
     fn ans_of(r: Result<solver::Answer, String>) -> (a: Ans)
         ensures (a.kind == 0) == is_unsat(&r),
     {
@@ -585,7 +584,6 @@ mod prove {
 
     #[summary("The proof the cache holds under key, when there is a cache. A proof is given only when there is a cache and it stores the proof under a key equal to key (found): the one way an obligation counts as proved without an answer of its own (ADR-0162, decision 1)")]
     #[effects(alloc)]
-    #[uses(found)]
     fn lookup(store: &mut Option<cache::ProofCache>, key: &str) -> (r: Option<cache::Entry>)
         ensures found(store, key, r),
     {

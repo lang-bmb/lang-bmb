@@ -1041,7 +1041,6 @@ mod workspace {
 
     #[summary("Reads one file into the source map and parses it")]
     #[effects(alloc)]
-    #[uses(source::room, source::small)]
     fn parse_into(sm: &mut source::SourceMap, diags: &mut diag::Diags, name: &str, text: &str) -> ast::Program {
         if text.len() < 4294967295 && sm.files.len() < 4294967295 {
             let id: u32 = sm.add(String::from(name), String::from(text));
@@ -1703,7 +1702,6 @@ mod workspace {
 
     #[summary("p with the library units it names and the diagnostics of adding them, for a check outside a source map of its own: the library's files get ids after every file p's units come from")]
     #[effects(alloc)]
-    #[uses(source::room, source::small)]
     fn with_std(p: &ast::Program) -> Std {
         let mut sm: source::SourceMap = source::SourceMap { files: Vec::new() };
         let mut next: u32 = 0;

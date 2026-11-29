@@ -9,7 +9,6 @@ mod wide {
 
     #[summary("a + b. None when the sum does not fit in 128 bits")]
     #[effects(pure)]
-    #[uses(summed)]
     fn add(a: U128, b: U128) -> (r: Option<U128>)
         ensures summed(r, a, b),
     {
@@ -101,7 +100,6 @@ mod wide {
     }
 
     #[effects(pure)]
-    #[uses(divided, divisor)]
     fn div_small(v: U128, d: u64) -> (o: DivRem)
         requires divisor(d),
         ensures divided(o, v, d),
@@ -146,7 +144,6 @@ mod wide {
 
     #[summary("a * b. None when the product does not fit in 128 bits")]
     #[effects(pure)]
-    #[uses(multiplied, product, summed)]
     fn mul(a: U128, b: U128) -> (r: Option<U128>)
         ensures multiplied(r, a, b),
     {
@@ -172,7 +169,6 @@ mod wide {
 
     #[summary("a * b of two 64-bit values, from the four products of their 32-bit halves")]
     #[effects(pure)]
-    #[uses(product)]
     fn mul64(a: u64, b: u64) -> (r: U128)
         ensures product(r, a, b),
     {
@@ -191,7 +187,6 @@ mod wide {
     }
 
     #[effects(pure)]
-    #[uses(small, stepped)]
     fn mul_add(v: U128, base: u64, d: u64) -> (r: Option<U128>)
         requires small(base, d),
         ensures stepped(r, v, base, d),
@@ -232,7 +227,6 @@ mod wide {
     }
 
     #[effects(alloc)]
-    #[uses(divided, divisor)]
     fn push_radix(out: &mut String, v: U128, base: u64) -> ()
         requires divisor(base),
     {
@@ -282,7 +276,6 @@ mod wide {
 
     #[summary("a - b. None when a < b")]
     #[effects(pure)]
-    #[uses(subtracted)]
     fn sub(a: U128, b: U128) -> (r: Option<U128>)
         ensures subtracted(r, a, b),
     {
