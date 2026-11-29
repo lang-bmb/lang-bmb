@@ -25,6 +25,57 @@ fn a_closed_stdout_ends_quietly() {
     }
 }
 
+/// Output that cannot be written for another reason (`bmb codes >
+/// /dev/full`) ends with one line on standard error and status 101, the
+/// status of the panic Rust's `print!` would be, without a panic: the line
+/// is the one the runtime of a built program writes (`tests/system.rs`),
+/// libc's reason without Rust's ` (os error N)`. The same when the output
+/// is that of the MCP server.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_unwritable_stdout_ends_with_one_line() {
+    let bmb = env!("CARGO_BIN_EXE_bmb");
+    let dir = std::env::temp_dir().join(format!("bmb-cli-full-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let ws = dir.to_str().unwrap();
+    for (args, input) in [
+        (&["codes"][..], ""),
+        (&["codes", "--md"], ""),
+        (&["dump", "runtime"], ""),
+        (
+            &["mcp", ws],
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n",
+        ),
+    ] {
+        let full = std::fs::OpenOptions::new()
+            .write(true)
+            .open("/dev/full")
+            .unwrap();
+        let mut child = Command::new(bmb)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(full)
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        use std::io::Write;
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(101), "{args:?}: {err}");
+        assert_eq!(
+            err, "failed printing to stdout: No space left on device\n",
+            "{args:?}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// An unknown local name suggests the one visible local within edit
 /// distance 2, as a replacement `bmb fix` can apply; two
 /// equally near names suggest nothing.

@@ -1,9 +1,11 @@
 use std::process::ExitCode;
 
-// `print!` and `println!` that end the process quietly when standard output
-// is closed (`bmb hash DIR | head`) instead of panicking with
-// a backtrace: exit status 141, as a process killed by SIGPIPE. SIGPIPE
-// itself stays ignored so that a solver that dies is an error, not a signal.
+// `print!` and `println!` that end the process without a panic when
+// standard output cannot be written (`bmb::codegen::stdout_failed`): quietly with
+// status 141 when it is closed (`bmb hash DIR | head`), and with one line on
+// standard error and status 101 for any other failure (`bmb codes >
+// /dev/full`). SIGPIPE itself stays ignored so that a solver that dies is an
+// error, not a signal.
 macro_rules! print {
     ($($t:tt)*) => { write_stdout(format_args!($($t)*)) };
 }
@@ -12,16 +14,10 @@ macro_rules! println {
     ($($t:tt)*) => { write_stdout(format_args!("{}\n", format_args!($($t)*))) };
 }
 
-const CLOSED_STDOUT: u8 = 141;
-
 fn write_stdout(args: std::fmt::Arguments) {
     use std::io::Write;
-    match std::io::stdout().lock().write_fmt(args) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {
-            std::process::exit(CLOSED_STDOUT.into())
-        }
-        Err(e) => panic!("failed printing to stdout: {e}"),
+    if let Err(e) = std::io::stdout().lock().write_fmt(args) {
+        bmb::codegen::stdout_failed(&e)
     }
 }
 
@@ -260,7 +256,13 @@ fn windowed(r: Result<String, String>, w: Window) -> Result<String, String> {
 }
 
 fn main() -> ExitCode {
-    bmb::with_stack(run)
+    let code = bmb::with_stack(run);
+    // What is left of a last line without its end: Rust's own flush at the
+    // end of the process ignores a failure.
+    if let Err(e) = std::io::Write::flush(&mut std::io::stdout()) {
+        bmb::codegen::stdout_failed(&e)
+    }
+    code
 }
 
 fn run() -> ExitCode {
@@ -1030,9 +1032,6 @@ fn run() -> ExitCode {
             let flags: Vec<&str> = args[1..args.len() - 1].iter().map(String::as_str).collect();
             match bmb::mcp::serve(std::path::Path::new(&args[args.len() - 1]), &flags) {
                 Ok(()) => ExitCode::SUCCESS,
-                Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {
-                    ExitCode::from(CLOSED_STDOUT)
-                }
                 Err(e) => {
                     eprintln!("bmb: {e}");
                     ExitCode::from(2)

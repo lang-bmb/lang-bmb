@@ -1277,8 +1277,11 @@ pub fn serve(root: &Path, flags: &[&str]) -> std::io::Result<()> {
             Err(e) => Some(rpc_error(Value::Null, -32700, &e)),
         };
         if let Some(r) = reply {
-            writeln!(stdout, "{}", r.to_json())?;
-            stdout.flush()?;
+            // A reply that cannot be written ends the server as a command's
+            // output does (`stdout_failed`); `Err` is a failed read.
+            if let Err(e) = writeln!(stdout, "{}", r.to_json()).and_then(|()| stdout.flush()) {
+                crate::codegen::stdout_failed(&e)
+            }
             // The front-end cache's counts after each reply (the cache test reads them through the CLI).
             if has("--stats") {
                 let st = server.front_stats();

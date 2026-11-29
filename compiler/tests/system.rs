@@ -1408,3 +1408,110 @@ fn children_inherit_or_drop_stderr_and_a_closed_stdout_ends_with_141() {
     assert_eq!(child.wait().unwrap().code(), Some(141));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+const UNWRITABLE: &str = r#"#[summary("output that cannot be written")]
+mod app {
+    #[effects(alloc, io, nondet)]
+    fn main() -> () {
+        let a: Vec<String> = std::env::args();
+        print_str("out\n");
+        if a.len() > 1 && a[1] == "large" {
+            for i in 0..1000000 {
+                print_i64(i);
+            }
+        }
+        if a.len() > 1 && a[1] == "exit" {
+            std::process::exit(3);
+        }
+        if a.len() > 1 && a[1] == "eprint" {
+            eprint_str("err\n");
+        }
+    }
+}
+"#;
+
+const UNWRITABLE_TRAP: &str = r#"#[summary("a trap after output that cannot be written")]
+mod app {
+    #[effects(alloc, io, nondet)]
+    fn main() -> () {
+        let a: Vec<String> = std::env::args();
+        print_str("out\n");
+        let v: Vec<i64> = Vec::new();
+        print_i64(v[a.len()]);
+    }
+}
+"#;
+
+/// Runs `exe` with `args` and standard output on `/dev/full`, where every
+/// write fails with `ENOSPC`: its exit code and standard error.
+#[cfg(target_os = "linux")]
+fn into_full(exe: &std::path::Path, args: &[&str]) -> (Option<i32>, String) {
+    let full = std::fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/full")
+        .unwrap();
+    let o = Command::new(exe)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(full)
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    (o.status.code(), text(&o.stderr))
+}
+
+/// A program that cannot write its standard output does not end with 0
+/// (Rust's `print!` panics): one line on standard error with libc's reason
+/// and exit code 101, the line and the code stage0 itself ends with
+/// (`tests/cli.rs`). The failure is seen wherever it surfaces: at the flush
+/// at the end of `main` for an output that stayed in libc's buffer (a
+/// program of the run corpus and the small output here), at a `print_*`
+/// for megabytes, at the flush of `std::process::exit` (whose own code is
+/// then not the process's), at the flush before `eprint_str` (whose text is
+/// then not written) and at the flush before a trap. A closed descriptor is
+/// no failure, as for Rust's `print!`.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_unwritable_stdout_ends_with_101_and_one_line() {
+    let line = "failed printing to stdout: No space left on device\n";
+    let dir = cli::fresh_dir();
+    let exe = dir.join("p");
+    let basics = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/run/basics.bmb");
+    let out = cli::emit(&one(&std::fs::read_to_string(basics).unwrap()), false);
+    cli::build(&out.ir.expect("IR"), &exe).unwrap();
+    assert_eq!(into_full(&exe, &[]), (Some(101), line.to_string()));
+    let out = cli::emit(&one(UNWRITABLE), false);
+    assert!(out.ok, "{}", out.output);
+    cli::build(&out.ir.expect("IR"), &exe).unwrap();
+    for mode in ["small", "large", "exit", "eprint"] {
+        assert_eq!(
+            into_full(&exe, &[mode]),
+            (Some(101), line.to_string()),
+            "{mode}"
+        );
+    }
+    // The same program where the output can be written, and where there is
+    // none to write to.
+    let o = Command::new(&exe).arg("exit").output().unwrap();
+    assert_eq!(
+        (o.status.code(), text(&o.stdout)),
+        (Some(3), "out\n".into())
+    );
+    let closed = Command::new("sh")
+        .args(["-c", "\"$0\" exit >&-"])
+        .arg(&exe)
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    assert_eq!(
+        (closed.status.code(), text(&closed.stderr)),
+        (Some(3), String::new())
+    );
+    // The index is not proved: the check stays and traps.
+    let out = cli::emit(&one(UNWRITABLE_TRAP), false);
+    cli::build(&out.ir.expect("IR"), &exe).unwrap();
+    assert_eq!(into_full(&exe, &[]), (Some(101), line.to_string()));
+    let o = Command::new(&exe).output().unwrap();
+    assert_eq!((o.status.code(), text(&o.stdout)), (None, "out\n".into()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
