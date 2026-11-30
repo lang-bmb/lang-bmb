@@ -32,6 +32,6 @@
 - **Equivalence, gate groups.** 227 programs, 1,848 definitions: no difference.
 - **Equivalence, the compiler written in BMB.** 3,565 definitions: no difference.
 - **Equivalence, fuzzer programs.** 60 programs, 743 definitions: 2 differences, none a refutation (one obligation each way that one way decides and the other leaves undecided).
-- **Equivalence, body mutations.** 2,976 mutants: 11 differences, none a refutation. Five are counterexamples the whole query finds where the narrowed one is undecided, four the reverse, two are proofs only the whole query reaches, and one is a proof only the narrowed query reaches (the whole one undecided).
+- **Equivalence, body mutations.** 2,976 mutants: 11 differences, none a refutation. Four are counterexamples the whole query finds where the narrowed one is undecided, four the reverse, two are proofs only the whole query reaches, and one is a proof only the narrowed query reaches (the whole one undecided).
 - **The check sees the defect it is for.** With the projection of a trait's spec method put back as it first was (a mutant of the gate's power rules), the check reports a refutation.
 - **Key audit.** 225 files, 1,188 edits that check: no difference. On the compiler before ADR-0165 the audit reports the difference on both programs that showed the defect.
