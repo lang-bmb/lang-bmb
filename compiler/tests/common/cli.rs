@@ -16,6 +16,9 @@ pub fn run(args: &[&str], files: &[(String, String)]) -> (bool, String) {
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(p, text).unwrap();
     }
+    if args.first() == Some(&"verify") {
+        keep(files);
+    }
     let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
         .current_dir(&dir)
         .args(args)
@@ -24,6 +27,26 @@ pub fn run(args: &[&str], files: &[(String, String)]) -> (bool, String) {
         .unwrap();
     let _ = fs::remove_dir_all(&dir);
     (out.status.success(), String::from_utf8(out.stdout).unwrap())
+}
+
+/// With `BMB_KEEP_PROGRAMS` naming a directory, the programs the tests
+/// prove are also left there, each in a directory of its own:
+/// scripts/query_equiv.py proves them again, both ways of writing a query.
+fn keep(files: &[(String, String)]) {
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let Some(root) = std::env::var_os("BMB_KEEP_PROGRAMS") else {
+        return;
+    };
+    let dir = Path::new(&root).join(format!(
+        "{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::SeqCst)
+    ));
+    for (name, text) in files {
+        let p = dir.join(name);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, text).unwrap();
+    }
 }
 
 /// A new empty directory, distinct in this process.
@@ -85,6 +108,9 @@ pub fn emit_llvm(
         let p = dir.join(name);
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(p, text).unwrap();
+    }
+    if !all_checks {
+        keep(files);
     }
     let ll = dir.join("out.ll");
     let stats = dir.join("stats.json");

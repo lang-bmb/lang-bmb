@@ -90,7 +90,7 @@ for i in $(seq 1 "$port_shards"); do
   port_jobs+=(--job "port difftest $i/$port_shards=python3 scripts/difftest.py run tests/port/cases.json --built target/port-build --shard $i/$port_shards")
 done
 
-step "test, surface, port checks, port difftest 1..$port_shards, bootstrap fixed point, gate scripts, gate power rules, solver stability rules, conformance suite, components and port ledger (concurrent)"
+step "test, surface, port checks, port difftest 1..$port_shards, bootstrap fixed point, gate scripts, gate power rules, solver stability rules, query equivalence, key audit, conformance suite, components and port ledger (concurrent)"
 python3 scripts/gate_jobs.py --cargo-json "$built" "${power_jobs[@]}" "${port_jobs[@]}" \
   --job "test doc=cargo test --doc --quiet" \
   --job "surface=python3 scripts/test_surface.py" \
@@ -99,6 +99,8 @@ python3 scripts/gate_jobs.py --cargo-json "$built" "${power_jobs[@]}" "${port_jo
   --job "gate scripts=python3 scripts/test_gate_scripts.py" \
   --job "gate power rules=python3 scripts/test_gate_power.py" \
   --job "solver stability rules=python3 scripts/test_solver_stability.py" \
+  --job "query equivalence=python3 scripts/test_query_equiv.py && python3 scripts/query_equiv.py --jobs 2 --bmb $BMB_PROOF_BMB" \
+  --job "key audit=python3 scripts/key_audit.py --jobs 2 --bmb $BMB_PROOF_BMB" \
   --job "conformance suite=python3 scripts/test_conformance.py && python3 scripts/conformance.py run" \
   --job "components and port ledger=python3 scripts/test_components.py > /dev/null"
 step "tree";    python3 scripts/tree_state.py left "$tree"

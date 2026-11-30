@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""The proof keys against the queries, over edits of what a key reads of others.
+
+  scripts/key_audit.py [--jobs N] [--groups a,b,..] [--bmb BMB] [--per-file N] [--rows FILE]
+
+The per-definition cache reuses a definition's verdict when its proof key is
+the same (DESIGN.md §8.1): the key must hold everything the definition's
+queries read. A key that misses something reuses a proof the changed program
+may not have, and no test of the programs themselves can tell: only an edit
+of the thing the key missed does. `bmb verify --audit` proves each definition
+the cache would reuse anyway and compares the script the solver receives,
+the status and the proved obligations.
+
+Here every program is proved into a cache, then edited one place at a time,
+and each edit is proved with `--audit` over a copy of that cache. The edits
+are of what a definition reads of *other* items, where a key can fall
+behind the encoder (an edit of a definition's own text changes its key by
+construction):
+
+  spec     inside a spec fn's body: a parameter becomes the next one, a
+           field read another field of the same struct, an integer literal
+           its successor, a comparison or a connective its neighbour (`<`
+           and `<=`, `&&` and `||`)
+  fields   a struct's first two fields change places in its declaration
+  ensures  an integer literal in a function's `ensures` becomes its
+           successor
+
+An edit that does not check is left out (`bmb check`). The check fails when
+an audited run reports a difference (`audit_mismatches` of `--stats`). The
+programs are the groups of the second-solver check (scripts/cross_solver.py:
+corpus, seeds, lib), each of one file; `--per-file` bounds the edits of one
+file (default 24, spread over its places). BMB is the compiler under test
+(default target/release/bmb).
+"""
+import argparse
+import concurrent.futures
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cross_solver  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+GROUPS = ["corpus", "seeds", "lib"]
+
+STRUCT = re.compile(r"^(\s*)struct (\w+)(<[^>]*>)? \{ (.*) \}$", re.M)
+SPEC = re.compile(r"^( +)spec fn \w+(?:<[^>\n]*>)?\(([^\n]*)\) -> [^\n]*\{\n(.*?)^\1\}$", re.M | re.S)
+ENSURES = re.compile(r"^ +ensures [^\n]*(?:\n +[^\n{]*)*", re.M)
+INT = re.compile(r"(?<![\w.])(\d+)(?![\w.])")
+
+
+def fields(decl):
+    """The fields of a struct declaration's inside, split at top-level commas."""
+    out, depth, cur = [], 0, ""
+    for ch in decl:
+        if ch in "<([":
+            depth += 1
+        elif ch in ">)]":
+            depth -= 1
+        if ch == "," and depth == 0:
+            out.append(cur.strip())
+            cur = ""
+        else:
+            cur += ch
+    if cur.strip():
+        out.append(cur.strip())
+    return out
+
+
+def edits(text):
+    """(kind, what, edited text) for every edit of `text`, in a fixed order."""
+    out = []
+    structs = {}
+    for m in STRUCT.finditer(text):
+        fs = fields(m.group(4))
+        names = [f.split(":")[0].strip() for f in fs]
+        structs[m.group(2)] = names
+        if len(fs) >= 2:
+            swapped = ", ".join([fs[1], fs[0]] + fs[2:])
+            out.append(("fields", m.group(2), text[:m.start(4)] + swapped + text[m.end(4):]))
+    sibling = {}
+    for names in structs.values():
+        for k, n in enumerate(names):
+            if len(names) >= 2:
+                sibling.setdefault(n, names[(k + 1) % len(names)])
+    for m in SPEC.finditer(text):
+        lo, hi = m.start(3), m.end(3)
+        body = text[lo:hi]
+        params = [q.split(":")[0].strip() for q in fields(m.group(2))]
+        for k, q in enumerate(params):
+            if len(params) >= 2:
+                other = params[(k + 1) % len(params)]
+                for f in re.finditer(rf"(?<![\w.]){re.escape(q)}(?![\w(])", body):
+                    at = lo + f.start()
+                    out.append(("spec", f"parameter {q} -> {other} at {at}", text[:at] + other + text[at + len(q):]))
+        for f in re.finditer(r"\.(\w+)\b(?!\()", body):
+            other = sibling.get(f.group(1))
+            if other:
+                at = lo + f.start(1)
+                out.append(("spec", f"field {f.group(1)} -> {other} at {at}",
+                            text[:at] + other + text[at + len(f.group(1)):]))
+        for f in INT.finditer(body):
+            at = lo + f.start(1)
+            out.append(("spec", f"literal {f.group(1)} at {at}",
+                        text[:at] + str(int(f.group(1)) + 1) + text[at + len(f.group(1)):]))
+        for a, b in ((" <= ", " < "), (" < ", " <= "), (" && ", " || "), (" || ", " && ")):
+            for f in re.finditer(re.escape(a), body):
+                at = lo + f.start()
+                out.append(("spec", f"`{a.strip()}` -> `{b.strip()}` at {at}", text[:at] + b + text[at + len(a):]))
+    for m in ENSURES.finditer(text):
+        for f in INT.finditer(m.group(0)):
+            at = m.start() + f.start(1)
+            out.append(("ensures", f"literal {f.group(1)} at {at}",
+                        text[:at] + str(int(f.group(1)) + 1) + text[at + len(f.group(1)):]))
+    return out
+
+
+def spread(xs, n):
+    """At most n of xs, evenly over them, the first always."""
+    if len(xs) <= n:
+        return xs
+    return [xs[(k * len(xs)) // n] for k in range(n)]
+
+
+def audit_file(bmb, f, per_file, work):
+    """The rows of one file: its edits that check, audited over the cache of the file as it is."""
+    src = ROOT / f
+    text = src.read_text()
+    d = Path(tempfile.mkdtemp(dir=work))
+    name = src.name
+    (d / name).write_text(text)
+    base = d / "base"
+    r = subprocess.run([bmb, "verify", "--cache", str(base), name], cwd=d, capture_output=True, text=True)
+    if r.returncode not in (0, 1) or not (base / "defs").exists():
+        return [], 0
+    rows, ran = [], 0
+    for k, (kind, what, edited) in enumerate(spread(edits(text), per_file)):
+        e = d / f"e{k}"
+        e.mkdir()
+        (e / name).write_text(edited)
+        if subprocess.run([bmb, "check", name], cwd=e, capture_output=True).returncode != 0:
+            continue
+        shutil.copytree(base, e / "cache")
+        r = subprocess.run([bmb, "verify", "--audit", "--cache", "cache", "--stats", "stats.json", name],
+                           cwd=e, capture_output=True, text=True)
+        ran += 1
+        try:
+            stats = json.loads((e / "stats.json").read_text())
+        except (OSError, ValueError):
+            rows.append({"file": f, "kind": kind, "edit": what, "error": f"exit {r.returncode}: {r.stderr[:200]}"})
+            continue
+        if stats["audit_mismatches"]:
+            rows.append({"file": f, "kind": kind, "edit": what, "audit_mismatches": stats["audit_mismatches"],
+                         "reused": len(stats["reused"])})
+    shutil.rmtree(d, ignore_errors=True)
+    return rows, ran
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
+    ap.add_argument("--groups", default=",".join(GROUPS))
+    ap.add_argument("--bmb", default=str(ROOT / "target" / "release" / "bmb"))
+    ap.add_argument("--per-file", type=int, default=24)
+    ap.add_argument("--rows", help="write every difference found to FILE as JSONL")
+    a = ap.parse_args()
+    a.bmb = str(Path(a.bmb).resolve())
+    bad = []
+    with tempfile.TemporaryDirectory() as work:
+        for g in a.groups.split(","):
+            if g not in GROUPS:
+                sys.exit(f"key_audit: no group `{g}` (groups: {', '.join(GROUPS)})")
+            files = sorted({f for _, fs in cross_solver.programs(g) if len(fs) == 1 for f in fs})
+            with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
+                got = list(ex.map(lambda f: audit_file(a.bmb, f, a.per_file, work), files))
+            rows = [r for rs, _ in got for r in rs]
+            print(json.dumps({"group": g, "files": len(files), "edits_audited": sum(n for _, n in got),
+                              "differences": len(rows)}), flush=True)
+            bad += rows
+    for r in bad:
+        print(json.dumps(r))
+    if a.rows:
+        with open(a.rows, "w") as f:
+            for r in bad:
+                f.write(json.dumps(r) + "\n")
+    if bad:
+        sys.exit(1)
+    print("key_audit: every reused proof is the one a run without the cache gives")
+
+
+if __name__ == "__main__":
+    main()

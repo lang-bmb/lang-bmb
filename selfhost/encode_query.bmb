@@ -753,6 +753,9 @@ mod encode_query {
         if bounded {
             head.push_str("\n; bounded search |x| <= 8, lengths <= 4");
         }
+        if pg.whole {
+            head.push_str("\n; whole queries");
+        }
         let prefix: String = types::cat3(head.as_str(), "\n", encode_decls::sort_decls(sig).as_str());
         let share: u64 = if rlimit / 100 >= 1 {
             rlimit / 100
@@ -1387,7 +1390,7 @@ mod encode_query {
     fn plan(cx: &Ctx, pg: &encode_spec::Prog, o: &encode_spec::Obl, k: usize) -> Plan {
         let num: String = encode_terms::dec(k as u64);
         let title: String = types::cat5(num.as_str(), ": ", o.code.as_str(), " ", o.msg.as_str());
-        let rd: Read = read_only(cx.consts.as_slice(), &cx.own, o);
+        let rd: Read = read_only(cx.consts.as_slice(), &cx.own, o, pg.whole);
         let mut asserted: Vec<String> = Vec::new();
         for i in 0..rd.assumptions.len()
             invariant 0 <= i && i <= rd.assumptions.len(),
@@ -1619,7 +1622,10 @@ mod encode_query {
 
     #[summary("The declarations and the assumptions of obligation o without the constants it does not read (stage0 read_only, ADR-0164): a constant that only its declaration and the facts of its own (own: the facts a fresh constant has by its type or its validity) name is left out with them. A fact of own that names a constant waits; it is read when the goal, another assumption or a read fact names one of its constants, and what still waits when nothing more is read is left out")]
     #[effects(alloc)]
-    fn read_only(decls: &[String], own: &table::Table<bool>, o: &encode_spec::Obl) -> Read {
+    fn read_only(decls: &[String], own: &table::Table<bool>, o: &encode_spec::Obl, whole: bool) -> Read {
+        if whole {
+            return Read { decls: encode_terms::join(decls, "\n"), assumptions: o.assumptions.clone(), left_out: String::new() };
+        }
         let mut consts: table::Table<bool> = table::new::<bool>();
         let mut read: table::Table<bool> = table::new::<bool>();
         for i in 0..decls.len()
@@ -1802,6 +1808,9 @@ mod encode_query {
         let mut head: String = header(seed, query);
         if bounded {
             head.push_str("\n; bounded search |x| <= 8, lengths <= 4");
+        }
+        if pg.whole {
+            head.push_str("\n; whole queries");
         }
         let prefix: String = types::cat3(head.as_str(), "\n", encode_decls::sort_decls(sig).as_str());
         let share: u64 = if rlimit / 100 >= 1 {

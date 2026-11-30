@@ -23,7 +23,7 @@ fn write_stdout(args: std::fmt::Arguments) {
 
 const USAGE: &str = "usage:
   bmb check <file.bmb>...   check sources; diagnostics as JSONL on stdout
-  bmb verify [--emit-smt DIR] [--cache DIR] [--stats FILE] [--audit] [--bounded-search] [--def PATH]... <file.bmb>...
+  bmb verify [--emit-smt DIR] [--cache DIR] [--stats FILE] [--audit] [--bounded-search] [--whole-queries] [--def PATH]... <file.bmb>...
                             check and prove; diagnostics and per-definition status as JSONL;
                             --def proves only the named definitions (the whole program is
                             still checked; each gets its whole-program status);
@@ -38,7 +38,10 @@ const USAGE: &str = "usage:
                             obligations); --stats then lists the differences (audit_mismatches);
                             --bounded-search asks each undecided obligation once more with the
                             inputs bounded (|integers| <= 8, lengths <= 4, ADR-0108): a model is
-                            a counterexample, none is the E0811 field `bounded`
+                            a counterexample, none is the E0811 field `bounded`;
+                            --whole-queries writes each query with every local constant and
+                            every parameter of a spec fn, read or not (ADR-0164): the check
+                            that both ways give the same verdicts asks this way
   bmb stability [--seeds N] <file.bmb>...
                             prove under solver seeds 0..N (default 5); per-definition verdicts
                             and rlimit as JSONL; fails if a verdict depends on the seed
@@ -364,6 +367,11 @@ fn run() -> ExitCode {
                     }
                     Some("--bounded-search") if rest.len() > 1 => {
                         bmb::verify::set_bounded_search(true);
+                        rest = &rest[1..];
+                        continue;
+                    }
+                    Some("--whole-queries") if rest.len() > 1 => {
+                        bmb::verify::set_whole_queries(true);
                         rest = &rest[1..];
                         continue;
                     }

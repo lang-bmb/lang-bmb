@@ -289,7 +289,7 @@ mod lib {
         let pg: encode_spec::Prog = encode_spec::prog_of(ck);
         let mut incr: Option<incremental::Session> = match cache_dir {
             None => None,
-            Some(dir0) => Some(incremental::new(dir0.as_str(), incremental::compiler_id().as_str(), ck, &pg.pr, &pg.spec_reads, &opts.only, bounded, audit)),
+            Some(dir0) => Some(incremental::new(dir0.as_str(), incremental::compiler_id().as_str(), ck, &pg.pr, &pg.spec_reads, &opts.only, bounded, false, audit)),
         };
         let mut z3: toolchain::Z3 = toolchain::new();
         let out: prove::Outcome = prove::run_cached(ck, &pg, &opts, &mut store, &mut incr, &mut z3, diags);
@@ -1166,16 +1166,16 @@ mod lib {
 
     #[summary("bmb verify (stage0 lib::verify_sources_opts and verify_sources_only): reads the files as one program, checks it and, when it checks, proves it (verify_checked)")]
     #[effects(alloc, io, nondet)]
-    fn verify(files: &[Input], cache_dir: &Option<String>, only: &[String], bounded: bool, reuse: bool, audit: bool) -> Proved {
+    fn verify(files: &[Input], cache_dir: &Option<String>, only: &[String], bounded: bool, whole: bool, reuse: bool, audit: bool) -> Proved {
         let mut sm: source::SourceMap = source::SourceMap { files: Vec::new() };
         let mut diags: diag::Diags = diag::Diags { items: Vec::new(), aliases: Vec::new() };
         let fe: Front = frontend(files, &mut sm, &mut diags);
-        verify_checked(&fe.ck, &sm, &mut diags, cache_dir, only, bounded, reuse, audit)
+        verify_checked(&fe.ck, &sm, &mut diags, cache_dir, only, bounded, whole, reuse, audit)
     }
 
     #[summary("Proves checked program ck (stage0 verify_frontend_defs); with the diagnostics of a program that does not check, they are the output and nothing is proved. cache_dir is the directory of the caches when there is one: proofs found before are not asked again and new ones are written back, and with reuse an unchanged fully proved definition is not encoded again (the per-definition cache; reuse is off for --emit-smt, which needs every script); audit proves such a definition anyway and compares. only names the definitions to prove when it is not empty; each gets its whole-program status, and the per-definition cache is read lazily with the keys of those alone. bounded asks each undecided obligation once more with its inputs bounded")]
     #[effects(alloc, io, nondet)]
-    fn verify_checked(ck: &body::Checked, sm: &source::SourceMap, diags: &mut diag::Diags, cache_dir: &Option<String>, only: &[String], bounded: bool, reuse: bool, audit: bool) -> Proved {
+    fn verify_checked(ck: &body::Checked, sm: &source::SourceMap, diags: &mut diag::Diags, cache_dir: &Option<String>, only: &[String], bounded: bool, whole: bool, reuse: bool, audit: bool) -> Proved {
         if diags.has_errors() {
             return Proved { ok: false, output: diags.to_jsonl(sm), scripts: Vec::new(), hits: 0, misses: 0, missing: Vec::new(), cache_error: None, incr: None, incr_error: None };
         }
@@ -1190,10 +1190,10 @@ mod lib {
             wanted.push(only[i].clone());
         }
         let opts: prove::Opts = prove::Opts { only: if only.len() == 0 { None } else { Some(wanted) }, bounded: bounded, seed: 0, rlimit: solver::rlimit(), query: solver::rlimit(), who: solver::Asker::Gate, stop: false, jobs: Vec::new() };
-        let pg: encode_spec::Prog = encode_spec::prog_of(ck);
+        let pg: encode_spec::Prog = encode_spec::prog_whole(ck, whole);
         let mut incr: Option<incremental::Session> = match cache_dir {
             None => None,
-            Some(dir0) => { if reuse { Some(incremental::new(dir0.as_str(), incremental::compiler_id().as_str(), ck, &pg.pr, &pg.spec_reads, &opts.only, bounded, audit)) } else { None } },
+            Some(dir0) => { if reuse { Some(incremental::new(dir0.as_str(), incremental::compiler_id().as_str(), ck, &pg.pr, &pg.spec_reads, &opts.only, bounded, whole, audit)) } else { None } },
         };
         let mut z3: toolchain::Z3 = toolchain::new();
         let out: prove::Outcome = prove::run_cached(ck, &pg, &opts, &mut store, &mut incr, &mut z3, diags);

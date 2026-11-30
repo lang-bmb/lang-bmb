@@ -354,7 +354,7 @@ mod incremental {
     #[effects(alloc, io, nondet)]
     fn in_memory(ck: &body::Checked, pr: &encode_decls::Prepared, leaves: &table::Table<Vec<bool>>, bounded: bool) -> Session {
         let whole: Option<Vec<String>> = None;
-        let keys: table::Table<String> = keys(ck, pr, leaves, &whole, bounded);
+        let keys: table::Table<String> = keys(ck, pr, leaves, &whole, bounded, false);
         Session { dir: String::new(), id: compiler_id(), store: Store { entries: table::new::<Entry>(), pending: table::new::<Lines>(), changed: false, damaged: 0 }, audit: false, keys: keys, ir_keys: table::new::<String>(), adts: table::new::<AdtKey>(), stats: no_stats() }
     }
 
@@ -616,7 +616,7 @@ mod incremental {
 
     #[summary("The keys of the definitions (stage0 Session::keys, the proof keys): every definition with a body of the checked program, or those of only when it names some. The key of a definition is the SHA-256 of the solver version, the memory limit of the gate, the digest of the head of every query (options at seed 0 under the gate's limit, the bounded search's line when it is on, the prelude) and its nameless reads")]
     #[effects(alloc, io, nondet)]
-    fn keys(ck: &body::Checked, pr: &encode_decls::Prepared, leaves: &table::Table<Vec<bool>>, only: &Option<Vec<String>>, bounded: bool) -> table::Table<String> {
+    fn keys(ck: &body::Checked, pr: &encode_decls::Prepared, leaves: &table::Table<Vec<bool>>, only: &Option<Vec<String>>, bounded: bool, whole_queries: bool) -> table::Table<String> {
         let mut generic: table::Table<bool> = table::new::<bool>();
         for g in 0..ck.b.c.fns.len()
             invariant 0 <= g,
@@ -669,6 +669,9 @@ mod incremental {
         let mut head: String = encode_query::header(0, solver::rlimit());
         if bounded {
             head.push_str("\n; bounded search |x| <= 8, lengths <= 4");
+        }
+        if whole_queries {
+            head.push_str("\n; whole queries");
         }
         head.push_str("\n");
         head.push_str(encode_terms::prelude().as_str());
@@ -953,14 +956,14 @@ mod incremental {
 
     #[summary("A session over the cache in dir (stage0 Session::new, and with only Session::new_for: a lazy load, and the keys of the named definitions alone). id is this build's identity; bounded is whether the search within small bounds is on, which every query's head says")]
     #[effects(alloc, io, nondet)]
-    fn new(dir: &str, id: &str, ck: &body::Checked, pr: &encode_decls::Prepared, leaves: &table::Table<Vec<bool>>, only: &Option<Vec<String>>, bounded: bool, audit: bool) -> Session {
+    fn new(dir: &str, id: &str, ck: &body::Checked, pr: &encode_decls::Prepared, leaves: &table::Table<Vec<bool>>, only: &Option<Vec<String>>, bounded: bool, whole_queries: bool, audit: bool) -> Session {
         let eager: bool = match only {
             None => true,
             Some(names) => false,
         };
         let st: Store = load(dir, id, eager);
         let damaged: usize = st.damaged;
-        let keys: table::Table<String> = keys(ck, pr, leaves, only, bounded);
+        let keys: table::Table<String> = keys(ck, pr, leaves, only, bounded, whole_queries);
         Session { dir: String::from(dir), id: String::from(id), store: st, audit: audit, keys: keys, ir_keys: table::new::<String>(), adts: table::new::<AdtKey>(), stats: Stats { encoded: Vec::new(), reused: Vec::new(), lowered: Vec::new(), ir_reused: Vec::new(), damaged: damaged, mismatches: Vec::new() } }
     }
 
@@ -1397,7 +1400,7 @@ mod incremental {
         let mut callers: table::Table<String> = table::new::<String>();
         let mut memo: table::Table<Vec<String>> = table::new::<Vec<String>>();
         let whole: Option<Vec<String>> = None;
-        let proof_keys: table::Table<String> = keys(ck, &pg.pr, &pg.spec_reads, &whole, false);
+        let proof_keys: table::Table<String> = keys(ck, &pg.pr, &pg.spec_reads, &whole, false, false);
         let sds: Vec<encode_spec::SpecDecl> = encode_spec::spec_decls(pg);
         let mut decl_of: table::Table<String> = table::new::<String>();
         for s in 0..sds.len()

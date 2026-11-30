@@ -91,3 +91,37 @@ jobs:
             target/nightly-excerpts
             target/nightly-build/*.error
           if-no-files-found: ignore
+
+  # The verdicts of narrowed queries against those of whole ones
+  # (scripts/query_equiv.py, ADR-0164) over what the per-push gate does not
+  # prove both ways: the programs the soundness fuzzers made in this run,
+  # every body mutation of the library and the passing corpus, and the port.
+  queries:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (pinned by rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Pinned tools (z3, LLVM)
+        run: sudo ./scripts/setup.sh
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: cargo-release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: The fuzzers' programs
+        env:
+          BMB_SOUND_SEED: ${{ github.run_number }}000
+          BMB_KEEP_PROGRAMS: ${{ runner.temp }}/programs
+        run: |
+          mkdir -p "$BMB_KEEP_PROGRAMS"
+          cargo test --release --test soundness --test soundness_calls --test soundness_specs --test soundness_data --test soundness_traits --test soundness_vec --test soundness_owned --test soundness_closures
+      - name: Narrowed against whole
+        env:
+          BMB_KEEP_PROGRAMS: ${{ runner.temp }}/programs
+        run: |
+          cargo build --release --quiet
+          python3 scripts/query_equiv.py --groups fuzz,mutants,port
+          python3 scripts/key_audit.py --per-file 200

@@ -1008,7 +1008,9 @@ pub fn prog_of<'p>(p: &'p Program, t: &'p Tables) -> Prog<'p> {
         valid_memo: RefCell::default(),
         spec_reads: RefCell::default(),
     };
-    prog.project_specs();
+    if !whole_queries() {
+        prog.project_specs();
+    }
     prog
 }
 
@@ -8252,7 +8254,27 @@ fn header(seed: u64) -> Vec<String> {
             "; bounded search |x| <= {BOUND}, lengths <= {BOUND_LEN}"
         ));
     }
+    // As for the search: the two ways of writing a query do not share
+    // cached results.
+    if whole_queries() {
+        h.push("; whole queries".to_string());
+    }
     h
+}
+
+/// Queries as written before a query held only what it reads (ADR-0164):
+/// every local constant with the facts of its own, and every parameter of
+/// a spec fn. Off unless asked (`bmb verify --whole-queries`): the check
+/// that the two ways give the same verdicts (scripts/query_equiv.py) is
+/// what asks.
+static WHOLE_QUERIES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_whole_queries(on: bool) {
+    WHOLE_QUERIES.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn whole_queries() -> bool {
+    WHOLE_QUERIES.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// The search within small bounds for undecided obligations (ADR-0108
@@ -8599,6 +8621,13 @@ fn read_only<'a>(
         let r = d.strip_prefix("(declare-const |")?;
         r.find('|').map(|k| format!("|{}|", &r[..k]))
     };
+    if whole_queries() {
+        return (
+            decls.join("\n"),
+            o.assumptions.iter().collect(),
+            String::new(),
+        );
+    }
     let consts: BTreeSet<String> = decls.iter().filter_map(|d| declared(d)).collect();
     let mut read = BTreeSet::new();
     for d in decls {

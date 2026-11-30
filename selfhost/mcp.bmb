@@ -1511,7 +1511,7 @@ mod mcp {
         let only: Vec<String> = Vec::new();
         match &front.fe {
             None => lib::Proved { ok: false, output: String::new(), scripts: Vec::new(), hits: 0, misses: 0, missing: Vec::new(), cache_error: None, incr: None, incr_error: None },
-            Some(l) => { let mut d: diag::Diags = l.diags.clone(); let out: lib::Proved = lib::verify_checked(&l.ck, &l.sm, &mut d, &dir, only.as_slice(), fl.undecided_info, true, false); warn(&dir, &out.cache_error, &out.incr_error); out },
+            Some(l) => { let mut d: diag::Diags = l.diags.clone(); let out: lib::Proved = lib::verify_checked(&l.ck, &l.sm, &mut d, &dir, only.as_slice(), fl.undecided_info, false, true, false); warn(&dir, &out.cache_error, &out.incr_error); out },
         }
     }
 

@@ -1255,7 +1255,7 @@ mod encode_spec {
     struct Payload { vals: Vec<encode_terms::Val>, facts: Vec<String> }
 
     #[summary("The program as the encoder holds it (stage0 Prog): the definitions and instances by path, the encoder's tables, the recursion component of each recursive definition, the constructor of every datatype selector, the constructors of recursive structs, the leaf of every recursive struct selector, each spec fn's path with what marks it in a query text (stage0 computes the marks where it reads them), and for each spec fn whose body gives its value, which of its parameter leaves it reads (ADR-0164)")]
-    struct Prog { defs: table::Table<Def>, pr: encode_decls::Prepared, recursive: table::Table<usize>, selectors: table::Table<String>, struct_ctors: table::Table<bool>, struct_sels: table::Table<encode_decls::Leaf>, keys: Vec<encode_terms::Pair>, spec_reads: table::Table<Vec<bool>> }
+    struct Prog { defs: table::Table<Def>, pr: encode_decls::Prepared, recursive: table::Table<usize>, selectors: table::Table<String>, struct_ctors: table::Table<bool>, struct_sels: table::Table<encode_decls::Leaf>, keys: Vec<encode_terms::Pair>, spec_reads: table::Table<Vec<bool>>, whole: bool }
 
     #[summary("A value with the name a counterexample or a dump row gives it, and its type")]
     struct Shown { name: String, v: encode_terms::Val, ty: ast::TypeKind }
@@ -2009,6 +2009,12 @@ mod encode_spec {
     #[summary("The program as the encoder holds it (stage0 prog_of over prepare): the definitions with a body, the trait method declarations, an instance of a generic spec fn for each key of the prepared tables, and what the datatypes give (the constructor of each selector, the constructors and selector leaves of recursive structs)")]
     #[effects(alloc)]
     fn prog_of(ck: &body::Checked) -> Prog {
+        prog_whole(ck, false)
+    }
+
+    #[summary("prog_of, and with whole every spec fn keeps every parameter (no row in spec_reads): the queries of `verify --whole-queries` (stage0 whole_queries, ADR-0164)")]
+    #[effects(alloc)]
+    fn prog_whole(ck: &body::Checked, whole: bool) -> Prog {
         let pr: encode_decls::Prepared = encode_decls::prepared(ck);
         let rows: Vec<body::DefRow> = body::defs_of(&ck.program, &pr.t.fns);
         let mut with_body: table::Table<bool> = table::new::<bool>();
@@ -2056,8 +2062,12 @@ mod encode_spec {
                 Some(at) => { if body::is_spec(pr.t.fns.items[at].kind) { let q: String = pr.t.fns.key(n); keys.push(encode_terms::Pair { a: q.clone(), b: encode_decls::spec_key(q.as_str(), &pr.t) }); } },
             }
         }
-        let mut pg: Prog = Prog { defs: defs, pr: pr, recursive: ck.b.recursive.clone(), selectors: selectors, struct_ctors: struct_ctors, struct_sels: struct_sels, keys: keys, spec_reads: table::new::<Vec<bool>>() };
-        let paths: Vec<String> = projected(&pg);
+        let mut pg: Prog = Prog { defs: defs, pr: pr, recursive: ck.b.recursive.clone(), selectors: selectors, struct_ctors: struct_ctors, struct_sels: struct_sels, keys: keys, spec_reads: table::new::<Vec<bool>>(), whole: whole };
+        let paths: Vec<String> = if whole {
+            Vec::new()
+        } else {
+            projected(&pg)
+        };
         for i in 0..paths.len()
             invariant 0 <= i && i <= paths.len(),
         {

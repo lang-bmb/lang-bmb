@@ -659,6 +659,14 @@ MUTANTS = [
                 format!("(<= {lo} {hi})")
             },''',
      "a part of a slice that runs past its end is proved: the callee reads out of bounds"),
+    # What a query leaves out (ADR-0164): a spec fn keeps the parameters
+    # its value reads, and a trait's own spec method has no value to read.
+    ("v-project-trait-spec", "unsound", V,
+     '''                self.t.fns[base].trait_of.is_none()
+            })''',
+     '''                self.t.fns[base].trait_of.is_none() || self.t.fns.contains_key(base)
+            })''',
+     "a trait's spec method loses the parameters no body reads: it has one value for every `Self`"),
 ]
 
 

@@ -290,8 +290,8 @@
         "selfhost/examples.bmb"
       ],
       "pin": {
-        "stage0": "b91456132743ee6d6e17a3f33c3e29fec1482525d717b7aac8b25a177a22a31a",
-        "port": "02165646bf994302c9086be56cf2afb3351686b4e65d1db9e1b69f9f37658c5d"
+        "stage0": "1e787ddcbe2b0419fab5441f8026a57dcebbce5d921a99e6bc40386fb0c72823",
+        "port": "94beab36141db3bd01c6606967952d19faafa7d6cbdd06d754109a151b34f004"
       },
       "ledger": {
         "session_tokens": null,
@@ -431,7 +431,7 @@
       ],
       "pin": {
         "stage0": "d526795271e08414ca488b518a03b6749775c4dd4f78607406438cd2f8ac526e",
-        "port": "ab95e3cb864e0951ca71152c0a672cd488a03dd9eb87e275beb97bb700fe9435"
+        "port": "e61c41c0e2565bf872d4d1efddea78a7087c833f5a6e5cdb08d776128972220e"
       },
       "ledger": {
         "session_tokens": null,
@@ -573,8 +573,8 @@
         "selfhost/main.bmb"
       ],
       "pin": {
-        "stage0": "067fa602e180aa94267860c4b5ae2f4493bcaa294160591dea090f3decccef32",
-        "port": "510f963dc4c2d1904b563fbfbeb8505d1c2ff332b49682c39f88919ee3c7b735"
+        "stage0": "6e2baf31806c0ac5f9a63ba064b85f4e551839c110463ea82d1058fbc308b794",
+        "port": "2347982a20d2baa87aacdf25e7270b70f24994ac113e5c1e341a5aa5aa554e75"
       },
       "ledger": {
         "session_tokens": null,

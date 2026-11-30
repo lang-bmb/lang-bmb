@@ -2013,6 +2013,36 @@
       }
     },
     {
+      "name": "verify-whole",
+      "component": "C6",
+      "a": [
+        "{bmb}",
+        "verify",
+        "--whole-queries",
+        "--emit-smt",
+        "smt",
+        "{inputs}"
+      ],
+      "b": [
+        "{build:stage1}",
+        "verify",
+        "--whole-queries",
+        "--emit-smt",
+        "smt",
+        "{inputs}"
+      ],
+      "inputs": {
+        "files": [
+          "tests/port/prove/nb.bmb",
+          "tests/port/prove/series.bmb",
+          "tests/verify/fail/trait_contracts.bmb",
+          "tests/verify/fail/structs.bmb",
+          "tests/verify/pass/trait_contracts.bmb"
+        ],
+        "chunk": 1
+      }
+    },
+    {
       "name": "verify-limits",
       "component": "C6",
       "a": [

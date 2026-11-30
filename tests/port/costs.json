@@ -82,6 +82,7 @@
     "smt-answers-limits-unread": 0.1,
     "verify": 62.0,
     "verify-bounded": 21.4,
+    "verify-whole": 20.0,
     "verify-limits": 12.8,
     "verify-backstop": 0.5,
     "verify-cache": 40.0,
