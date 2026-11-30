@@ -50,7 +50,7 @@ mod sat {
         {
             vs.push(valid[i].clone());
         }
-        encode_query::Ctx { header: head, prefix: prefix, decls: encode_terms::join(decls, "\n"), limit: limit, axioms: shown.axioms.clone(), parts: shown.parts.clone(), valid: vs, sds: encode_query::to_decls(sds), dts: encode_query::to_dts(dts) }
+        encode_query::Ctx { header: head, prefix: prefix, decls: encode_terms::join(decls, "\n"), limit: limit, axioms: shown.axioms.clone(), parts: shown.parts.clone(), valid: vs, sds: encode_query::to_decls(sds), dts: encode_query::to_dts(dts), consts: Vec::new(), own: table::new::<bool>() }
     }
 
     #[summary("Whether each executable function's contract fixes its result (stage0 results_determined, W0918): without the body, can its requires and its ensures of two results that differ hold together? The query is the precondition check's with two results. Only functions with a named result of a scalar or struct type, ensures clauses and no &mut parameter (whose new values would be results too). A clause through a spec fn seen by name only allows any result of it, so such a function is not judged. who asks, query is the resource limit of a full query and rlimit the gate's")]
@@ -191,7 +191,7 @@ mod sat {
     #[effects(alloc, io, nondet)]
     fn reach_with(sol: &mut solver::Solver, st: &mut Solving, who: solver::Asker, cx: &encode_query::Ctx, pg: &encode_spec::Prog, q: &str, relevant: &str, base: &str, path: &str, unit: &str) -> prove::Ans {
         let mut answer: Option<prove::Ans> = None;
-        match encode_query::probe_base(cx, q, relevant, encode_query::Forms::SatProbe) {
+        match encode_query::probe_base(cx, cx.decls.as_str(), q, relevant, encode_query::Forms::SatProbe) {
             None => {},
             Some(pb) => { let mut ps: Vec<String> = Vec::new(); ps.push(pb.clone()); ps.push(cx.limit.clone()); ps.push(String::from(q)); let a: prove::Ans = prove::asked(sol, ps.as_slice()); count(st, prove::spent(sol, &a)); if a.kind == 0 || a.kind == 1 { answer = Some(a.clone()); } },
         }
@@ -264,7 +264,7 @@ mod sat {
     #[effects(alloc, io, nondet)]
     fn sat_with(sol: &mut solver::Solver, st: &mut Solving, who: solver::Asker, cx: &encode_query::Ctx, pg: &encode_spec::Prog, q: &str, relevant: &str, full: &str) -> prove::Ans {
         let mut answer: Option<prove::Ans> = None;
-        match encode_query::probe_base(cx, q, relevant, encode_query::Forms::SatProbe) {
+        match encode_query::probe_base(cx, cx.decls.as_str(), q, relevant, encode_query::Forms::SatProbe) {
             None => {},
             Some(pb) => { let mut ps: Vec<String> = Vec::new(); ps.push(pb.clone()); ps.push(cx.limit.clone()); ps.push(String::from(q)); let a: prove::Ans = prove::asked(sol, ps.as_slice()); count(st, prove::spent(sol, &a)); if a.kind == 0 || a.kind == 1 { answer = Some(a.clone()); } },
         }

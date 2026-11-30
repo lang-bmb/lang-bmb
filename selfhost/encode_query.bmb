@@ -13,7 +13,7 @@ mod encode_query {
     struct Congr { width: table::Table<u64>, value: table::Table<encode_terms::Sexp> }
 
     #[summary("What a definition is asked over: the options and the declarations of its type parameters (prefix), the options alone (header), its local declarations, the definitions it reveals by what marks them (axioms) and in parts, the validity functions it defines, and the program's spec fn and datatype declarations")]
-    struct Ctx { header: String, prefix: String, decls: String, limit: String, axioms: Vec<encode_terms::Pair>, parts: Vec<encode_spec::AxiomParts>, valid: Vec<encode_spec::AxiomParts>, sds: Vec<encode_spec::SpecDecl>, dts: Vec<encode_decls::Decl> }
+    struct Ctx { header: String, prefix: String, decls: String, limit: String, axioms: Vec<encode_terms::Pair>, parts: Vec<encode_spec::AxiomParts>, valid: Vec<encode_spec::AxiomParts>, sds: Vec<encode_spec::SpecDecl>, dts: Vec<encode_decls::Decl>, consts: Vec<String>, own: table::Table<bool> }
 
     #[summary("A definition encoded for the proof gate (encoded): what it is asked over, its obligations, the inputs a counterexample shows, and the obligations that hold by their own text")]
     struct Encoded { cx: Ctx, obls: Vec<encode_spec::Obl>, inputs: Vec<encode_spec::Shown>, trivial: Vec<encode_spec::Trivial> }
@@ -40,13 +40,16 @@ mod encode_query {
     struct Leaf { kind: u8, name: String, signed: bool, w: u64, v: encode_terms::Sexp }
 
     #[summary("An obligation as it is asked (plan): the query q, the definitions it reaches in the full query's forms, the full query's base, the probe's base when there is a probe, the abstracted query when it has bit operations, and the script written before the first answer")]
-    struct Plan { q: String, relevant: String, base: String, probe: Option<String>, abstracted: Option<Abstracted>, script: String }
+    struct Plan { q: String, relevant: String, base: String, probe: Option<String>, abstracted: Option<Abstracted>, script: String, decls: String, assumptions: Vec<String>, left_out: String }
 
     #[summary("The range an assertion states of a constant: `(and (<= lo x) (<= x hi))` with numerals lo and hi, as the numerals' text")]
     struct Range { name: String, lo: String, hi: String }
 
     #[summary("A definition encoded for its reach points (stage0 verify_pass under vacuous_ends): what it is asked over, and each point with its path condition")]
     struct Reaching { cx: Ctx, points: Vec<encode_exec::Reach> }
+
+    #[summary("An obligation without the constants it does not read (the result of stage0 read_only): the local declarations kept, the assumptions kept, and what was left out as text, the declarations and then the assumptions asserted, for the model of a failure")]
+    struct Read { decls: String, assumptions: Vec<String>, left_out: String }
 
     #[summary("The ground-instance retry of a query: its base, the instances, and whether every application got its own (a model of the retry is then a model of the query)")]
     struct Retry { head: String, inst: String, complete: bool }
@@ -154,16 +157,42 @@ mod encode_query {
 
     #[summary("Query q over base with its bit operations abstracted (the abstracted value of stage0 verify_pass): over the ground-instance retry's base with its instances when the definition reveals definitions and they have instances, over base otherwise. None when nothing is abstracted")]
     #[effects(alloc)]
-    fn abstracted_of(cx: &Ctx, pg: &encode_spec::Prog, base: &str, q: &str) -> Option<Abstracted> {
+    fn abstracted_of(cx: &Ctx, decls: &str, pg: &encode_spec::Prog, base: &str, q: &str) -> Option<Abstracted> {
         let retried: Option<Retry> = if cx.parts.len() == 0 {
             None
         } else {
-            retry_script(cx, pg, q)
+            retry_script(cx, decls, pg, q)
         };
         match retried {
             None => Some(Abstracted { head: String::from(base), query: abstract_bits(base, q)? }),
             Some(r) => Some(Abstracted { head: r.head.clone(), query: abstract_bits(r.head.as_str(), types::cat2(r.inst.as_str(), q).as_str())? }),
         }
+    }
+
+    #[summary("Whether a name of ns is a constant of consts")]
+    #[effects(pure)]
+    fn any_const(ns: &[String], consts: &table::Table<bool>) -> bool {
+        for i in 0..ns.len()
+            invariant 0 <= i && i <= ns.len(),
+        {
+            if consts.has(ns[i].as_str()) {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[summary("Whether a name of ns is a constant of consts that read holds")]
+    #[effects(pure)]
+    fn any_read(ns: &[String], consts: &table::Table<bool>, read: &table::Table<bool>) -> bool {
+        for i in 0..ns.len()
+            invariant 0 <= i && i <= ns.len(),
+        {
+            if consts.has(ns[i].as_str()) && read.has(ns[i].as_str()) {
+                return true;
+            }
+        }
+        false
     }
 
     #[summary("Whether e is the atom s")]
@@ -642,6 +671,16 @@ mod encode_query {
         Some(Width { a: name, w: w })
     }
 
+    #[summary("The constant a local declaration declares, between its bars: `(declare-const |c| sort)` gives `|c|`. None for any other text")]
+    #[effects(alloc)]
+    fn declared(d: &str) -> Option<String> {
+        if !encode_terms::starts_at(d, 0, "(declare-const |") {
+            return None;
+        }
+        let k: usize = find(d, "|", 16)?;
+        Some(lexer::cut(d, 15, k.saturating_add(1)))
+    }
+
     #[summary("The constant command e declares, as bv_reach reads it: a Bool, a bit-vector, or an Int with a range (lo and hi by name) that is an integer type's")]
     #[effects(alloc)]
     fn declared_const(e: &encode_terms::Sexp, lo: &table::Table<String>, hi: &table::Table<String>) -> Option<encode_sub::Named> {
@@ -728,7 +767,7 @@ mod encode_query {
                 None => { return None; },
                 Some(dec) => enc.termination(&def.d, comp, dec, pg),
             }
-            let cx0: Ctx = Ctx { header: head, prefix: prefix, decls: encode_terms::join(enc.fr.decls.as_slice(), "\n"), limit: limit, axioms: Vec::new(), parts: Vec::new(), valid: Vec::new(), sds: to_decls(sds), dts: to_dts(dts) };
+            let cx0: Ctx = Ctx { header: head, prefix: prefix, decls: encode_terms::join(enc.fr.decls.as_slice(), "\n"), limit: limit, axioms: Vec::new(), parts: Vec::new(), valid: Vec::new(), sds: to_decls(sds), dts: to_dts(dts), consts: enc.fr.decls.clone(), own: enc.leaf_facts.clone() };
             return Some(Encoded { cx: cx0, obls: enc.obls, inputs: Vec::new(), trivial: enc.trivial });
         }
         let rv: Revealed = revealed_axioms(pg, path, def);
@@ -739,7 +778,7 @@ mod encode_query {
         } else {
             ex.exec_body(&def.d, pg);
         }
-        let cx: Ctx = Ctx { header: head, prefix: prefix, decls: encode_terms::join(ex.enc.fr.decls.as_slice(), "\n"), limit: limit, axioms: rv.axioms, parts: rv.parts, valid: ex.valid_defs.clone(), sds: to_decls(sds), dts: to_dts(dts) };
+        let cx: Ctx = Ctx { header: head, prefix: prefix, decls: encode_terms::join(ex.enc.fr.decls.as_slice(), "\n"), limit: limit, axioms: rv.axioms, parts: rv.parts, valid: ex.valid_defs.clone(), sds: to_decls(sds), dts: to_dts(dts), consts: ex.enc.fr.decls.clone(), own: ex.enc.leaf_facts.clone() };
         Some(Encoded { cx: cx, obls: ex.enc.obls, inputs: ex.inputs, trivial: ex.enc.trivial })
     }
 
@@ -1111,6 +1150,28 @@ mod encode_query {
         }
     }
 
+    #[summary("The lines of text (Rust str::lines over text without carriage returns): the pieces between line feeds, without an empty piece after the last line feed")]
+    #[effects(alloc)]
+    fn lines_of(text: &str) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let mut at: usize = 0;
+        while at < text.len()
+            invariant 0 <= at,
+            decreases text.len() - at,
+        {
+            let e: usize = match find(text, "\n", at) {
+                None => { out.push(lexer::cut(text, at, text.len())); return out; },
+                Some(fe) => fe,
+            };
+            out.push(lexer::cut(text, at, e));
+            if e < at || e >= text.len() {
+                return out;
+            }
+            at = e + 1;
+        }
+        out
+    }
+
     #[summary("The macro and quantified forms of an axiom text that has both, when its macro serves query forms (stage0 macro_form): after the marker of a macro for every query; for a probe, after the marker of a macro for the probes; for the probe of a satisfiability check, after the marker of a macro for that probe alone")]
     #[effects(alloc)]
     fn macro_form(ax: &str, forms: Forms) -> Option<encode_terms::Pair> {
@@ -1151,6 +1212,32 @@ mod encode_query {
             encode_terms::Sexp::Atom(a) => types::has(names, a.as_str()),
             encode_terms::Sexp::List(xs) => { for i in 0..xs.len() invariant 0 <= i && i <= xs.len(), { if mentions_any(&xs[i], names, f - 1) { return true; } } false },
         }
+    }
+
+    #[summary("The symbols between bars of text, bars included, in order of occurrence (the names of stage0 read_only); an unclosed bar ends them")]
+    #[effects(alloc)]
+    fn names(text: &str) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let mut at: usize = 0;
+        while at < text.len()
+            invariant 0 <= at,
+            decreases text.len() - at,
+        {
+            let a: usize = match find(text, "|", at) {
+                None => { return out; },
+                Some(fa) => fa,
+            };
+            let b: usize = match find(text, "|", a.saturating_add(1)) {
+                None => { return out; },
+                Some(fb) => fb,
+            };
+            out.push(lexer::cut(text, a, b.saturating_add(1)));
+            if b < at || b >= text.len() {
+                return out;
+            }
+            at = b + 1;
+        }
+        out
     }
 
     #[summary("What a query declares before its definitions (stage0 needed_decls): the datatypes the text or the spec fn declarations name, with the ones their constructors name; the prelude; the bit-vector functions, the f64 operations and the text function the text applies; and the declarations of the spec fns whose mark occurs in text, in order of first use (ADR-0063 §2), one that the text defines as a macro left out")]
@@ -1236,6 +1323,16 @@ mod encode_query {
         }
     }
 
+    #[summary("Every name of ns set in set")]
+    #[effects(alloc)]
+    fn note(set: &mut table::Table<bool>, ns: &[String]) -> () {
+        for i in 0..ns.len()
+            invariant 0 <= i && i <= ns.len(),
+        {
+            set.insert(ns[i].as_str(), true);
+        }
+    }
+
     #[summary("The script of obligations obls (the script text of stage0 verify_pass up to the first answer). A sub-proof with a translation is its own query over the options; one without has no query. Any other obligation is its assumptions asserted and its goal negated, with the instances of the validity functions and the struct facts, over the base: prefix, needed declarations, the definitions it reaches, local declarations. Before it comes its probe, when the probe's base differs; and when the query has bit operations, before both the query with them abstracted (over the ground instances of the revealed definitions when there are any)")]
     #[effects(alloc)]
     fn obligations(cx: &Ctx, pg: &encode_spec::Prog, obls: &[encode_spec::Obl]) -> String {
@@ -1290,21 +1387,22 @@ mod encode_query {
     fn plan(cx: &Ctx, pg: &encode_spec::Prog, o: &encode_spec::Obl, k: usize) -> Plan {
         let num: String = encode_terms::dec(k as u64);
         let title: String = types::cat5(num.as_str(), ": ", o.code.as_str(), " ", o.msg.as_str());
+        let rd: Read = read_only(cx.consts.as_slice(), &cx.own, o);
         let mut asserted: Vec<String> = Vec::new();
-        for i in 0..o.assumptions.len()
-            invariant 0 <= i && i <= o.assumptions.len(),
+        for i in 0..rd.assumptions.len()
+            invariant 0 <= i && i <= rd.assumptions.len(),
         {
-            asserted.push(types::cat3("(assert ", o.assumptions[i].as_str(), ")"));
+            asserted.push(types::cat3("(assert ", rd.assumptions[i].as_str(), ")"));
         }
         let q0: String = types::cat4(encode_terms::join(asserted.as_slice(), "\n").as_str(), "\n(assert (not ", o.goal.as_str(), "))");
         let q1: String = valid_instances(cx.valid.as_slice(), q0);
         let q: String = types::cat3(q1.as_str(), "\n", encode_spec::struct_facts(pg, q1.as_str()).as_str());
         let relevant: String = relevant_axioms(cx.axioms.as_slice(), q.as_str());
-        let used: String = needed_decls(cx.sds.as_slice(), cx.dts.as_slice(), types::cat4(relevant.as_str(), cx.decls.as_str(), "\n", q.as_str()).as_str());
-        let base: String = types::cat4(cx.prefix.as_str(), used.as_str(), relevant.as_str(), cx.decls.as_str());
-        let probe: Option<String> = probe_base(cx, q.as_str(), relevant.as_str(), Forms::Probe);
+        let used: String = needed_decls(cx.sds.as_slice(), cx.dts.as_slice(), types::cat4(relevant.as_str(), rd.decls.as_str(), "\n", q.as_str()).as_str());
+        let base: String = types::cat4(cx.prefix.as_str(), used.as_str(), relevant.as_str(), rd.decls.as_str());
+        let probe: Option<String> = probe_base(cx, rd.decls.as_str(), q.as_str(), relevant.as_str(), Forms::Probe);
         let abstracted: Option<Abstracted> = if has(q.as_str(), "(bv2nat ") {
-            abstracted_of(cx, pg, base.as_str(), q.as_str())
+            abstracted_of(cx, rd.decls.as_str(), pg, base.as_str(), q.as_str())
         } else {
             None
         };
@@ -1318,7 +1416,7 @@ mod encode_query {
             Some(ab) => { script.push_str(types::cat3("; obligation ", title.as_str(), " (bit operations abstracted)\n(reset)\n").as_str()); script.push_str(types::cat4(ab.head.as_str(), "\n", ab.query.as_str(), "\n(check-sat)\n").as_str()); script.push_str(probe_script.as_str()); script.push_str(types::cat3("; exact query of obligation ", num.as_str(), "\n(reset)\n").as_str()); },
         }
         script.push_str(types::cat4(base.as_str(), "\n", q.as_str(), "\n(check-sat)\n").as_str());
-        Plan { q: q, relevant: relevant, base: base, probe: probe, abstracted: abstracted, script: script }
+        Plan { q: q, relevant: relevant, base: base, probe: probe, abstracted: abstracted, script: script, decls: rd.decls, assumptions: rd.assumptions, left_out: rd.left_out }
     }
 
     #[summary("The numeral 2^w for a width below 128, 0 above (stage0 shifts an i128, and no operand is that wide)")]
@@ -1333,13 +1431,13 @@ mod encode_query {
 
     #[summary("The base of a query's probe (stage0 probe_base, ADR-0067): the prefix, the declarations the probe needs, the definitions q reaches in the probe's forms, and the local declarations. None when that is the full query's base (relevant is the full query's definitions), so there is no probe")]
     #[effects(alloc)]
-    fn probe_base(cx: &Ctx, q: &str, relevant: &str, forms: Forms) -> Option<String> {
+    fn probe_base(cx: &Ctx, decls: &str, q: &str, relevant: &str, forms: Forms) -> Option<String> {
         let defs: String = axioms_in_forms(cx.axioms.as_slice(), q, forms);
         if defs.as_str() == relevant {
             return None;
         }
-        let used: String = needed_decls(cx.sds.as_slice(), cx.dts.as_slice(), types::cat4(defs.as_str(), cx.decls.as_str(), "\n", q).as_str());
-        Some(types::cat4(cx.prefix.as_str(), used.as_str(), defs.as_str(), cx.decls.as_str()))
+        let used: String = needed_decls(cx.sds.as_slice(), cx.dts.as_slice(), types::cat4(defs.as_str(), decls, "\n", q).as_str());
+        Some(types::cat4(cx.prefix.as_str(), used.as_str(), defs.as_str(), decls))
     }
 
     #[summary("The congruence of terms a and b appended to facts, when their shapes match (the fact closure of stage0 bit_congruences): `(assert (=> eqs (= a b)))` over the equalities of the leaves that differ")]
@@ -1432,7 +1530,7 @@ mod encode_query {
                 None => { return None; },
                 Some(dec) => enc.termination(&def.d, comp, dec, pg),
             }
-            let cx0: Ctx = Ctx { header: head, prefix: prefix, decls: encode_terms::join(enc.fr.decls.as_slice(), "\n"), limit: limit, axioms: Vec::new(), parts: Vec::new(), valid: Vec::new(), sds: to_decls(sds), dts: to_dts(dts) };
+            let cx0: Ctx = Ctx { header: head, prefix: prefix, decls: encode_terms::join(enc.fr.decls.as_slice(), "\n"), limit: limit, axioms: Vec::new(), parts: Vec::new(), valid: Vec::new(), sds: to_decls(sds), dts: to_dts(dts), consts: enc.fr.decls.clone(), own: enc.leaf_facts.clone() };
             return Some(Reaching { cx: cx0, points: Vec::new() });
         }
         let rv: Revealed = revealed_axioms(pg, path, def);
@@ -1444,7 +1542,7 @@ mod encode_query {
         } else {
             ex.exec_body(&def.d, pg);
         }
-        let cx: Ctx = Ctx { header: head, prefix: prefix, decls: encode_terms::join(ex.enc.fr.decls.as_slice(), "\n"), limit: limit, axioms: rv.axioms, parts: rv.parts, valid: ex.valid_defs.clone(), sds: to_decls(sds), dts: to_dts(dts) };
+        let cx: Ctx = Ctx { header: head, prefix: prefix, decls: encode_terms::join(ex.enc.fr.decls.as_slice(), "\n"), limit: limit, axioms: rv.axioms, parts: rv.parts, valid: ex.valid_defs.clone(), sds: to_decls(sds), dts: to_dts(dts), consts: ex.enc.fr.decls.clone(), own: ex.enc.leaf_facts.clone() };
         Some(Reaching { cx: cx, points: ex.reach })
     }
 
@@ -1469,7 +1567,7 @@ mod encode_query {
             let used: String = needed_decls(cx.sds.as_slice(), cx.dts.as_slice(), types::cat4(relevant.as_str(), cx.decls.as_str(), "\n", q.as_str()).as_str());
             let base: String = types::cat4(cx.prefix.as_str(), used.as_str(), relevant.as_str(), cx.decls.as_str());
             let tail: String = types::cat5("\n", cx.limit.as_str(), "\n", q.as_str(), "\n(check-sat)\n");
-            match probe_base(cx, q.as_str(), relevant.as_str(), Forms::SatProbe) {
+            match probe_base(cx, cx.decls.as_str(), q.as_str(), relevant.as_str(), Forms::SatProbe) {
                 None => {},
                 Some(pb) => { script.push_str(types::cat4("; probe", title.as_str(), pb.as_str(), tail.as_str()).as_str()); },
             }
@@ -1517,6 +1615,84 @@ mod encode_query {
             encode_terms::Sexp::Atom(a) => None,
             encode_terms::Sexp::List(xs) => { if xs.len() == 0 { return None; } let op: String = encode_sub::atom(&xs[0])?; if !(encode_terms::starts_at(op.as_str(), 0, "bv") || encode_terms::starts_at(op.as_str(), 0, "bmb_")) || xs.len() < 2 { return None; } let mut args: Vec<String> = Vec::new(); for i in 1..xs.len() invariant 1 <= i && i <= xs.len(), { args.push(read_bv(cx, &xs[i], values, f - 1)?); } Some(types::cat5("(", op.as_str(), " ", encode_terms::join(args.as_slice(), " ").as_str(), ")")) },
         }
+    }
+
+    #[summary("The declarations and the assumptions of obligation o without the constants it does not read (stage0 read_only, ADR-0164): a constant that only its declaration and the facts of its own (own: the facts a fresh constant has by its type or its validity) name is left out with them. A fact of own that names a constant waits; it is read when the goal, another assumption or a read fact names one of its constants, and what still waits when nothing more is read is left out")]
+    #[effects(alloc)]
+    fn read_only(decls: &[String], own: &table::Table<bool>, o: &encode_spec::Obl) -> Read {
+        let mut consts: table::Table<bool> = table::new::<bool>();
+        let mut read: table::Table<bool> = table::new::<bool>();
+        for i in 0..decls.len()
+            invariant 0 <= i && i <= decls.len(),
+        {
+            match declared(decls[i].as_str()) {
+                None => { let dn: Vec<String> = names(decls[i].as_str()); note(&mut read, dn.as_slice()); },
+                Some(c) => consts.insert(c.as_str(), true),
+            }
+        }
+        let mut state: Vec<u8> = Vec::new();
+        let mut waiting: usize = 0;
+        for i in 0..o.assumptions.len()
+            invariant 0 <= i && i <= o.assumptions.len(),
+        {
+            let ns: Vec<String> = names(o.assumptions[i].as_str());
+            if own.has(o.assumptions[i].as_str()) && any_const(ns.as_slice(), &consts) {
+                state.push(1);
+                waiting = waiting.saturating_add(1);
+            } else {
+                note(&mut read, ns.as_slice());
+                state.push(0);
+            }
+        }
+        let gn: Vec<String> = names(o.goal.as_str());
+        note(&mut read, gn.as_slice());
+        let mut more: bool = waiting > 0;
+        let mut round: usize = 0;
+        while more && round < o.assumptions.len()
+            invariant 0 <= round,
+            decreases o.assumptions.len() - round,
+        {
+            more = false;
+            for i in 0..o.assumptions.len()
+                invariant 0 <= i && i <= o.assumptions.len(),
+            {
+                if i < state.len() && state[i] == 1 {
+                    let ns: Vec<String> = names(o.assumptions[i].as_str());
+                    if any_read(ns.as_slice(), &consts, &read) {
+                        note(&mut read, ns.as_slice());
+                        state[i] = 0;
+                        more = true;
+                    }
+                }
+            }
+            round = round + 1;
+        }
+        let mut kept: Vec<String> = Vec::new();
+        let mut left: Vec<String> = Vec::new();
+        for i in 0..decls.len()
+            invariant 0 <= i && i <= decls.len(),
+        {
+            let is_read: bool = match declared(decls[i].as_str()) {
+                None => true,
+                Some(c) => read.has(c.as_str()),
+            };
+            if is_read {
+                kept.push(decls[i].clone());
+            } else {
+                left.push(decls[i].clone());
+            }
+        }
+        let mut assumptions: Vec<String> = Vec::new();
+        for i in 0..o.assumptions.len()
+            invariant 0 <= i && i <= o.assumptions.len(),
+        {
+            if i < state.len() && state[i] == 1 {
+                left.push(types::cat3("(assert ", o.assumptions[i].as_str(), ")"));
+            } else {
+                assumptions.push(o.assumptions[i].clone());
+            }
+        }
+        Read { decls: encode_terms::join(kept.as_slice(), "\n"), assumptions: assumptions, left_out: encode_terms::join(left.as_slice(), "\n") }
     }
 
     #[summary("The base of a satisfiability check's query with the definitions q reaches written as recursive functions (stage0 rec_base): one define-funs-rec of them all, each its body inside its parameters' types and its uninterpreted `!ext` outside. None when q reaches no recursive definition")]
@@ -1644,7 +1820,7 @@ mod encode_query {
             1
         };
         ex.refines(&def.d, job.decl.as_str(), &job.tsub, at, pg);
-        let cx: Ctx = Ctx { header: head, prefix: prefix, decls: encode_terms::join(ex.enc.fr.decls.as_slice(), "\n"), limit: limit, axioms: rv.axioms, parts: rv.parts, valid: ex.valid_defs.clone(), sds: to_decls(sds), dts: to_dts(dts) };
+        let cx: Ctx = Ctx { header: head, prefix: prefix, decls: encode_terms::join(ex.enc.fr.decls.as_slice(), "\n"), limit: limit, axioms: rv.axioms, parts: rv.parts, valid: ex.valid_defs.clone(), sds: to_decls(sds), dts: to_dts(dts), consts: ex.enc.fr.decls.clone(), own: ex.enc.leaf_facts.clone() };
         Encoded { cx: cx, obls: ex.enc.obls, inputs: ex.inputs, trivial: ex.enc.trivial }
     }
 
@@ -1689,14 +1865,14 @@ mod encode_query {
 
     #[summary("The ground-instance retry of query q (the retry_script closure of stage0 verify_pass): the instances of the definition's revealed definitions three levels deep with their struct facts, over the prefix, the declarations they need and the local declarations. None without instances")]
     #[effects(alloc)]
-    fn retry_script(cx: &Ctx, pg: &encode_spec::Prog, q: &str) -> Option<Retry> {
+    fn retry_script(cx: &Ctx, decls: &str, pg: &encode_spec::Prog, q: &str) -> Option<Retry> {
         let gi: Instances = ground_instances(cx.parts.as_slice(), q, 3);
         let inst: String = types::cat2(gi.text.as_str(), encode_spec::struct_facts(pg, gi.text.as_str()).as_str());
         if inst.len() == 0 {
             return None;
         }
-        let used: String = needed_decls(cx.sds.as_slice(), cx.dts.as_slice(), types::cat4(cx.decls.as_str(), "\n", inst.as_str(), q).as_str());
-        Some(Retry { head: types::cat3(cx.prefix.as_str(), used.as_str(), cx.decls.as_str()), inst: inst, complete: gi.complete })
+        let used: String = needed_decls(cx.sds.as_slice(), cx.dts.as_slice(), types::cat4(decls, "\n", inst.as_str(), q).as_str());
+        Some(Retry { head: types::cat3(cx.prefix.as_str(), used.as_str(), decls), inst: inst, complete: gi.complete })
     }
 
     #[summary("The definitions definition def at path reveals, each by what marks it in a text with its text from encode_spec::axiom, and their parts (the axioms of stage0 verify_pass and of the satisfiability checks)")]

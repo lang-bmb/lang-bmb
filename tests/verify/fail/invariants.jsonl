@@ -11,10 +11,10 @@
 {"def":"invf::argument","status":"failed","obligations":1,"failed":1,"rlimit":472,"rlimit_max":472}
 {"def":"invf::cons","status":"failed","obligations":1,"failed":1,"rlimit":1817,"rlimit_max":1817}
 {"def":"invf::early","status":"failed","obligations":2,"failed":1,"rlimit":607,"rlimit_max":385}
-{"def":"invf::entry","status":"failed","obligations":6,"failed":1,"rlimit":1981,"rlimit_max":802}
+{"def":"invf::entry","status":"failed","obligations":6,"failed":1,"rlimit":1958,"rlimit_max":802}
 {"def":"invf::fill","status":"verified","obligations":0,"failed":0,"rlimit":0,"rlimit_max":0}
 {"def":"invf::instance","status":"failed","obligations":1,"failed":1,"rlimit":370,"rlimit_max":370}
-{"def":"invf::iteration","status":"failed","obligations":6,"failed":1,"rlimit":8381,"rlimit_max":1878}
+{"def":"invf::iteration","status":"failed","obligations":6,"failed":1,"rlimit":6754,"rlimit_max":1579}
 {"def":"invf::opaque","status":"failed","obligations":2,"failed":1,"rlimit":815,"rlimit_max":414}
 {"def":"invf::shrink","status":"failed","obligations":2,"failed":1,"rlimit":1782,"rlimit_max":1148}
 {"def":"invf::tail","status":"failed","obligations":1,"failed":1,"rlimit":370,"rlimit_max":370}

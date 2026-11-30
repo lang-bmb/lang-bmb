@@ -7,9 +7,9 @@
 {"code":"E0802","severity":"error","message":"postcondition `is_h` may not hold in `bf::claims_h`","file":"fail/bytes.bmb","line":36,"col":17,"end_line":36,"end_col":24,"fix":{"message":"there is no input to show: it fails for the definition's own values or for values a loop or call left open; after a loop the prover knows only its invariants and after a call only the callee's `ensures`, so state there what this needs, or correct the claim"}}
 {"def":"bf::add","status":"failed","obligations":1,"failed":1,"rlimit":576,"rlimit_max":576}
 {"def":"bf::below_zero","status":"failed","obligations":1,"failed":1,"rlimit":490,"rlimit_max":490}
-{"def":"bf::claims_h","status":"failed","obligations":2,"failed":1,"rlimit":551,"rlimit_max":401}
-{"def":"bf::first","status":"failed","obligations":1,"failed":1,"rlimit":610,"rlimit_max":610}
+{"def":"bf::claims_h","status":"failed","obligations":2,"failed":1,"rlimit":527,"rlimit_max":389}
+{"def":"bf::first","status":"failed","obligations":1,"failed":1,"rlimit":197,"rlimit_max":197}
 {"def":"bf::from_signed","status":"failed","obligations":1,"failed":1,"rlimit":24194,"rlimit_max":24194}
 {"def":"bf::narrow","status":"failed","obligations":1,"failed":1,"rlimit":1720,"rlimit_max":1720}
-{"def":"bf::second","status":"verified","obligations":1,"failed":0,"rlimit":247,"rlimit_max":247}
-{"def":"bf::third","status":"failed","obligations":1,"failed":1,"rlimit":722,"rlimit_max":722}
+{"def":"bf::second","status":"verified","obligations":1,"failed":0,"rlimit":206,"rlimit_max":206}
+{"def":"bf::third","status":"failed","obligations":1,"failed":1,"rlimit":275,"rlimit_max":275}

@@ -3,4 +3,4 @@
 {"code":"E0802","severity":"error","message":"postcondition `same` may not hold in `mf::returned`; counterexample: a = -1","file":"fail/mem_moves.bmb","line":28,"col":17,"end_line":28,"end_col":27}
 {"def":"mf::exchange","status":"failed","obligations":1,"failed":1,"rlimit":503,"rlimit_max":503}
 {"def":"mf::returned","status":"failed","obligations":1,"failed":1,"rlimit":405,"rlimit_max":405}
-{"def":"mf::take","status":"failed","obligations":1,"failed":1,"rlimit":1068,"rlimit_max":1068}
+{"def":"mf::take","status":"failed","obligations":1,"failed":1,"rlimit":386,"rlimit_max":386}

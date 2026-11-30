@@ -10,7 +10,7 @@ mod encode_spec {
     struct Def { unit: String, d: ast::FnDef, tsub: types::Subst, inst: bool }
 
     #[summary("Symbolic state of one definition (stage0 Enc, the fields specification terms read). path and unit are the definition's, tsub the substitution of the type parameters of the text being translated, spec_mod the unit whose names it refers to. fr holds the declarations and the counters of fresh names, pc the path condition, obls the obligations, trivial those that hold by their own text. spec_pc are the conditions around the specification being translated, term_check the recursion check context, foralls and triggers the quantifiers around it, bound the number of bound names made")]
-    struct Enc { path: String, unit: String, tsub: types::Subst, spec_mod: String, fr: encode_terms::Fresh, pc: Vec<String>, obls: Vec<Obl>, trivial: Vec<Trivial>, spec_pc: Vec<String>, term_check: Option<TermCheck>, foralls: Vec<Forall>, triggers: Vec<Vec<Vec<String>>>, bound: u64 }
+    struct Enc { path: String, unit: String, tsub: types::Subst, spec_mod: String, fr: encode_terms::Fresh, pc: Vec<String>, obls: Vec<Obl>, trivial: Vec<Trivial>, spec_pc: Vec<String>, term_check: Option<TermCheck>, foralls: Vec<Forall>, triggers: Vec<Vec<Vec<String>>>, bound: u64, leaf_facts: table::Table<bool> }
 
     impl Enc {
         #[summary("A bound name no other quantifier of the definition has: base!n with the next number (stage0 Enc::bound_name)")]
@@ -254,7 +254,7 @@ mod encode_spec {
             if wanted {
                 match encode_terms::range(e, types::cat3("(select ", elems.as_str(), " k)").as_str()) {
                     None => {},
-                    Some(r) => self.pc.push(types::cat5("(forall ((k Int)) (! ", r.as_str(), " :pattern ((select ", elems.as_str(), " k))))")),
+                    Some(r) => { let fact: String = types::cat5("(forall ((k Int)) (! ", r.as_str(), " :pattern ((select ", elems.as_str(), " k))))"); self.leaf_facts.insert(fact.as_str(), true); self.pc.push(fact); },
                 }
             }
             elems
@@ -278,6 +278,7 @@ mod encode_spec {
             for i in 0..facts.len()
                 invariant 0 <= i && i <= facts.len(),
             {
+                self.leaf_facts.insert(facts[i].as_str(), true);
                 self.pc.push(facts[i].clone());
             }
             v
@@ -311,7 +312,7 @@ mod encode_spec {
                     encode_terms::Val::S(self.fresh_elems(base, &e, true))
                 };
                 let len: String = match encode_decls::array_len(t) {
-                    None => { let l: String = encode_terms::fresh(&mut self.fr, types::cat2(base, ".len").as_str(), "Int"); self.pc.push(types::cat7("(and (<= 0 ", l.as_str(), ") (<= ", l.as_str(), " ", encode_terms::len_max(&e).as_str(), "))")); l },
+                    None => { let l: String = encode_terms::fresh(&mut self.fr, types::cat2(base, ".len").as_str(), "Int"); let fact: String = types::cat7("(and (<= 0 ", l.as_str(), ") (<= ", l.as_str(), " ", encode_terms::len_max(&e).as_str(), "))"); self.leaf_facts.insert(fact.as_str(), true); self.pc.push(fact); l },
                     Some(n) => encode_terms::dec(n),
                 };
                 if agg {
@@ -324,8 +325,8 @@ mod encode_spec {
             }
             let c: String = encode_terms::fresh(&mut self.fr, base, encode_decls::sort_of(t).as_str());
             match encode_terms::range(t, c.as_str()) {
-                None => { match lowered::enum_variants(t, &pg.pr.t) { None => {}, Some(vs) => { for i in 0..vs.len() invariant 0 <= i && i <= vs.len(), { if vs[i].tys.len() > 0 { let pl: Payload = payload(pg, t, vs[i].name.as_str(), c.as_str()); if pl.facts.len() > 0 { self.pc.push(types::cat7("(=> ((_ is ", encode_decls::ctor(t, vs[i].name.as_str()).as_str(), ") ", c.as_str(), ") ", encode_terms::and(pl.facts.as_slice()).as_str(), ")")); } } } }, } },
-                Some(r) => self.pc.push(r),
+                None => { match lowered::enum_variants(t, &pg.pr.t) { None => {}, Some(vs) => { for i in 0..vs.len() invariant 0 <= i && i <= vs.len(), { if vs[i].tys.len() > 0 { let pl: Payload = payload(pg, t, vs[i].name.as_str(), c.as_str()); if pl.facts.len() > 0 { let fact: String = types::cat7("(=> ((_ is ", encode_decls::ctor(t, vs[i].name.as_str()).as_str(), ") ", c.as_str(), ") ", encode_terms::and(pl.facts.as_slice()).as_str(), ")"); self.leaf_facts.insert(fact.as_str(), true); self.pc.push(fact); } } } }, } },
+                Some(r) => { self.leaf_facts.insert(r.as_str(), true); self.pc.push(r); },
             }
             encode_terms::Val::S(c)
         }
@@ -685,6 +686,7 @@ mod encode_spec {
                 argv.push(av);
             }
             self.check_spec_recursion(target.as_str(), argv.as_slice(), e.span, pg, f - 1);
+            flat = project(pg, target.as_str(), flat.as_slice());
             let funs: Vec<encode_decls::Fun> = encode_decls::spec_funs(target.as_str(), &pg.pr.t);
             let args: String = encode_terms::join(flat.as_slice(), " ");
             let mut apps: Vec<String> = Vec::new();
@@ -1252,8 +1254,8 @@ mod encode_spec {
     #[summary("The payload of a datatype value read as one variant: one value per position, and the range facts of its leaves")]
     struct Payload { vals: Vec<encode_terms::Val>, facts: Vec<String> }
 
-    #[summary("The program as the encoder holds it (stage0 Prog): the definitions and instances by path, the encoder's tables, the recursion component of each recursive definition, the constructor of every datatype selector, the constructors of recursive structs, the leaf of every recursive struct selector, and each spec fn's path with what marks it in a query text (stage0 computes the marks where it reads them)")]
-    struct Prog { defs: table::Table<Def>, pr: encode_decls::Prepared, recursive: table::Table<usize>, selectors: table::Table<String>, struct_ctors: table::Table<bool>, struct_sels: table::Table<encode_decls::Leaf>, keys: Vec<encode_terms::Pair> }
+    #[summary("The program as the encoder holds it (stage0 Prog): the definitions and instances by path, the encoder's tables, the recursion component of each recursive definition, the constructor of every datatype selector, the constructors of recursive structs, the leaf of every recursive struct selector, each spec fn's path with what marks it in a query text (stage0 computes the marks where it reads them), and for each spec fn whose body gives its value, which of its parameter leaves it reads (ADR-0164)")]
+    struct Prog { defs: table::Table<Def>, pr: encode_decls::Prepared, recursive: table::Table<usize>, selectors: table::Table<String>, struct_ctors: table::Table<bool>, struct_sels: table::Table<encode_decls::Leaf>, keys: Vec<encode_terms::Pair>, spec_reads: table::Table<Vec<bool>> }
 
     #[summary("A value with the name a counterexample or a dump row gives it, and its type")]
     struct Shown { name: String, v: encode_terms::Val, ty: ast::TypeKind }
@@ -1310,7 +1312,7 @@ mod encode_spec {
                     let s: String = encode_decls::sym(ls[j].name.as_str());
                     binders.push(types::cat5("(", s.as_str(), " ", encode_decls::leaf_sort(&ls[j].leaf).as_str(), ")"));
                     match encode_terms::leaf_fact(&ls[j].leaf, s.as_str()) {
-                        None => {},
+                        None => facts.push(String::new()),
                         Some(fact) => facts.push(fact),
                     }
                     app_args.push(s.clone());
@@ -1324,6 +1326,9 @@ mod encode_spec {
         let value: encode_terms::Val = enc.spec_block(&pg.defs.items[at].d.body, &env, &none, pg, 100000);
         let mut bodies: Vec<String> = Vec::new();
         encode_terms::flatten(&value, &mut bodies, 100000);
+        binders = project(pg, path, binders.as_slice());
+        app_args = project(pg, path, app_args.as_slice());
+        facts = stated(project(pg, path, facts.as_slice()).as_slice());
         let guard: String = encode_terms::and(facts.as_slice());
         let recursive: bool = match pg.pr.insts.find(path) {
             None => pg.recursive.has(path),
@@ -1931,7 +1936,20 @@ mod encode_spec {
             None => types::Subst { names: Vec::new(), tys: Vec::new() },
             Some(at) => pg.defs.items[at].tsub.clone(),
         };
-        Enc { path: String::from(path), unit: String::from(mod_path), tsub: tsub, spec_mod: String::from(mod_path), fr: encode_terms::Fresh { counters: table::new::<u64>(), decls: Vec::new() }, pc: Vec::new(), obls: Vec::new(), trivial: Vec::new(), spec_pc: Vec::new(), term_check: None, foralls: Vec::new(), triggers: Vec::new(), bound: 0 }
+        Enc { path: String::from(path), unit: String::from(mod_path), tsub: tsub, spec_mod: String::from(mod_path), fr: encode_terms::Fresh { counters: table::new::<u64>(), decls: Vec::new() }, pc: Vec::new(), obls: Vec::new(), trivial: Vec::new(), spec_pc: Vec::new(), term_check: None, foralls: Vec::new(), triggers: Vec::new(), bound: 0, leaf_facts: table::new::<bool>() }
+    }
+
+    #[summary("Whether spec fn path, or the generic one it is an instance of, is a method of a trait declaration")]
+    #[effects(alloc)]
+    fn of_trait(pg: &Prog, path: &str) -> bool {
+        let base: String = match pg.pr.insts.find(path) {
+            None => String::from(path),
+            Some(inst) => pg.pr.insts.items[inst].base.clone(),
+        };
+        match pg.pr.t.fns.find(base.as_str()) {
+            None => false,
+            Some(sig) => { match &pg.pr.t.fns.items[sig].trait_of { None => false, Some(tr) => true, } },
+        }
     }
 
     #[summary("Code of a binary operation: 0 Add, 1 Sub, 2 Mul, 3 Div, 4 Rem, 5 Eq, 6 Ne, 7 Lt, 8 Le, 9 Gt, 10 Ge, 11 And, 12 Or, 13 Implies, 14 a bit operation or a shift")]
@@ -2022,7 +2040,63 @@ mod encode_spec {
                 Some(at) => { if body::is_spec(pr.t.fns.items[at].kind) { let q: String = pr.t.fns.key(n); keys.push(encode_terms::Pair { a: q.clone(), b: encode_decls::spec_key(q.as_str(), &pr.t) }); } },
             }
         }
-        Prog { defs: defs, pr: pr, recursive: ck.b.recursive.clone(), selectors: selectors, struct_ctors: struct_ctors, struct_sels: struct_sels, keys: keys }
+        let mut pg: Prog = Prog { defs: defs, pr: pr, recursive: ck.b.recursive.clone(), selectors: selectors, struct_ctors: struct_ctors, struct_sels: struct_sels, keys: keys, spec_reads: table::new::<Vec<bool>>() };
+        let paths: Vec<String> = projected(&pg);
+        for i in 0..paths.len()
+            invariant 0 <= i && i <= paths.len(),
+        {
+            let none: Vec<bool> = unread(&pg, paths[i].as_str());
+            pg.spec_reads.insert(paths[i].as_str(), none);
+        }
+        let mut changed: bool = true;
+        let mut round: usize = 0;
+        while changed && round < 100000
+            invariant 0 <= round && round <= 100000,
+            decreases 100000 - round,
+        {
+            changed = false;
+            for i in 0..paths.len()
+                invariant 0 <= i && i <= paths.len(),
+            {
+                let reads: Vec<bool> = reads_of(&pg, paths[i].as_str());
+                let same: bool = match pg.spec_reads.find(paths[i].as_str()) {
+                    None => false,
+                    Some(at) => same_bools(pg.spec_reads.items[at].as_slice(), reads.as_slice()),
+                };
+                if !same {
+                    pg.spec_reads.insert(paths[i].as_str(), reads.clone());
+                    changed = true;
+                }
+            }
+            round = round + 1;
+        }
+        pg
+    }
+
+    #[summary("xs, one per parameter leaf of spec fn path, without the leaves the spec fn does not read (stage0 Prog::project); all of them for a spec fn with no row")]
+    #[effects(alloc)]
+    fn project(pg: &Prog, path: &str, xs: &[String]) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        match pg.spec_reads.find(path) {
+            None => { for i in 0..xs.len() invariant 0 <= i && i <= xs.len(), { out.push(xs[i].clone()); } },
+            Some(at) => { for i in 0..xs.len() invariant 0 <= i && i <= xs.len(), { if i >= pg.spec_reads.items[at].len() || pg.spec_reads.items[at][i] { out.push(xs[i].clone()); } } },
+        }
+        out
+    }
+
+    #[summary("The spec fns whose parameters are projected, in path order (the paths of stage0 Prog::project_specs): not generic, and not a trait's own spec method or an instance of one, whose value comes from an impl the proof may not know")]
+    #[effects(alloc)]
+    fn projected(pg: &Prog) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for n in 0..pg.defs.len()
+            invariant 0 <= n,
+        {
+            match pg.defs.nth(n) {
+                None => {},
+                Some(at) => { let path: String = pg.defs.key(n); match pg.pr.t.fns.find(path.as_str()) { None => {}, Some(sig) => { if body::is_spec(pg.defs.items[at].d.kind) && pg.pr.t.fns.items[sig].generics.len() == 0 && !of_trait(pg, path.as_str()) { out.push(path.clone()); } }, } },
+            }
+        }
+        out
     }
 
     #[summary("The obl rows of the obligations obls of definition path. The assumptions of a row are written as the number it shares with the row before it, from the start (none for the first row), and the rest. The struct facts of an obligation are those of its query text (the assumptions asserted, then the goal negated): the facts of each assertion, read once per assumption that the row before lacks. shown is the value its counterexample adds: its name, its leaves and its type, or null. sub is the query of a sub-proof, or null")]
@@ -2166,6 +2240,60 @@ mod encode_spec {
         }
     }
 
+    #[summary("Which parameter leaves the value of spec fn path names, under the rows so far (one round of stage0 Prog::project_specs for one spec fn): the body is translated over the leaves' symbols as in axiom, and a leaf is read when a text of the value holds its symbol")]
+    #[effects(alloc)]
+    fn reads_of(pg: &Prog, path: &str) -> Vec<bool> {
+        let mut out: Vec<bool> = Vec::new();
+        let at: usize = match pg.defs.find(path) {
+            None => { return out; },
+            Some(found) => found,
+        };
+        let sig: usize = match pg.pr.t.fns.find(path) {
+            None => { return out; },
+            Some(found_sig) => found_sig,
+        };
+        let mut enc: Enc = new_enc(pg, path, pg.defs.items[at].unit.as_str());
+        let mut env: table::Table<encode_terms::Val> = table::new::<encode_terms::Val>();
+        let mut all: Vec<String> = Vec::new();
+        for i in 0..pg.defs.items[at].d.params.len()
+            invariant 0 <= i && i <= pg.defs.items[at].d.params.len(),
+        {
+            if i < pg.pr.t.fns.items[sig].params.len() {
+                let pname: String = pg.defs.items[at].d.params[i].name.name.clone();
+                let mut ls: Vec<encode_decls::NamedLeaf> = Vec::new();
+                encode_decls::leaves(&pg.pr.t.fns.items[sig].params[i], &pg.pr.t, types::cat2(pname.as_str(), "!p").as_str(), &mut ls, 100000);
+                let mut names: Vec<String> = Vec::new();
+                for j in 0..ls.len()
+                    invariant 0 <= j && j <= ls.len(),
+                {
+                    let s: String = encode_decls::sym(ls[j].name.as_str());
+                    all.push(s.clone());
+                    names.push(s);
+                }
+                let mut pos: usize = 0;
+                env.insert(pname.as_str(), encode_terms::build(&pg.pr.t.fns.items[sig].params[i], &pg.pr.t, names.as_slice(), &mut pos, 100000));
+            }
+        }
+        let none: table::Table<encode_terms::Val> = table::new::<encode_terms::Val>();
+        let value: encode_terms::Val = enc.spec_block(&pg.defs.items[at].d.body, &env, &none, pg, 100000);
+        let mut bodies: Vec<String> = Vec::new();
+        encode_terms::flatten(&value, &mut bodies, 100000);
+        for i in 0..all.len()
+            invariant 0 <= i && i <= all.len(),
+        {
+            let mut read: bool = false;
+            for k in 0..bodies.len()
+                invariant 0 <= k && k <= bodies.len(),
+            {
+                if encode_decls::has_text(bodies[k].as_str(), all[i].as_str()) {
+                    read = true;
+                }
+            }
+            out.push(read);
+        }
+        out
+    }
+
     #[summary("The definitions of a trait's spec method u that a context reveals (the trait arm of stage0 Prog::revealed): every impl's definition of it goes to named; the default body goes to out for each instance whose Self has an impl that leaves it out (never a bare type parameter: no impl is known for it)")]
     #[effects(alloc)]
     fn reveal_trait(pg: &Prog, u: &str, tr: &str, sig: &types::FnSig, named: &mut Vec<String>, out: &mut Vec<String>) -> () {
@@ -2229,6 +2357,22 @@ mod encode_spec {
         once
     }
 
+    #[summary("Whether two rows of leaves are the same")]
+    #[effects(pure)]
+    fn same_bools(a: &[bool], b: &[bool]) -> bool {
+        if a.len() != b.len() {
+            return false;
+        }
+        for i in 0..a.len()
+            invariant 0 <= i && i <= a.len(),
+        {
+            if a[i] != b[i] {
+                return false;
+            }
+        }
+        true
+    }
+
     #[summary("Whether path is a recursive definition of component comp")]
     #[effects(pure)]
     fn same_comp(pg: &Prog, path: &str, comp: usize) -> bool {
@@ -2247,7 +2391,7 @@ mod encode_spec {
         {
             match pg.defs.nth(n) {
                 None => {},
-                Some(at) => { let path: String = pg.defs.key(n); match pg.pr.t.fns.find(path.as_str()) { None => {}, Some(sig) => { if body::is_spec(pg.defs.items[at].d.kind) && pg.pr.t.fns.items[sig].generics.len() == 0 { let params: String = encode_terms::join(encode_decls::param_sorts(pg.pr.t.fns.items[sig].params.as_slice(), &pg.pr.t).as_slice(), " "); let funs: Vec<encode_decls::Fun> = encode_decls::spec_funs(path.as_str(), &pg.pr.t); let mut ds: Vec<String> = Vec::new(); for i in 0..funs.len() invariant 0 <= i && i <= funs.len(), { ds.push(types::cat7("(declare-fun ", funs[i].name.as_str(), " (", params.as_str(), ") ", funs[i].sort.as_str(), ")")); } out.push(SpecDecl { path: path.clone(), key: encode_decls::spec_key(path.as_str(), &pg.pr.t), decl: encode_terms::join(ds.as_slice(), "\n") }); } }, } },
+                Some(at) => { let path: String = pg.defs.key(n); match pg.pr.t.fns.find(path.as_str()) { None => {}, Some(sig) => { if body::is_spec(pg.defs.items[at].d.kind) && pg.pr.t.fns.items[sig].generics.len() == 0 { let params: String = encode_terms::join(project(pg, path.as_str(), encode_decls::param_sorts(pg.pr.t.fns.items[sig].params.as_slice(), &pg.pr.t).as_slice()).as_slice(), " "); let funs: Vec<encode_decls::Fun> = encode_decls::spec_funs(path.as_str(), &pg.pr.t); let mut ds: Vec<String> = Vec::new(); for i in 0..funs.len() invariant 0 <= i && i <= funs.len(), { ds.push(types::cat7("(declare-fun ", funs[i].name.as_str(), " (", params.as_str(), ") ", funs[i].sort.as_str(), ")")); } out.push(SpecDecl { path: path.clone(), key: encode_decls::spec_key(path.as_str(), &pg.pr.t), decl: encode_terms::join(ds.as_slice(), "\n") }); } }, } },
             }
         }
         out
@@ -2281,6 +2425,20 @@ mod encode_spec {
                         out.push(lexer::cut(text, start, i + 1));
                     }
                 }
+            }
+        }
+        out
+    }
+
+    #[summary("The texts of xs that are not empty (the facts of the leaves that have one)")]
+    #[effects(alloc)]
+    fn stated(xs: &[String]) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for i in 0..xs.len()
+            invariant 0 <= i && i <= xs.len(),
+        {
+            if xs[i].len() > 0 {
+                out.push(xs[i].clone());
             }
         }
         out
@@ -2347,6 +2505,17 @@ mod encode_spec {
             encode_terms::Val::Unit => {},
             encode_terms::Val::Struct(tv_struct0) => {},
             encode_terms::Val::Arr(elem, tl) => { if arr { encode_terms::inner_len_facts(&**elem, &e, &pg.pr.t, &mut out, 100000); if !encode_terms::fixed_len(tl.as_str()) { out.push(types::cat7("(and (<= 0 ", tl.as_str(), ") (<= ", tl.as_str(), " ", encode_terms::len_max(&e).as_str(), "))")); } } },
+        }
+        out
+    }
+
+    #[summary("One false per parameter leaf of spec fn path: the start of the least sets")]
+    #[effects(alloc)]
+    fn unread(pg: &Prog, path: &str) -> Vec<bool> {
+        let mut out: Vec<bool> = Vec::new();
+        match pg.pr.t.fns.find(path) {
+            None => {},
+            Some(sig) => { let n: usize = encode_decls::param_sorts(pg.pr.t.fns.items[sig].params.as_slice(), &pg.pr.t).len(); for i in 0..n invariant 0 <= i && i <= n, { out.push(false); } },
         }
         out
     }

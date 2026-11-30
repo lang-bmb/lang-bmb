@@ -8,7 +8,7 @@
 {"def":"cells::swapped","status":"failed","obligations":3,"failed":1,"rlimit":2384,"rlimit_max":1980}
 {"def":"geo::after_call","status":"failed","obligations":1,"failed":1,"rlimit":2416,"rlimit_max":2416}
 {"def":"geo::distinct","status":"failed","obligations":1,"failed":1,"rlimit":701,"rlimit_max":701}
-{"def":"geo::loop_forgets","status":"failed","obligations":7,"failed":1,"rlimit":6095,"rlimit_max":1692}
+{"def":"geo::loop_forgets","status":"failed","obligations":7,"failed":1,"rlimit":3396,"rlimit_max":1561}
 {"def":"geo::overflow","status":"failed","obligations":1,"failed":1,"rlimit":1428,"rlimit_max":1428}
 {"def":"geo::payload_sign","status":"failed","obligations":1,"failed":1,"rlimit":981,"rlimit_max":981}
 {"def":"geo::struct_payload","status":"failed","obligations":3,"failed":1,"rlimit":4972,"rlimit_max":3472}

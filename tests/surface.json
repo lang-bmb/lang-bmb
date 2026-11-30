@@ -998,8 +998,8 @@
    "src": "e319c8fab5d2efc6"
   },
   "tests/verify/fail/trait_contracts.bmb": {
-   "out": "d01c9b38f4475520",
-   "src": "2cfe188f11c44127"
+   "out": "1cc2f92d73f4915c",
+   "src": "20d7975bd3f67a67"
   },
   "tests/verify/fail/trait_defaults.bmb": {
    "out": "c919f04291f7c062",

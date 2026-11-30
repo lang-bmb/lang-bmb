@@ -2,8 +2,8 @@
 {"code":"E0810","severity":"error","message":"assertion may not hold in `strlen::looped`","file":"fail/string_lengths.bmb","line":40,"col":9,"end_line":40,"end_col":35,"fix":{"message":"there is no input to show: it fails for the definition's own values or for values a loop or call left open; after a loop the prover knows only its invariants and after a call only the callee's `ensures`, so state there what this needs, or correct the claim"}}
 {"code":"E0810","severity":"error","message":"assertion may not hold in `strlen::param`; counterexample: s = [] (len 0)","file":"fail/string_lengths.bmb","line":60,"col":9,"end_line":60,"end_col":35}
 {"code":"E0810","severity":"error","message":"assertion may not hold in `strlen::pushed`","file":"fail/string_lengths.bmb","line":74,"col":9,"end_line":74,"end_col":35,"fix":{"message":"there is no input to show: it fails for the definition's own values or for values a loop or call left open; after a loop the prover knows only its invariants and after a call only the callee's `ensures`, so state there what this needs, or correct the claim"}}
-{"def":"strlen::add","status":"verified","obligations":1,"failed":0,"rlimit":1438,"rlimit_max":1438}
-{"def":"strlen::caller","status":"failed","obligations":2,"failed":1,"rlimit":1425,"rlimit_max":1244}
-{"def":"strlen::looped","status":"failed","obligations":3,"failed":1,"rlimit":3627,"rlimit_max":1540}
-{"def":"strlen::param","status":"failed","obligations":3,"failed":1,"rlimit":5227,"rlimit_max":2231}
-{"def":"strlen::pushed","status":"failed","obligations":7,"failed":1,"rlimit":5838,"rlimit_max":1750}
+{"def":"strlen::add","status":"verified","obligations":1,"failed":0,"rlimit":620,"rlimit_max":620}
+{"def":"strlen::caller","status":"failed","obligations":2,"failed":1,"rlimit":545,"rlimit_max":399}
+{"def":"strlen::looped","status":"failed","obligations":3,"failed":1,"rlimit":1870,"rlimit_max":730}
+{"def":"strlen::param","status":"failed","obligations":3,"failed":1,"rlimit":3673,"rlimit_max":1863}
+{"def":"strlen::pushed","status":"failed","obligations":7,"failed":1,"rlimit":5436,"rlimit_max":1766}

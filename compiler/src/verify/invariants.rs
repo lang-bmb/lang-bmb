@@ -226,6 +226,7 @@ impl<'p, 'q> Enc<'p, 'q> {
         );
         let mut flat = Vec::new();
         flatten(v, &mut flat);
+        let flat = self.prog.project(&target, flat);
         let f = sym(&target);
         vec![if flat.is_empty() {
             f
@@ -323,6 +324,9 @@ impl<'p, 'q> Enc<'p, 'q> {
             return;
         }
         let facts = self.valid(v, t);
+        for f in &facts {
+            self.leaf_facts.insert(f.clone());
+        }
         self.pc.extend(facts);
     }
 

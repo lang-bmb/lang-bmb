@@ -114,6 +114,18 @@ mod prove {
         ans_of(solver::check_sat(sol))
     }
 
+    #[summary("Each of terms asserted on a line of its own (the bounds of stage0's bounded search)")]
+    #[effects(alloc)]
+    fn asserted_lines(terms: &[String]) -> String {
+        let mut out: String = String::new();
+        for i in 0..terms.len()
+            invariant 0 <= i && i <= terms.len(),
+        {
+            out.push_str(types::cat3("(assert ", terms[i].as_str(), ")\n").as_str());
+        }
+        out
+    }
+
     #[summary("The definitions of from and every definition they call, directly or not, through calls (the downward closure of stage0 verify_trusting), as a sorted set")]
     #[effects(alloc)]
     fn calls_closed(calls: &table::Table<Vec<String>>, from: &[String]) -> Vec<String> {
@@ -167,7 +179,7 @@ mod prove {
         if is_open(&answer) {
             match &pl.probe {
                 None => {},
-                Some(pb) => { let mut ps1: Vec<String> = Vec::new(); ps1.push(pb.clone()); ps1.push(cx.limit.clone()); ps1.push(pl.q.clone()); let a1: Ans = asked(sol, ps1.as_slice()); add(t, &mut v, spent(sol, &a1), true); if a1.kind == 0 || a1.kind == 1 { answered = types::cat3(pb.as_str(), "\n", pl.q.as_str()); answer = Some(a1.clone()); } if is_open(&answer) && cx.parts.len() > 0 { retry = encode_query::retry_script(cx, pg, pl.q.as_str()); retried = true; match &retry { None => {}, Some(r) => { v.stages = v.stages | cache::early_retry(); t.script.push_str(early_retry_text(num.as_str(), r.head.as_str(), cx.limit.as_str(), r.inst.as_str(), pl.q.as_str()).as_str()); let mut ps2: Vec<String> = Vec::new(); ps2.push(r.head.clone()); ps2.push(cx.limit.clone()); ps2.push(types::cat2(r.inst.as_str(), pl.q.as_str())); let a2: Ans = asked(sol, ps2.as_slice()); add(t, &mut v, spent(sol, &a2), false); if a2.kind == 0 { answer = Some(a2.clone()); } else if a2.kind == 1 && r.complete { answered = types::cat4(r.head.as_str(), "\n", r.inst.as_str(), pl.q.as_str()); answer = Some(a2.clone()); } }, } } },
+                Some(pb) => { let mut ps1: Vec<String> = Vec::new(); ps1.push(pb.clone()); ps1.push(cx.limit.clone()); ps1.push(pl.q.clone()); let a1: Ans = asked(sol, ps1.as_slice()); add(t, &mut v, spent(sol, &a1), true); if a1.kind == 0 || a1.kind == 1 { answered = types::cat3(pb.as_str(), "\n", pl.q.as_str()); answer = Some(a1.clone()); } if is_open(&answer) && cx.parts.len() > 0 { retry = encode_query::retry_script(cx, pl.decls.as_str(), pg, pl.q.as_str()); retried = true; match &retry { None => {}, Some(r) => { v.stages = v.stages | cache::early_retry(); t.script.push_str(early_retry_text(num.as_str(), r.head.as_str(), cx.limit.as_str(), r.inst.as_str(), pl.q.as_str()).as_str()); let mut ps2: Vec<String> = Vec::new(); ps2.push(r.head.clone()); ps2.push(cx.limit.clone()); ps2.push(types::cat2(r.inst.as_str(), pl.q.as_str())); let a2: Ans = asked(sol, ps2.as_slice()); add(t, &mut v, spent(sol, &a2), false); if a2.kind == 0 { answer = Some(a2.clone()); } else if a2.kind == 1 && r.complete { answered = types::cat4(r.head.as_str(), "\n", r.inst.as_str(), pl.q.as_str()); answer = Some(a2.clone()); } }, } } },
             }
         }
         let mut last: Ans = match answer {
@@ -176,7 +188,7 @@ mod prove {
         };
         if undecided(&last, opts.who) && cx.parts.len() > 0 {
             if !retried {
-                retry = encode_query::retry_script(cx, pg, pl.q.as_str());
+                retry = encode_query::retry_script(cx, pl.decls.as_str(), pg, pl.q.as_str());
             }
             match &retry {
                 None => {},
@@ -186,8 +198,23 @@ mod prove {
         let shown: Vec<encode_spec::Shown> = shown_inputs(inputs, o);
         let mut bounded_none: bool = false;
         let mut bounded_found: bool = false;
+        let mut left_bounds: String = String::new();
+        let left_names: Vec<String> = left_consts(pl.left_out.as_str());
         if undecided(&last, opts.who) && opts.bounded {
-            let bounds: String = model::input_bounds(shown.as_slice());
+            let all: Vec<String> = model::bound_terms(shown.as_slice());
+            let mut inside: Vec<String> = Vec::new();
+            let mut outside: Vec<String> = Vec::new();
+            for bi in 0..all.len()
+                invariant 0 <= bi && bi <= all.len(),
+            {
+                if names_any(all[bi].as_str(), left_names.as_slice()) {
+                    outside.push(all[bi].clone());
+                } else {
+                    inside.push(all[bi].clone());
+                }
+            }
+            let bounds: String = asserted_lines(inside.as_slice());
+            left_bounds = asserted_lines(outside.as_slice());
             if bounds.len() > 0 {
                 let share: u64 = if opts.rlimit / 10 >= 1 {
                     opts.rlimit / 10
@@ -209,10 +236,10 @@ mod prove {
                     answered = types::cat5(pl.base.as_str(), "\n", pl.q.as_str(), "\n", bounds.as_str());
                     bounded_found = true;
                 } else if a5.kind == 0 {
-                    let dom: String = domain(cx, pg, o);
+                    let dom: String = domain(cx, pg, pl.assumptions.as_slice());
                     let dom_rel: String = encode_query::relevant_axioms(cx.axioms.as_slice(), dom.as_str());
-                    let dom_base: String = match encode_query::probe_base(cx, dom.as_str(), dom_rel.as_str(), encode_query::Forms::SatProbe) {
-                        None => { let used: String = encode_query::needed_decls(cx.sds.as_slice(), cx.dts.as_slice(), types::cat4(dom_rel.as_str(), cx.decls.as_str(), "\n", dom.as_str()).as_str()); types::cat4(cx.prefix.as_str(), used.as_str(), dom_rel.as_str(), cx.decls.as_str()) },
+                    let dom_base: String = match encode_query::probe_base(cx, pl.decls.as_str(), dom.as_str(), dom_rel.as_str(), encode_query::Forms::SatProbe) {
+                        None => { let used: String = encode_query::needed_decls(cx.sds.as_slice(), cx.dts.as_slice(), types::cat4(dom_rel.as_str(), pl.decls.as_str(), "\n", dom.as_str()).as_str()); types::cat4(cx.prefix.as_str(), used.as_str(), dom_rel.as_str(), pl.decls.as_str()) },
                         Some(b) => b,
                     };
                     t.script.push_str(types::cat3("; bounded domain of obligation ", num.as_str(), "\n(reset)\n").as_str());
@@ -235,18 +262,25 @@ mod prove {
         }
         let mut msg: String = types::cat4(o.msg.as_str(), " in `", path, "`");
         if last.kind == 1 {
+            let extra: String = if bounded_found {
+                left_bounds.clone()
+            } else {
+                String::new()
+            };
+            answered = whole(sol, cx, pg, pl, answered.as_str(), extra.as_str(), false);
             let confirmed: Result<(), String> = match model::f64_model_check(sol, answered.as_str()) {
                 Ok(u) => Ok(()),
                 Err(why) => { let exact: String = model::f64_interpreted(answered.as_str()); let mut ps7: Vec<String> = Vec::new(); ps7.push(exact.clone()); let a7: Ans = asked(sol, ps7.as_slice()); if a7.kind == 1 { model::f64_model_check(sol, exact.as_str()) } else if a7.kind == 0 { Err(String::from("it holds with IEEE 754 arithmetic, which only `by (bit_vector)` uses")) } else { Err(why) } },
             };
             match confirmed {
-                Ok(u1) => { let cex: String = model::counterexample(sol, shown.as_slice(), &pg.pr.t, names); let hidden: Vec<encode_terms::Pair> = hidden_pairs(pg, cx.axioms.as_slice(), types::cat2(pl.q.as_str(), pl.relevant.as_str()).as_str(), unit); if cex.len() > 0 && hidden.len() > 0 && opts.jobs.len() == 0 { let mut ticked: Vec<String> = Vec::new(); for h in 0..hidden.len() invariant 0 <= h && h <= hidden.len(), { ticked.push(types::cat3("`", hidden[h].a.as_str(), "`")); } msg.push_str(types::cat3("; counterexample with ", encode_terms::join(ticked.as_slice(), ", ").as_str(), " unknown: ").as_str()); msg.push_str(cex.as_str()); let inst: String = match encode_query::retry_script(cx, pg, pl.q.as_str()) { None => String::new(), Some(r9) => r9.inst.clone(), }; let assumed: Vec<String> = model::assumed(sol, answered.as_str(), inst.as_str(), hidden.as_slice(), shown.as_slice()); if assumed.len() > 0 { msg.push_str(", assuming "); msg.push_str(encode_terms::join(assumed.as_slice(), ", ").as_str()); } } else if cex.len() > 0 { msg.push_str("; counterexample: "); msg.push_str(cex.as_str()); } if bounded_found { msg.push_str(" (found by the search within |integers| <= 8, lengths <= 4, after the solver could not decide)"); } let hint: Vec<String> = hidden_predicates(pg, cx.axioms.as_slice(), types::cat2(pl.q.as_str(), pl.relevant.as_str()).as_str(), unit); let d: diag::Diag = with_hint(diag::new(o.code.as_str(), o.span, msg.as_str()), hint.as_slice(), false); let plain: bool = no_fix(&d); if plain && o.code == "E0820" { diags.push(diag::fix(d, "check `s.is_char_boundary(a) && s.is_char_boundary(b) && a <= b` before `&s[a..b]`, or require it", None)); } else if plain && cex.len() == 0 { diags.push(diag::fix(d, model::no_inputs_help(o.code.as_str()).as_str(), None)); } else { diags.push(d); } },
+                Ok(u1) => { let cex: String = model::counterexample(sol, shown.as_slice(), &pg.pr.t, names); let hidden: Vec<encode_terms::Pair> = hidden_pairs(pg, cx.axioms.as_slice(), types::cat2(pl.q.as_str(), pl.relevant.as_str()).as_str(), unit); if cex.len() > 0 && hidden.len() > 0 && opts.jobs.len() == 0 { let mut ticked: Vec<String> = Vec::new(); for h in 0..hidden.len() invariant 0 <= h && h <= hidden.len(), { ticked.push(types::cat3("`", hidden[h].a.as_str(), "`")); } msg.push_str(types::cat3("; counterexample with ", encode_terms::join(ticked.as_slice(), ", ").as_str(), " unknown: ").as_str()); msg.push_str(cex.as_str()); let inst: String = match encode_query::retry_script(cx, pl.decls.as_str(), pg, pl.q.as_str()) { None => String::new(), Some(r9) => r9.inst.clone(), }; let assumed: Vec<String> = model::assumed(sol, answered.as_str(), inst.as_str(), hidden.as_slice(), shown.as_slice()); if assumed.len() > 0 { msg.push_str(", assuming "); msg.push_str(encode_terms::join(assumed.as_slice(), ", ").as_str()); } } else if cex.len() > 0 { msg.push_str("; counterexample: "); msg.push_str(cex.as_str()); } if bounded_found { msg.push_str(" (found by the search within |integers| <= 8, lengths <= 4, after the solver could not decide)"); } let hint: Vec<String> = hidden_predicates(pg, cx.axioms.as_slice(), types::cat2(pl.q.as_str(), pl.relevant.as_str()).as_str(), unit); let d: diag::Diag = with_hint(diag::new(o.code.as_str(), o.span, msg.as_str()), hint.as_slice(), false); let plain: bool = no_fix(&d); if plain && o.code == "E0820" { diags.push(diag::fix(d, "check `s.is_char_boundary(a) && s.is_char_boundary(b) && a <= b` before `&s[a..b]`, or require it", None)); } else if plain && cex.len() == 0 { diags.push(diag::fix(d, model::no_inputs_help(o.code.as_str()).as_str(), None)); } else { diags.push(d); } },
                 Err(why2) => diags.push(f64_undecided(o, path, why2.as_str())),
             }
             return v;
         }
         if last.kind == 2 {
             msg.push_str(types::cat3(": solver could not decide (", solver::unknown_reason(last.text.as_str(), opts.who).as_str(), ")").as_str());
+            answered = whole(sol, cx, pg, pl, answered.as_str(), "", true);
             let cex2: String = match model::f64_model_check(sol, answered.as_str()) {
                 Ok(u2) => model::counterexample(sol, shown.as_slice(), &pg.pr.t, names),
                 Err(why3) => String::new(),
@@ -310,6 +344,29 @@ mod prove {
             Some(why2) => { msg.push_str(types::cat3(": solver could not decide (", why2.as_str(), ")").as_str()); diags.push(diag::Diag { code: String::from("E0811"), span: o.span, message: msg.clone(), fix: None, obligation: Some(o.code.clone()), bounded: None }); },
         }
         v
+    }
+
+    #[summary("Whether the query text answered already has the declaration line (stage0 declared_in): the line itself, or a function it names, declared or defined")]
+    #[effects(alloc)]
+    fn declared_in(answered: &str, line: &str) -> bool {
+        if line.len() == 0 || encode_query::has(answered, line) {
+            return true;
+        }
+        let skip: usize = if encode_terms::starts_at(line, 0, "(declare-fun ") {
+            13
+        } else if encode_terms::starts_at(line, 0, "(define-fun ") {
+            12
+        } else {
+            0
+        };
+        if skip == 0 {
+            return false;
+        }
+        let rest: String = lexer::cut(line, skip, line.len());
+        match encode_query::split_once(rest.as_str(), "| ") {
+            None => false,
+            Some(pr) => encode_query::has(answered, types::cat2(pr.a.as_str(), "|").as_str()),
+        }
     }
 
     #[summary("One definition of a pass that is no instance and no `#[external_body]` (the body of stage0 verify_pass's loop): with the per-definition cache, an unchanged fully proved definition that cannot reach an escape takes its stored status and is not encoded (its obligations count as proof cache hits), unless the run audits; otherwise it is encoded when it has obligations, each decided, its status and script added to out, and with the cache it is counted as encoded, compared with its hit when auditing, and stored when it cannot reach an escape (its result then depends on how its callees' proofs stand). Whether the pass stops here (opts.stop and a failure)")]
@@ -383,14 +440,14 @@ mod prove {
         opts.stop && t.failed > 0
     }
 
-    #[summary("The assumptions of o asserted, with the instances of the validity functions and the struct facts: the query of o without its goal (the domain of stage0's bounded search)")]
+    #[summary("The assumptions an obligation is asked under, asserted, with the instances of the validity functions and the struct facts: the query of o without its goal (the domain of stage0's bounded search)")]
     #[effects(alloc)]
-    fn domain(cx: &encode_query::Ctx, pg: &encode_spec::Prog, o: &encode_spec::Obl) -> String {
+    fn domain(cx: &encode_query::Ctx, pg: &encode_spec::Prog, assumptions: &[String]) -> String {
         let mut asserted: Vec<String> = Vec::new();
-        for i in 0..o.assumptions.len()
-            invariant 0 <= i && i <= o.assumptions.len(),
+        for i in 0..assumptions.len()
+            invariant 0 <= i && i <= assumptions.len(),
         {
-            asserted.push(types::cat3("(assert ", o.assumptions[i].as_str(), ")"));
+            asserted.push(types::cat3("(assert ", assumptions[i].as_str(), ")"));
         }
         let d1: String = encode_query::valid_instances(cx.valid.as_slice(), encode_terms::join(asserted.as_slice(), "\n"));
         types::cat3(d1.as_str(), "\n", encode_spec::struct_facts(pg, d1.as_str()).as_str())
@@ -564,6 +621,22 @@ mod prove {
         }
     }
 
+    #[summary("The constants the declarations of left_out declare, each between its bars (the left_names of stage0 verify_pass)")]
+    #[effects(alloc)]
+    fn left_consts(left_out: &str) -> Vec<String> {
+        let ls: Vec<String> = encode_query::lines_of(left_out);
+        let mut out: Vec<String> = Vec::new();
+        for i in 0..ls.len()
+            invariant 0 <= i && i <= ls.len(),
+        {
+            match encode_query::declared(ls[i].as_str()) {
+                None => {},
+                Some(c) => out.push(c),
+            }
+        }
+        out
+    }
+
     #[summary("Closes the solver of a slot, if it holds one, and empties the slot: what stage0 does by dropping the solver")]
     #[effects(alloc, io, nondet)]
     fn let_go(slot: &mut Option<solver::Solver>) -> () {
@@ -591,6 +664,19 @@ mod prove {
             None => None,
             Some(c) => cache::get(c, key),
         }
+    }
+
+    #[summary("Whether text names one of names, symbols between bars (stage0 names_any)")]
+    #[effects(pure)]
+    fn names_any(text: &str, names: &[String]) -> bool {
+        for i in 0..names.len()
+            invariant 0 <= i && i <= names.len(),
+        {
+            if encode_query::has(text, names[i].as_str()) {
+                return true;
+            }
+        }
+        false
     }
 
     #[summary("Whether d has no fix")]
@@ -650,7 +736,7 @@ mod prove {
         let key: String = key_of(store, types::cat3(pl.base.as_str(), "\n", pl.q.as_str()).as_str(), opts.who);
         match lookup(store, key.as_str()) {
             None => {},
-            Some(hit) => { t.total = t.total.saturating_add(hit.total); if hit.max > t.max { t.max = hit.max; } t.proved.push(encode_spec::Trivial { code: e.obls[k].code.clone(), span: e.obls[k].span }); if hit.stages != 0 { match encode_query::retry_script(&e.cx, pg, pl.q.as_str()) { None => {}, Some(r) => { let num: String = encode_terms::dec(k as u64); if hit.stages % 2 == 1 { t.script.push_str(early_retry_text(num.as_str(), r.head.as_str(), e.cx.limit.as_str(), r.inst.as_str(), pl.q.as_str()).as_str()); } if hit.stages / 2 % 2 == 1 { t.script.push_str(types::cat3("; retry of obligation ", num.as_str(), " with ground instances\n(reset)\n").as_str()); t.script.push_str(types::cat5(r.head.as_str(), "\n", r.inst.as_str(), pl.q.as_str(), "\n(check-sat)\n").as_str()); } }, } } return; },
+            Some(hit) => { t.total = t.total.saturating_add(hit.total); if hit.max > t.max { t.max = hit.max; } t.proved.push(encode_spec::Trivial { code: e.obls[k].code.clone(), span: e.obls[k].span }); if hit.stages != 0 { match encode_query::retry_script(&e.cx, pl.decls.as_str(), pg, pl.q.as_str()) { None => {}, Some(r) => { let num: String = encode_terms::dec(k as u64); if hit.stages % 2 == 1 { t.script.push_str(early_retry_text(num.as_str(), r.head.as_str(), e.cx.limit.as_str(), r.inst.as_str(), pl.q.as_str()).as_str()); } if hit.stages / 2 % 2 == 1 { t.script.push_str(types::cat3("; retry of obligation ", num.as_str(), " with ground instances\n(reset)\n").as_str()); t.script.push_str(types::cat5(r.head.as_str(), "\n", r.inst.as_str(), pl.q.as_str(), "\n(check-sat)\n").as_str()); } }, } } return; },
         }
         start(slot, z3, at, opts.who, t, diags);
         match std::mem::replace(slot, None) {
@@ -1170,6 +1256,49 @@ mod prove {
             b = b - 1;
         }
         lexer::cut(s, a, b)
+    }
+
+    #[summary("The model of a failed obligation with the constants its query left out, and the query text the solver then holds (the whole closure of stage0 verify_pass over whole_model, ADR-0164): after the answer, the declarations and definitions the facts left out need and the answered text lacks, then the declarations left out with their facts (and more, the bounds of a bounded search), so that a counterexample shows whole inputs with values their types allow. When those facts cannot be added (they cannot hold, or the solver does not decide them), the query is asked again with the constants declared and no fact of theirs. candidate: the answer was unknown, and so may this one be")]
+    #[effects(alloc, io, nondet)]
+    fn whole(sol: &mut solver::Solver, cx: &encode_query::Ctx, pg: &encode_spec::Prog, pl: &encode_query::Plan, answered: &str, more: &str, candidate: bool) -> String {
+        if pl.left_out.len() == 0 {
+            return String::from(answered);
+        }
+        let lo1: String = encode_query::valid_instances(cx.valid.as_slice(), types::cat3(pl.left_out.as_str(), "\n", more));
+        let lo: String = types::cat3(lo1.as_str(), "\n", encode_spec::struct_facts(pg, lo1.as_str()).as_str());
+        let rel: String = encode_query::relevant_axioms(cx.axioms.as_slice(), lo.as_str());
+        let needed: String = types::cat2(encode_query::needed_decls(cx.sds.as_slice(), cx.dts.as_slice(), types::cat2(rel.as_str(), lo.as_str()).as_str()).as_str(), rel.as_str());
+        let ls: Vec<String> = encode_query::lines_of(needed.as_str());
+        let mut kept: Vec<String> = Vec::new();
+        for i in 0..ls.len()
+            invariant 0 <= i && i <= ls.len(),
+        {
+            if !declared_in(answered, ls[i].as_str()) {
+                kept.push(ls[i].clone());
+            }
+        }
+        let extra: String = encode_terms::join(kept.as_slice(), "\n");
+        let a: Ans = match solver::run(sol, extra.as_str()) {
+            Ok(u) => { match solver::run(sol, lo.as_str()) { Ok(u2) => ans_of(solver::check_sat(sol)), Err(e2) => Ans { kind: 3, text: e2 }, } },
+            Err(e) => Ans { kind: 3, text: e },
+        };
+        if a.kind == 1 || candidate && a.kind == 2 {
+            return types::cat5(answered, "\n", extra.as_str(), "\n", lo.as_str());
+        }
+        let los: Vec<String> = encode_query::lines_of(lo.as_str());
+        let mut bare: Vec<String> = Vec::new();
+        for i in 0..los.len()
+            invariant 0 <= i && i <= los.len(),
+        {
+            if encode_terms::starts_at(los[i].as_str(), 0, "(declare-const ") {
+                bare.push(los[i].clone());
+            }
+        }
+        let text: String = types::cat5(answered, "\n", extra.as_str(), "\n", encode_terms::join(bare.as_slice(), "\n").as_str());
+        let mut ps: Vec<String> = Vec::new();
+        ps.push(text.clone());
+        let again: Ans = asked(sol, ps.as_slice());
+        text
     }
 
     #[summary("Attaches the deterministic hints that apply to a failed obligation (stage0 with_hint): the spec fns it sees only by name, and nonlinear arithmetic")]

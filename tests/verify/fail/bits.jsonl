@@ -9,6 +9,6 @@
 {"def":"bf::half","status":"failed","obligations":1,"failed":1,"rlimit":561,"rlimit_max":561}
 {"def":"bf::or","status":"failed","obligations":1,"failed":1,"rlimit":5957,"rlimit_max":5089}
 {"def":"bf::set","status":"failed","obligations":1,"failed":1,"rlimit":2523,"rlimit_max":1644}
-{"def":"bf::shl","status":"failed","obligations":1,"failed":1,"rlimit":404,"rlimit_max":404}
-{"def":"bf::shr","status":"failed","obligations":1,"failed":1,"rlimit":461,"rlimit_max":461}
-{"def":"bf::wide","status":"failed","obligations":1,"failed":1,"rlimit":235,"rlimit_max":235}
+{"def":"bf::shl","status":"failed","obligations":1,"failed":1,"rlimit":1080,"rlimit_max":1080}
+{"def":"bf::shr","status":"failed","obligations":1,"failed":1,"rlimit":388,"rlimit_max":388}
+{"def":"bf::wide","status":"failed","obligations":1,"failed":1,"rlimit":95,"rlimit_max":95}

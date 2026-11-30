@@ -214,4 +214,4 @@ appears as (a), (b), (c), or as (i), (ii), (iii) where the record already used L
 | [0161](0161-a-counterexample-shows-what-it-assumes-of-a-hidden-spec-fn.md) | A counterexample shows what it assumes of a spec fn seen only by name | Accepted |
 | [0162](0162-the-values-of-self-proof-after-the-minimal-experiment.md) | The values of self-proof after the minimal experiment | Accepted |
 | [0163](0163-the-steps-read-after-the-cache-was-proved.md) | The steps read after the reuse of a cached proof was proved | Accepted |
-| [0164](0164-a-proof-reads-the-fields-it-names.md) | A proof reads the fields it names, not the whole struct | Proposed |
+| [0164](0164-a-proof-reads-the-fields-it-names.md) | A proof reads the fields it names, not the whole struct | Accepted |

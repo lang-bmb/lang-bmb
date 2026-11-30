@@ -1,6 +1,6 @@
 {"code":"E0802","severity":"error","message":"postcondition `same` may not hold in `geo::after_call`; counterexample: p = Point { x: 0, y: -1 }","file":"fail/structs.bmb","line":23,"col":17,"end_line":23,"end_col":27}
 {"code":"E0802","severity":"error","message":"postcondition `same` may not hold in `geo::after_write`; counterexample: s = Seg { a: Point { x: 0, y: 0 }, b: Point { x: 0, y: 0 } }","file":"fail/structs.bmb","line":33,"col":17,"end_line":33,"end_col":29}
-{"code":"E0802","severity":"error","message":"postcondition `y_kept` may not hold in `geo::after_loop`; counterexample: p = Point { x: 0, y: 0 }","file":"fail/structs.bmb","line":43,"col":17,"end_line":43,"end_col":29}
+{"code":"E0802","severity":"error","message":"postcondition `y_kept` may not hold in `geo::after_loop`; counterexample: p = Point { x: 0, y: -1 }","file":"fail/structs.bmb","line":43,"col":17,"end_line":43,"end_col":29}
 {"code":"E0810","severity":"error","message":"assertion may not hold in `geo::param`; counterexample: p = Point { x: 0, y: 0 }","file":"fail/structs.bmb","line":61,"col":9,"end_line":61,"end_col":26}
 {"code":"E0803","severity":"error","message":"`*` may overflow `i64` in `geo::overflow`; counterexample: p = Point { x: 4611686018427387904, y: 0 }","file":"fail/structs.bmb","line":66,"col":9,"end_line":66,"end_col":16}
 {"code":"E0802","severity":"error","message":"postcondition `same` may not hold in `geo::branch`; counterexample: c = false, p = Point { x: 0, y: -9223372036854745196 }, q = Point { x: 9223372036854775807, y: -9223372036854745195 }","file":"fail/structs.bmb","line":71,"col":17,"end_line":71,"end_col":27}
@@ -14,16 +14,16 @@
 {"code":"E0802","severity":"error","message":"postcondition `is_123` may not hold in `geo::not_123`","file":"fail/structs.bmb","line":151,"col":17,"end_line":151,"end_col":26,"fix":{"message":"there is no input to show: it fails for the definition's own values or for values a loop or call left open; after a loop the prover knows only its invariants and after a call only the callee's `ensures`, so state there what this needs, or correct the claim"}}
 {"def":"geo::Point::bump","status":"verified","obligations":0,"failed":0,"rlimit":0,"rlimit_max":0}
 {"def":"geo::after_call","status":"failed","obligations":1,"failed":1,"rlimit":830,"rlimit_max":830}
-{"def":"geo::after_loop","status":"failed","obligations":7,"failed":1,"rlimit":4005,"rlimit_max":1020}
-{"def":"geo::after_write","status":"failed","obligations":1,"failed":1,"rlimit":699,"rlimit_max":699}
+{"def":"geo::after_loop","status":"failed","obligations":7,"failed":1,"rlimit":2510,"rlimit_max":675}
+{"def":"geo::after_write","status":"failed","obligations":1,"failed":1,"rlimit":554,"rlimit_max":554}
 {"def":"geo::branch","status":"failed","obligations":1,"failed":1,"rlimit":1240,"rlimit_max":1240}
-{"def":"geo::element_differs","status":"failed","obligations":2,"failed":1,"rlimit":1318,"rlimit_max":1177}
+{"def":"geo::element_differs","status":"failed","obligations":2,"failed":1,"rlimit":1253,"rlimit_max":1139}
 {"def":"geo::local_elem","status":"failed","obligations":1,"failed":1,"rlimit":2116,"rlimit_max":2116}
-{"def":"geo::not_123","status":"failed","obligations":1,"failed":1,"rlimit":235,"rlimit_max":235}
+{"def":"geo::not_123","status":"failed","obligations":1,"failed":1,"rlimit":195,"rlimit_max":195}
 {"def":"geo::off_diag","status":"failed","obligations":1,"failed":1,"rlimit":50779,"rlimit_max":50186}
-{"def":"geo::overflow","status":"failed","obligations":1,"failed":1,"rlimit":540,"rlimit_max":540}
+{"def":"geo::overflow","status":"failed","obligations":1,"failed":1,"rlimit":3862,"rlimit_max":3862}
 {"def":"geo::param","status":"failed","obligations":1,"failed":1,"rlimit":377,"rlimit_max":377}
 {"def":"geo::route_elem","status":"failed","obligations":1,"failed":1,"rlimit":2116,"rlimit_max":2116}
-{"def":"geo::set_cell","status":"failed","obligations":1,"failed":1,"rlimit":737,"rlimit_max":737}
+{"def":"geo::set_cell","status":"failed","obligations":1,"failed":1,"rlimit":1765,"rlimit_max":1765}
 {"def":"geo::stale_copy","status":"failed","obligations":3,"failed":1,"rlimit":458,"rlimit_max":219}
-{"def":"geo::wrong_first","status":"failed","obligations":3,"failed":1,"rlimit":1424,"rlimit_max":1141}
+{"def":"geo::wrong_first","status":"failed","obligations":3,"failed":1,"rlimit":1414,"rlimit_max":1131}

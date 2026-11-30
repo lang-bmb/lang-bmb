@@ -5,6 +5,6 @@
 {"code":"E0802","severity":"error","message":"postcondition `nonneg` may not hold in `rf::arm`; counterexample: o = None","file":"fail/returns.bmb","line":58,"col":17,"end_line":58,"end_col":26}
 {"def":"rf::arm","status":"failed","obligations":2,"failed":1,"rlimit":709,"rlimit_max":522}
 {"def":"rf::early","status":"failed","obligations":2,"failed":1,"rlimit":652,"rlimit_max":372}
-{"def":"rf::find","status":"failed","obligations":7,"failed":1,"rlimit":6527,"rlimit_max":1662}
+{"def":"rf::find","status":"failed","obligations":7,"failed":1,"rlimit":6429,"rlimit_max":1662}
 {"def":"rf::grows","status":"failed","obligations":1,"failed":1,"rlimit":595,"rlimit_max":595}
 {"def":"rf::rest","status":"failed","obligations":2,"failed":1,"rlimit":624,"rlimit_max":446}

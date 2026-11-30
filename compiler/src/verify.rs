@@ -999,14 +999,17 @@ pub fn prog_of<'p>(p: &'p Program, t: &'p Tables) -> Prog<'p> {
         .filter_map(|d| d.ctors.first().map(|(c, _)| c.clone()))
         .collect();
     let struct_sels = dts.into_values().flat_map(|d| d.leaves).collect();
-    Prog {
+    let prog = Prog {
         defs,
         t,
         selectors,
         struct_ctors,
         struct_sels,
         valid_memo: RefCell::default(),
-    }
+        spec_reads: RefCell::default(),
+    };
+    prog.project_specs();
+    prog
 }
 
 /// The sorts of a generic definition's type parameters (ADR-0046 §4) and a
@@ -2511,6 +2514,9 @@ pub struct Prog<'p> {
     struct_sels: BTreeMap<String, Leaf>,
     /// Whether a type has a validity (`needs_valid`), by its text.
     valid_memo: RefCell<BTreeMap<String, bool>>,
+    /// The parameter leaves each spec fn reads (`Prog::project_specs`): its
+    /// SMT function takes those and no others.
+    spec_reads: RefCell<BTreeMap<String, Vec<bool>>>,
 }
 
 /// Whether a type as written is one whose length changes: a `Vec` or a
@@ -2541,6 +2547,9 @@ pub struct Enc<'p, 'q> {
     pub decls: Vec<String>,
     counters: BTreeMap<String, u32>,
     pc: Vec<String>,
+    /// The facts a fresh constant has by its type or its validity: a query
+    /// that reads none of a fact's constants leaves it out with them.
+    leaf_facts: BTreeSet<String>,
     vars: BTreeMap<String, Val>,
     /// The order in which each local was first bound (ADR-0063 §2): merges
     /// and loop heads walk locals in this order, not by name, so a renamed
@@ -3634,6 +3643,7 @@ impl<'p, 'q> Enc<'p, 'q> {
             decls: Vec::new(),
             counters: BTreeMap::new(),
             pc: Vec::new(),
+            leaf_facts: BTreeSet::new(),
             vars: BTreeMap::new(),
             var_rank: BTreeMap::new(),
             old: BTreeMap::new(),
@@ -3809,9 +3819,9 @@ impl<'p, 'q> Enc<'p, 'q> {
         let elems = self.fresh(base, &format!("(Array Int {})", sort_of(e)));
         let wanted = e.int().is_some_and(|i| !i.signed() || signed);
         if wanted && let Some(r) = range(e, &format!("(select {elems} k)")) {
-            self.pc.push(format!(
-                "(forall ((k Int)) (! {r} :pattern ((select {elems} k))))"
-            ));
+            let f = format!("(forall ((k Int)) (! {r} :pattern ((select {elems} k))))");
+            self.leaf_facts.insert(f.clone());
+            self.pc.push(f);
         }
         elems
     }
@@ -3829,6 +3839,7 @@ impl<'p, 'q> Enc<'p, 'q> {
         // Every inner `Vec`'s length is a length.
         let mut facts = Vec::new();
         inner_len_facts(&v, e, self.prog.t, &mut facts);
+        self.leaf_facts.extend(facts.iter().cloned());
         self.pc.extend(facts);
         v
     }
@@ -3854,8 +3865,9 @@ impl<'p, 'q> Enc<'p, 'q> {
                 TypeKind::Array(_, n) => n.to_string(),
                 _ => {
                     let l = self.fresh(&format!("{base}.len"), "Int");
-                    self.pc
-                        .push(format!("(and (<= 0 {l}) (<= {l} {}))", len_max(&e)));
+                    let f = format!("(and (<= 0 {l}) (<= {l} {}))", len_max(&e));
+                    self.leaf_facts.insert(f.clone());
+                    self.pc.push(f);
                     l
                 }
             };
@@ -3868,8 +3880,9 @@ impl<'p, 'q> Enc<'p, 'q> {
                 TypeKind::Array(_, n) => n.to_string(),
                 _ => {
                     let l = self.fresh(&format!("{base}.len"), "Int");
-                    self.pc
-                        .push(format!("(and (<= 0 {l}) (<= {l} {}))", len_max(&e)));
+                    let f = format!("(and (<= 0 {l}) (<= {l} {}))", len_max(&e));
+                    self.leaf_facts.insert(f.clone());
+                    self.pc.push(f);
                     l
                 }
             };
@@ -3879,6 +3892,7 @@ impl<'p, 'q> Enc<'p, 'q> {
         } else {
             let c = self.fresh(base, &sort_of(t));
             if let Some(r) = range(t, &c) {
+                self.leaf_facts.insert(r.clone());
                 self.pc.push(r);
             } else if let Some(vs) = enum_variants(t, self.prog.t) {
                 // A value of code: each variant's payload leaves are in
@@ -3892,8 +3906,9 @@ impl<'p, 'q> Enc<'p, 'q> {
                     }
                     let (_, facts) = self.payload(t, v, &c);
                     if !facts.is_empty() {
-                        self.pc
-                            .push(format!("(=> ((_ is {}) {c}) {})", ctor(t, v), and(&facts)));
+                        let f = format!("(=> ((_ is {}) {c}) {})", ctor(t, v), and(&facts));
+                        self.leaf_facts.insert(f.clone());
+                        self.pc.push(f);
                     }
                 }
             }
@@ -4355,6 +4370,7 @@ impl<'p, 'q> Enc<'p, 'q> {
                     argv.push(v);
                 }
                 self.check_spec_recursion(&target, &argv, e.span);
+                let flat = self.prog.project(&target, flat);
                 let apps: Vec<String> = spec_funs(&target, self.prog.t)
                     .into_iter()
                     .map(|(f, _)| {
@@ -7691,6 +7707,82 @@ impl<'p> Prog<'p> {
         facts
     }
 
+    /// `xs`, one per parameter leaf of spec fn `path`, without the leaves
+    /// the spec fn does not read.
+    fn project<T>(&self, path: &str, xs: Vec<T>) -> Vec<T> {
+        match self.spec_reads.borrow().get(path) {
+            Some(m) => {
+                assert_eq!(m.len(), xs.len(), "parameter leaves of `{path}`");
+                xs.into_iter()
+                    .zip(m)
+                    .filter_map(|(x, k)| k.then_some(x))
+                    .collect()
+            }
+            None => xs,
+        }
+    }
+
+    /// The parameter leaves every spec fn reads: the ones its value names,
+    /// and the ones read by the spec fns it passes them to (the least such
+    /// sets).
+    fn project_specs(&self) {
+        let paths: Vec<String> = self
+            .defs
+            .iter()
+            .filter(|(p, d)| d.f.kind == FnKind::Spec && self.t.fns[*p].generics.is_empty())
+            .map(|(p, _)| p.clone())
+            .collect();
+        // A trait's own spec method has its value from an impl the proof
+        // may not know (a bare type parameter's), or from none: it reads
+        // every parameter, as written.
+        let paths: Vec<String> = paths
+            .into_iter()
+            .filter(|p| {
+                let base = self.t.insts.get(p).map_or(p.as_str(), |(b, _)| b.as_str());
+                self.t.fns[base].trait_of.is_none()
+            })
+            .collect();
+        for p in &paths {
+            let n = param_sorts(&self.t.fns[p].params, self.t).len();
+            self.spec_reads
+                .borrow_mut()
+                .insert(p.clone(), vec![false; n]);
+        }
+        loop {
+            let mut changed = false;
+            for path in &paths {
+                let d = &self.defs[path];
+                let mut enc = Enc::new(self, path, &d.mod_path);
+                let mut env = BTreeMap::new();
+                let mut all = Vec::new();
+                for (p, t) in d.f.params.iter().zip(&self.t.fns[path].params) {
+                    let mut ls = Vec::new();
+                    leaves(t, self.t, &format!("{}!p", p.name.name), &mut ls);
+                    let names: Vec<String> = ls.iter().map(|(n, _)| sym(n)).collect();
+                    all.extend(names.iter().cloned());
+                    env.insert(
+                        p.name.name.clone(),
+                        build(t, self.t, &mut names.into_iter()),
+                    );
+                }
+                let value = enc.spec_block(&d.f.body, &env, &BTreeMap::new());
+                let mut bodies = Vec::new();
+                flatten(&value, &mut bodies);
+                let reads: Vec<bool> = all
+                    .iter()
+                    .map(|s| bodies.iter().any(|b| b.contains(s.as_str())))
+                    .collect();
+                if self.spec_reads.borrow()[path] != reads {
+                    self.spec_reads.borrow_mut().insert(path.clone(), reads);
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+    }
+
     /// Declarations of every spec fn, as (path, SMT symbol, declaration).
     fn spec_decls(&self) -> Vec<(String, String, String)> {
         self.defs
@@ -7698,7 +7790,9 @@ impl<'p> Prog<'p> {
             .filter(|(p, d)| d.f.kind == FnKind::Spec && self.t.fns[*p].generics.is_empty())
             .map(|(path, _)| {
                 let sig = &self.t.fns[path];
-                let params = param_sorts(&sig.params, self.t).join(" ");
+                let params = self
+                    .project(path, param_sorts(&sig.params, self.t))
+                    .join(" ");
                 let decl = spec_funs(path, self.t)
                     .iter()
                     .map(|(f, sort)| format!("(declare-fun {f} ({params}) {sort})"))
@@ -7796,9 +7890,7 @@ impl<'p> Prog<'p> {
             for (name, leaf) in &ls {
                 let s = sym(name);
                 binders.push(format!("({s} {})", leaf.sort()));
-                if let Some(f) = leaf.fact(&s) {
-                    facts.push(f);
-                }
+                facts.push(leaf.fact(&s));
                 app_args.push(s.clone());
                 names.push(s);
             }
@@ -7810,6 +7902,10 @@ impl<'p> Prog<'p> {
         let value = enc.spec_block(&d.f.body, &env, &BTreeMap::new());
         let mut bodies = Vec::new();
         flatten(&value, &mut bodies);
+        // Only the leaves the definition reads are parameters.
+        let binders = self.project(path, binders);
+        let app_args = self.project(path, app_args);
+        let facts: Vec<String> = self.project(path, facts).into_iter().flatten().collect();
         let guard = and(&facts);
         // An instance of a generic spec fn is recursive when its generic is.
         let base = self.t.insts.get(path).map_or(path, |(b, _)| b.as_str());
@@ -8451,6 +8547,154 @@ struct SatRun<'a, 'p> {
     solver: &'a mut Option<Solver>,
     solver_down: &'a mut bool,
     spent: &'a mut u64,
+}
+
+/// The declarations and the assumptions of obligation `o` without the
+/// constants it does not read: a constant that only its declaration and
+/// the facts of its own type name (`leaf_facts`) is left out with them.
+fn read_only<'a>(
+    decls: &[String],
+    own: &BTreeSet<String>,
+    o: &'a Obl,
+) -> (String, Vec<&'a String>, String) {
+    fn names<'t>(text: &'t str, out: &mut BTreeSet<&'t str>) {
+        let mut rest = text;
+        while let Some(a) = rest.find('|') {
+            let Some(b) = rest[a + 1..].find('|') else {
+                break;
+            };
+            out.insert(&rest[a..a + b + 2]);
+            rest = &rest[a + b + 2..];
+        }
+    }
+    let declared = |d: &'_ str| -> Option<String> {
+        let r = d.strip_prefix("(declare-const |")?;
+        r.find('|').map(|k| format!("|{}|", &r[..k]))
+    };
+    let consts: BTreeSet<String> = decls.iter().filter_map(|d| declared(d)).collect();
+    let mut read = BTreeSet::new();
+    for d in decls {
+        if declared(d).is_none() {
+            names(d, &mut read);
+        }
+    }
+    // The facts a value has by its type or its validity: read with a
+    // constant they name, left out with all of them.
+    let mut waiting: Vec<(usize, BTreeSet<&str>)> = Vec::new();
+    for (k, a) in o.assumptions.iter().enumerate() {
+        if own.contains(a) {
+            let mut ns = BTreeSet::new();
+            names(a, &mut ns);
+            if ns.iter().any(|n| consts.contains(*n)) {
+                waiting.push((k, ns));
+                continue;
+            }
+        }
+        names(a, &mut read);
+    }
+    names(&o.goal, &mut read);
+    loop {
+        let before = waiting.len();
+        let mut rest = Vec::new();
+        for (k, ns) in waiting {
+            if ns.iter().any(|n| consts.contains(*n) && read.contains(n)) {
+                read.extend(ns);
+            } else {
+                rest.push((k, ns));
+            }
+        }
+        waiting = rest;
+        if waiting.len() == before {
+            break;
+        }
+    }
+    let out: BTreeSet<usize> = waiting.into_iter().map(|(k, _)| k).collect();
+    let is_read = |d: &String| declared(d).is_none_or(|c| read.contains(c.as_str()));
+    // What was left out, for the model of a failed obligation: a
+    // counterexample shows every input, read or not.
+    let left_out = decls
+        .iter()
+        .filter(|d| !is_read(d))
+        .cloned()
+        .chain(
+            o.assumptions
+                .iter()
+                .enumerate()
+                .filter(|(k, _)| out.contains(k))
+                .map(|(_, a)| format!("(assert {a})")),
+        )
+        .collect::<Vec<_>>()
+        .join("\n");
+    let decls = decls
+        .iter()
+        .filter(|d| is_read(d))
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("\n");
+    let assumptions = o
+        .assumptions
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| !out.contains(k))
+        .map(|(_, a)| a)
+        .collect();
+    (decls, assumptions, left_out)
+}
+
+/// Whether `text` names one of `names` (symbols between bars).
+fn names_any(text: &str, names: &[String]) -> bool {
+    names.iter().any(|n| text.contains(n.as_str()))
+}
+
+/// Whether the query text `answered` already has the declaration `line`:
+/// the line itself, or a function it names (declared, or defined as a
+/// macro or a recursive function).
+fn declared_in(answered: &str, line: &str) -> bool {
+    if answered.contains(line) {
+        return true;
+    }
+    line.strip_prefix("(declare-fun ")
+        .or_else(|| line.strip_prefix("(define-fun "))
+        .and_then(|r| r.split_once("| "))
+        .is_some_and(|(sym, _)| answered.contains(&format!("{sym}|")))
+}
+
+/// The model of a failed obligation with the constants its query left out
+/// (`read_only`), and the query text the solver then holds: they are
+/// declared after the answer with the facts of their own (`left_out`,
+/// after the declarations and definitions `more` those need), so a
+/// counterexample shows whole inputs with values their types allow. When
+/// those facts cannot be added (they cannot hold, or the solver does not
+/// decide them; the obligation fails all the same: it does not read
+/// them), the constants are declared without them. `candidate`: the
+/// answer was `unknown`, and so may this one be.
+fn whole_model(
+    sol: &mut Solver,
+    answered: &str,
+    more: &str,
+    left_out: &str,
+    candidate: bool,
+) -> String {
+    if left_out.is_empty() {
+        return answered.to_string();
+    }
+    let a = sol
+        .run(more)
+        .and_then(|_| sol.run(left_out))
+        .and_then(|_| sol.check_sat());
+    if matches!(a, Ok(Answer::Sat)) || (candidate && matches!(a, Ok(Answer::Unknown(_)))) {
+        return format!("{answered}\n{more}\n{left_out}");
+    }
+    let bare: Vec<&str> = left_out
+        .lines()
+        .filter(|l| l.starts_with("(declare-const "))
+        .collect();
+    let text = format!("{answered}\n{more}\n{}", bare.join("\n"));
+    let _ = sol
+        .run("(reset)")
+        .and_then(|_| sol.run(&text))
+        .and_then(|_| sol.check_sat());
+    text
 }
 
 /// Whether the facts of `enc` (its path condition) can hold together, as
@@ -9158,7 +9402,6 @@ fn verify_pass(
         let mut prefix = header.join("\n");
         prefix.push('\n');
         prefix.push_str(&sort_decls(&t.fns[path]));
-        let decls = enc.decls.join("\n");
         let mut script = String::new();
         let mut failed = 0usize;
         let (mut rlimit_total, mut rlimit_max) = (0u64, 0u64);
@@ -9308,9 +9551,33 @@ fn verify_pass(
                 failed_keys.insert(key);
                 continue;
             }
+            let (decls, assumptions, left_out) = read_only(&enc.decls, &enc.leaf_facts, o);
+            let left_names: Vec<String> = left_out
+                .lines()
+                .filter_map(|l| l.strip_prefix("(declare-const |"))
+                .filter_map(|r| r.find('|').map(|k| format!("|{}|", &r[..k])))
+                .collect();
+            // The model of a failure with the constants left out
+            // (`whole_model`): their facts with what those name (validity
+            // instances, struct facts, revealed definitions, declarations),
+            // less what the answered query already has.
+            let whole = |sol: &mut Solver, answered: &str, more: &str, candidate: bool| {
+                if left_out.is_empty() {
+                    return answered.to_string();
+                }
+                let lo = valid_instances(&enc.valid_defs, format!("{left_out}\n{more}"));
+                let lo = format!("{lo}\n{}", prog.struct_facts(&lo));
+                let rel = relevant_axioms(&axioms, &lo);
+                let more = format!(
+                    "{}{rel}",
+                    needed_decls(&spec_decls, &dts, &format!("{rel}{lo}"))
+                );
+                let more: Vec<&str> = more.lines().filter(|l| !declared_in(answered, l)).collect();
+                whole_model(sol, answered, &more.join("\n"), &lo, candidate)
+            };
             let q = format!(
                 "{}\n(assert (not {}))",
-                o.assumptions
+                assumptions
                     .iter()
                     .map(|a| format!("(assert {a})"))
                     .collect::<Vec<_>>()
@@ -9575,8 +9842,15 @@ fn verify_pass(
             // one, the diagnostic says how far it looked.
             let mut bounded_none = false;
             let mut bounded_found = false;
+            let mut left_bounds = String::new();
             if undecided(&answer) && bounded_search() {
-                let bounds = input_bounds(&shown_inputs(&enc.inputs, o));
+                // The bounds of the constants the query declares; those of
+                // the constants left out go to the model with them.
+                let all = bound_terms(&shown_inputs(&enc.inputs, o));
+                let (inside, outside): (Vec<String>, Vec<String>) =
+                    all.into_iter().partition(|b| !names_any(b, &left_names));
+                let bounds: String = inside.iter().map(|t| format!("(assert {t})\n")).collect();
+                left_bounds = outside.iter().map(|t| format!("(assert {t})\n")).collect();
                 if !bounds.is_empty() {
                     script.push_str(&format!(
                         "; bounded search of obligation {k}\n(reset)\n{base}\n{}\n{q}\n{bounds}(check-sat)\n",
@@ -9604,8 +9878,7 @@ fn verify_pass(
                             // some input within them reaches the obligation:
                             // the assumptions and the bounds, without the
                             // goal, must be satisfiable (else it is vacuous).
-                            let dom = o
-                                .assumptions
+                            let dom = assumptions
                                 .iter()
                                 .map(|a| format!("(assert {a})"))
                                 .collect::<Vec<_>>()
@@ -9671,6 +9944,12 @@ fn verify_pass(
             match answer {
                 Ok(Answer::Unsat) => failed -= 1,
                 Ok(Answer::Sat) => {
+                    let answered = whole(
+                        sol,
+                        &answered,
+                        if bounded_found { &left_bounds } else { "" },
+                        false,
+                    );
                     // An `f64` model is shown only when IEEE arithmetic
                     // agrees with it (G1), else one is searched for with
                     // IEEE arithmetic (ADR-0061 §5).
@@ -9742,6 +10021,7 @@ fn verify_pass(
                 Ok(Answer::Unknown(why)) => {
                     let why = smt::unknown_reason(&why);
                     let mut msg = format!("{} in `{path}`: solver could not decide ({why})", o.msg);
+                    let answered = whole(sol, &answered, "", true);
                     // Z3 often keeps a candidate model; show it, marked as
                     // unconfirmed (and only when its `f64` values are IEEE's).
                     let cex = match f64_model_check(sol, &answered) {
@@ -10780,18 +11060,10 @@ fn bounded_limit() -> String {
     format!("(set-option :rlimit {})", share_of(BOUND_SHARE))
 }
 
-/// Assertions that keep `inputs` within the search bounds: each integer
-/// leaf, each unfixed length, and the integer elements below that length.
-/// A model of the bounded query is a model of the query (the bounds only
-/// narrow it), so its `sat` is a counterexample.
-fn input_bounds(inputs: &[(String, Val, TypeKind)]) -> String {
-    bound_terms(inputs)
-        .iter()
-        .map(|t| format!("(assert {t})\n"))
-        .collect()
-}
-
-/// The terms of `input_bounds`, one per assertion.
+/// Terms that keep `inputs` within the search bounds (ADR-0108 §1), one per
+/// assertion: each integer leaf, each unfixed length, and the integer
+/// elements below that length. A model of the bounded query is a model of
+/// the query (the bounds only narrow it), so its `sat` is a counterexample.
 fn bound_terms(inputs: &[(String, Val, TypeKind)]) -> Vec<String> {
     fn int_leaf(t: &TypeKind) -> bool {
         match t {

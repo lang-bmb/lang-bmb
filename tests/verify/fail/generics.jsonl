@@ -4,9 +4,9 @@
 {"code":"E0801","severity":"error","message":"precondition `idx` of `gen::get` may not hold in `gen::past_end`","file":"fail/generics.bmb","line":63,"col":9,"end_line":63,"end_col":26,"fix":{"message":"there is no input to show: it fails for the definition's own values or for values a loop or call left open; after a loop the prover knows only its invariants and after a call only the callee's `ensures`, so state there what this needs, or correct the claim"}}
 {"code":"E0810","severity":"error","message":"assertion may not hold in `gen::wrong_value`","file":"fail/generics.bmb","line":70,"col":9,"end_line":70,"end_col":24,"fix":{"message":"there is no input to show: it fails for the definition's own values or for values a loop or call left open; after a loop the prover knows only its invariants and after a call only the callee's `ensures`, so state there what this needs, or correct the claim"}}
 {"code":"E0802","severity":"error","message":"postcondition `first` may not hold in `gen::max_first`; counterexample: a = T#0, b = T#1","file":"fail/generics.bmb","line":79,"col":17,"end_line":79,"end_col":33}
-{"def":"gen::empty","status":"failed","obligations":1,"failed":1,"rlimit":180,"rlimit_max":180}
-{"def":"gen::fill_short","status":"failed","obligations":7,"failed":1,"rlimit":10951,"rlimit_max":2684}
-{"def":"gen::get","status":"verified","obligations":2,"failed":0,"rlimit":1627,"rlimit_max":1267}
+{"def":"gen::empty","status":"failed","obligations":1,"failed":1,"rlimit":111,"rlimit_max":111}
+{"def":"gen::fill_short","status":"failed","obligations":7,"failed":1,"rlimit":10874,"rlimit_max":2684}
+{"def":"gen::get","status":"verified","obligations":2,"failed":0,"rlimit":1623,"rlimit_max":1265}
 {"def":"gen::max_first","status":"failed","obligations":2,"failed":1,"rlimit":3870,"rlimit_max":3068}
 {"def":"gen::other","status":"failed","obligations":1,"failed":1,"rlimit":266,"rlimit_max":266}
 {"def":"gen::past_end","status":"failed","obligations":1,"failed":1,"rlimit":195,"rlimit_max":195}

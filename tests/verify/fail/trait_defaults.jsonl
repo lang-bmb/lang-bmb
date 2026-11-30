@@ -5,5 +5,5 @@
 {"def":"<df::Sq as df::Shape>::area","status":"verified","obligations":2,"failed":0,"rlimit":1353,"rlimit_max":1138}
 {"def":"df::Shape::twice","status":"failed","obligations":1,"failed":1,"rlimit":12544,"rlimit_max":12544}
 {"def":"df::bounded","status":"failed","obligations":1,"failed":1,"rlimit":257,"rlimit_max":257}
-{"def":"df::labels","status":"verified","obligations":2,"failed":0,"rlimit":515,"rlimit_max":299}
+{"def":"df::labels","status":"verified","obligations":2,"failed":0,"rlimit":372,"rlimit_max":197}
 {"def":"df::main","status":"verified","obligations":1,"failed":0,"rlimit":1738,"rlimit_max":1738}

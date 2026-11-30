@@ -412,19 +412,6 @@ mod model {
         false
     }
 
-    #[summary("Assertions that keep inputs within the bounds of the search an undecided obligation gets (stage0 input_bounds, ADR-0108 §1). A model of the bounded query is a model of the query, so its sat is a counterexample")]
-    #[effects(alloc)]
-    fn input_bounds(inputs: &[encode_spec::Shown]) -> String {
-        let terms: Vec<String> = bound_terms(inputs);
-        let mut out: String = String::new();
-        for i in 0..terms.len()
-            invariant 0 <= i && i <= terms.len(),
-        {
-            out.push_str(types::cat3("(assert ", terms[i].as_str(), ")\n").as_str());
-        }
-        out
-    }
-
     #[summary("Whether t is an integer type, through references")]
     #[effects(alloc)]
     fn int_leaf(t: &ast::TypeKind, f: usize) -> bool

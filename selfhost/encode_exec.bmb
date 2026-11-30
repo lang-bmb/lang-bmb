@@ -163,6 +163,11 @@ mod encode_exec {
                 return;
             }
             let facts: Vec<String> = self.valid(v, t, pg, 100000);
+            for i in 0..facts.len()
+                invariant 0 <= i && i <= facts.len(),
+            {
+                self.enc.leaf_facts.insert(facts[i].as_str(), true);
+            }
             extend(&mut self.enc.pc, facts.as_slice());
         }
 
@@ -1581,7 +1586,7 @@ mod encode_exec {
             let mut out: Vec<String> = Vec::new();
             match inv_target(t, &pg.pr.t) {
                 None => {},
-                Some(target) => { let mut flat: Vec<String> = Vec::new(); encode_terms::flatten(v, &mut flat, 100000); let fnm: String = encode_decls::sym(target.as_str()); if flat.len() == 0 { out.push(fnm); } else { out.push(types::cat5("(", fnm.as_str(), " ", encode_terms::join(flat.as_slice(), " ").as_str(), ")")); } },
+                Some(target) => { let mut all: Vec<String> = Vec::new(); encode_terms::flatten(v, &mut all, 100000); let flat: Vec<String> = encode_spec::project(pg, target.as_str(), all.as_slice()); let fnm: String = encode_decls::sym(target.as_str()); if flat.len() == 0 { out.push(fnm); } else { out.push(types::cat5("(", fnm.as_str(), " ", encode_terms::join(flat.as_slice(), " ").as_str(), ")")); } },
             }
             out
         }

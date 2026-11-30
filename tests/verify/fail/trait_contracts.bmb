@@ -1,4 +1,4 @@
-#[summary("trait contract failures: a stronger premise, a weaker result, the premise of a bound call (E0817·E0801)")]
+#[summary("trait contract failures: a stronger premise, a weaker result, the premise of a bound call, a spec method of two arguments of a type parameter (E0817·E0801·E0802)")]
 mod tr {
     trait Area {
         #[effects(pure)]
@@ -60,5 +60,19 @@ mod tr {
     #[effects(pure)]
     fn unchecked<T: Copy + Area>(x: T) -> i64 {
         Area::area(&x)
+    }
+
+    spec fn same_model<T: Area>(a: &T, b: &T) -> bool {
+        Area::model(a) == Area::model(b)
+    }
+
+    // A trait's spec method on a type parameter has no body to read: its
+    // value is the argument's own, so two arguments need not agree.
+    #[effects(pure)]
+    #[uses(same_model)]
+    fn two_models<T: Copy + Area>(a: T, b: T) -> (r: i64)
+        ensures same_model::<T>(&a, &b),
+    {
+        0
     }
 }

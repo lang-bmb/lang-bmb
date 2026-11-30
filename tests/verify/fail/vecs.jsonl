@@ -6,9 +6,9 @@
 {"code":"E0803","severity":"error","message":"`-` may overflow `i64` in `vf::after_push_loop`; counterexample: x = -1, y = 9223372036854775807","file":"fail/vecs.bmb","line":74,"col":9,"end_line":74,"end_col":14}
 {"def":"vf::after_call","status":"failed","obligations":1,"failed":1,"rlimit":210,"rlimit_max":210}
 {"def":"vf::after_pop","status":"failed","obligations":3,"failed":1,"rlimit":2035,"rlimit_max":1432}
-{"def":"vf::after_push_loop","status":"failed","obligations":7,"failed":1,"rlimit":2820,"rlimit_max":908}
+{"def":"vf::after_push_loop","status":"failed","obligations":7,"failed":1,"rlimit":2468,"rlimit_max":908}
 {"def":"vf::capacity","status":"failed","obligations":1,"failed":1,"rlimit":1438,"rlimit_max":1438}
 {"def":"vf::pop_some","status":"failed","obligations":1,"failed":1,"rlimit":912,"rlimit_max":912}
 {"def":"vf::touch","status":"verified","obligations":0,"failed":0,"rlimit":0,"rlimit_max":0}
-{"def":"vf::truncated","status":"failed","obligations":1,"failed":1,"rlimit":881,"rlimit_max":881}
+{"def":"vf::truncated","status":"failed","obligations":1,"failed":1,"rlimit":394,"rlimit_max":394}
 {"def":"vf::unbounded","status":"verified","obligations":0,"failed":0,"rlimit":0,"rlimit_max":0}

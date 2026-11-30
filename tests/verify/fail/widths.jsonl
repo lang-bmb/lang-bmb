@@ -10,5 +10,5 @@
 {"def":"wf::inc","status":"failed","obligations":1,"failed":1,"rlimit":502,"rlimit_max":502}
 {"def":"wf::index","status":"failed","obligations":1,"failed":1,"rlimit":837,"rlimit_max":837}
 {"def":"wf::narrow","status":"failed","obligations":1,"failed":1,"rlimit":6668,"rlimit_max":6668}
-{"def":"wf::rem","status":"failed","obligations":3,"failed":1,"rlimit":5021,"rlimit_max":4483}
+{"def":"wf::rem","status":"failed","obligations":3,"failed":1,"rlimit":5006,"rlimit_max":4483}
 {"def":"wf::scale","status":"failed","obligations":1,"failed":1,"rlimit":6670,"rlimit_max":6670}

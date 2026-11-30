@@ -5,9 +5,9 @@
 {"code":"E0803","severity":"error","message":"`-` may overflow `u64` in `rf::stop_early`; counterexample: n = 1","file":"fail/ranges.bmb","line":70,"col":14,"end_line":70,"end_col":24}
 {"code":"E0804","severity":"error","message":"divisor may be zero in `rf::stop_early`; counterexample: n = 4","file":"fail/ranges.bmb","line":70,"col":14,"end_line":70,"end_col":24}
 {"code":"E0803","severity":"error","message":"`-` may overflow `u64` in `rf::reverse`; counterexample: n = 0","file":"fail/ranges.bmb","line":78,"col":17,"end_line":78,"end_col":26}
-{"def":"rf::maybe_empty","status":"failed","obligations":6,"failed":1,"rlimit":6747,"rlimit_max":1972}
-{"def":"rf::past_end","status":"failed","obligations":5,"failed":1,"rlimit":5807,"rlimit_max":1739}
-{"def":"rf::reverse","status":"failed","obligations":6,"failed":1,"rlimit":4331,"rlimit_max":1166}
+{"def":"rf::maybe_empty","status":"failed","obligations":6,"failed":1,"rlimit":6428,"rlimit_max":1972}
+{"def":"rf::past_end","status":"failed","obligations":5,"failed":1,"rlimit":4790,"rlimit_max":1604}
+{"def":"rf::reverse","status":"failed","obligations":6,"failed":1,"rlimit":3900,"rlimit_max":1051}
 {"def":"rf::skip","status":"failed","obligations":13,"failed":1,"rlimit":14006,"rlimit_max":2063}
-{"def":"rf::stop_early","status":"failed","obligations":7,"failed":2,"rlimit":7975,"rlimit_max":2602}
+{"def":"rf::stop_early","status":"failed","obligations":7,"failed":2,"rlimit":7750,"rlimit_max":2602}
 {"def":"rf::twice","status":"failed","obligations":7,"failed":1,"rlimit":5025,"rlimit_max":1129}

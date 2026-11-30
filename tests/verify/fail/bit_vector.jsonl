@@ -16,12 +16,12 @@
 {"code":"E0802","severity":"error","message":"postcondition `low_first` may not hold in `bvf::first_byte`; counterexample: x = 1","file":"fail/bit_vector.bmb","line":162,"col":17,"end_line":162,"end_col":32}
 {"def":"bvf::element","status":"failed","obligations":2,"failed":1,"rlimit":284,"rlimit_max":206}
 {"def":"bvf::even","status":"failed","obligations":1,"failed":1,"rlimit":98,"rlimit_max":98}
-{"def":"bvf::first_byte","status":"failed","obligations":1,"failed":1,"rlimit":1108,"rlimit_max":1108}
+{"def":"bvf::first_byte","status":"failed","obligations":1,"failed":1,"rlimit":1086,"rlimit_max":1086}
 {"def":"bvf::ghost_range","status":"failed","obligations":2,"failed":1,"rlimit":268,"rlimit_max":260}
 {"def":"bvf::ghost_value","status":"failed","obligations":1,"failed":1,"rlimit":81,"rlimit_max":81}
 {"def":"bvf::loop_back","status":"verified","obligations":1,"failed":0,"rlimit":146,"rlimit_max":146}
-{"def":"bvf::low_ones","status":"failed","obligations":1,"failed":1,"rlimit":9448,"rlimit_max":8663}
-{"def":"bvf::ones","status":"failed","obligations":1,"failed":1,"rlimit":3541,"rlimit_max":2768}
+{"def":"bvf::low_ones","status":"failed","obligations":1,"failed":1,"rlimit":9384,"rlimit_max":8617}
+{"def":"bvf::ones","status":"failed","obligations":1,"failed":1,"rlimit":3477,"rlimit_max":2722}
 {"def":"bvf::path_fact","status":"failed","obligations":1,"failed":1,"rlimit":18984,"rlimit_max":18984}
 {"def":"bvf::recursive","status":"failed","obligations":1,"failed":1,"rlimit":0,"rlimit_max":0}
 {"def":"bvf::rotate_wrong","status":"failed","obligations":1,"failed":1,"rlimit":1083,"rlimit_max":1083}
