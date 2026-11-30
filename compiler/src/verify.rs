@@ -1007,6 +1007,8 @@ pub fn prog_of<'p>(p: &'p Program, t: &'p Tables) -> Prog<'p> {
         struct_sels,
         valid_memo: RefCell::default(),
         spec_reads: RefCell::default(),
+        param_types: RefCell::default(),
+        payloads: RefCell::default(),
     };
     if !whole_queries() {
         prog.project_specs();
@@ -2000,9 +2002,14 @@ fn payload_leaves(
     tb: &Tables,
 ) -> Vec<(String, Leaf)> {
     let mut ls = Vec::new();
-    let base = format!("{}::{v}.{k}", crate::check::ty_str(value_ty(t)));
-    leaves(pt, tb, &base, &mut ls);
+    leaves(pt, tb, &payload_base(t, v, k), &mut ls);
     ls
+}
+
+/// What the selectors of payload position `k` of variant `v` are named
+/// from.
+fn payload_base(t: &TypeKind, v: &str, k: usize) -> String {
+    format!("{}::{v}.{k}", crate::check::ty_str(value_ty(t)))
 }
 
 /// Whether a value of type `t` holds an array anywhere (its SMT equality
@@ -2035,6 +2042,9 @@ struct Dt {
     arb: Option<String>,
     /// A recursive struct's selectors with their leaves.
     leaves: Vec<(String, Leaf)>,
+    /// The base its selectors of each payload are named from
+    /// (`payload_leaves`), with the payload's type.
+    payloads: Vec<(String, TypeKind)>,
 }
 
 /// Every enum instance a program uses, by type text, and the order that
@@ -2066,15 +2076,18 @@ fn enum_dts(tb: &Tables) -> (Vec<String>, BTreeMap<String, Dt>) {
                 ctors: Vec::new(),
                 arb: dt_struct(t, tb).then(|| arb(t)),
                 leaves: Vec::new(),
+                payloads: Vec::new(),
             },
         );
         let mut ctors = Vec::new();
         let mut kept = Vec::new();
+        let mut payloads = Vec::new();
         let is_struct = dt_struct(t, tb);
         for (v, ps) in &vs {
             let mut fields = Vec::new();
             for (k, pt) in ps.iter().enumerate() {
                 visit(pt, tb, order, dts);
+                payloads.push((payload_base(t, v, k), pt.clone()));
                 for (name, leaf) in payload_leaves(t, v, k, pt, tb) {
                     fields.push((sym(&name), leaf.sort()));
                     if is_struct {
@@ -2087,6 +2100,7 @@ fn enum_dts(tb: &Tables) -> (Vec<String>, BTreeMap<String, Dt>) {
         let d = dts.get_mut(&ts).expect("inserted");
         d.ctors = ctors;
         d.leaves = kept;
+        d.payloads = payloads;
         order.push(ts);
     }
     let mut all: Vec<&TypeKind> = tb.types.values().collect();
@@ -2519,6 +2533,13 @@ pub struct Prog<'p> {
     /// The parameter leaves each spec fn reads (`Prog::project_specs`): its
     /// SMT function takes those and no others.
     spec_reads: RefCell<BTreeMap<String, Vec<bool>>>,
+    /// The types of the parameters of the program's functions, by the
+    /// parameter's name (`fields_read`: a bound leaf `x!p.f` is a leaf of
+    /// one of them).
+    param_types: RefCell<Option<ParamTypes>>,
+    /// The type of each datatype payload, by the base its selectors are
+    /// named from (`fields_read`).
+    payloads: RefCell<Option<BTreeMap<String, TypeKind>>>,
 }
 
 /// Whether a type as written is one whose length changes: a `Vec` or a
@@ -2548,6 +2569,9 @@ pub struct Enc<'p, 'q> {
     spec_mod: String,
     pub decls: Vec<String>,
     counters: BTreeMap<String, u32>,
+    /// What each base a value's constants were named from holds
+    /// (`fields_read`): the type of the value, or of its elements.
+    roots: BTreeMap<String, Vec<Root>>,
     pc: Vec<String>,
     /// The facts a fresh constant has by its type or its validity: a query
     /// that reads none of a fact's constants leaves it out with them.
@@ -3644,6 +3668,7 @@ impl<'p, 'q> Enc<'p, 'q> {
             spec_mod: mod_path.to_string(),
             decls: Vec::new(),
             counters: BTreeMap::new(),
+            roots: BTreeMap::new(),
             pc: Vec::new(),
             leaf_facts: BTreeSet::new(),
             vars: BTreeMap::new(),
@@ -3831,6 +3856,7 @@ impl<'p, 'q> Enc<'p, 'q> {
     /// Fresh element arrays of a slice of structs: one per leaf (element
     /// ranges are assumed where an element is read).
     fn fresh_struct_elems(&mut self, base: &str, e: &TypeKind) -> Val {
+        self.root(base, Root::Elems(e.clone()));
         let mut ls = Vec::new();
         elem_leaves(e, self.prog.t, &format!("{base}.e"), &mut ls);
         let terms: Vec<String> = ls
@@ -3846,19 +3872,31 @@ impl<'p, 'q> Enc<'p, 'q> {
         v
     }
 
+    fn root(&mut self, base: &str, r: Root) {
+        let rs = self.roots.entry(base.to_string()).or_default();
+        if !rs.contains(&r) {
+            rs.push(r);
+        }
+    }
+
     fn fresh_val(&mut self, base: &str, t: &TypeKind) -> Val {
+        self.root(base, Root::Val(t.clone()));
+        self.fresh_val_in(base, t)
+    }
+
+    fn fresh_val_in(&mut self, base: &str, t: &TypeKind) -> Val {
         if let Some(fs) = flat_fields(t, self.prog.t) {
             let fs = fs.to_vec();
             return Val::Struct(
                 fs.iter()
-                    .map(|(n, ft)| self.fresh_val(&format!("{base}.{n}"), ft))
+                    .map(|(n, ft)| self.fresh_val_in(&format!("{base}.{n}"), ft))
                     .collect(),
             );
         }
         if let TypeKind::Ref { inner, .. } = t
             && !is_array(t)
         {
-            return self.fresh_val(base, &inner.kind);
+            return self.fresh_val_in(base, &inner.kind);
         }
         if is_array(t) && agg_elem(&elem_ty(t), self.prog.t) {
             let e = elem_ty(t);
@@ -7667,6 +7705,55 @@ pub const PRELUDE: &str = "(define-fun bmb_abs ((x Int)) Int (ite (>= x 0) x (- 
 (define-fun bmb_trem ((a Int) (b Int)) Int (ite (or (>= a 0) (= (mod a b) 0)) (mod a b) (- (mod a b) (bmb_abs b))))";
 
 impl<'p> Prog<'p> {
+    fn payload_types(&self) -> BTreeMap<String, TypeKind> {
+        if let Some(m) = self.payloads.borrow().as_ref() {
+            return m.clone();
+        }
+        let m: BTreeMap<String, TypeKind> = enum_dts(self.t)
+            .1
+            .into_values()
+            .flat_map(|d| d.payloads)
+            .collect();
+        *self.payloads.borrow_mut() = Some(m.clone());
+        m
+    }
+
+    fn param_roots(&self) -> ParamTypes {
+        if let Some(m) = self.param_types.borrow().as_ref() {
+            return m.clone();
+        }
+        let mut m: ParamTypes = BTreeMap::new();
+        for (path, d) in &self.defs {
+            // An instance's signature is taken both as written and with
+            // its type arguments: more candidates only widen what is read.
+            let known = self
+                .t
+                .fns
+                .get(path)
+                .filter(|s| s.params.len() == d.f.params.len());
+            for (k, prm) in d.f.params.iter().enumerate() {
+                let e = m
+                    .entry(prm.name.name.clone())
+                    .or_insert_with(|| Some(Vec::new()));
+                match (known, e.as_mut()) {
+                    (Some(s), Some(v)) => {
+                        for ty in [
+                            s.params[k].clone(),
+                            crate::check::subst(&s.params[k], &d.tsub),
+                        ] {
+                            if !v.contains(&ty) {
+                                v.push(ty);
+                            }
+                        }
+                    }
+                    _ => *e = None,
+                }
+            }
+        }
+        *self.param_types.borrow_mut() = Some(m.clone());
+        m
+    }
+
     /// The facts of the recursive struct fields `text` reads outside a
     /// quantifier: each selector application's range or
     /// length bounds, which every program value meets. Ground, so the
@@ -8599,6 +8686,212 @@ struct SatRun<'a, 'p> {
     spent: &'a mut u64,
 }
 
+/// By parameter name, the types of the parameters of that name; `None`
+/// when one of them is not known here (an instance's).
+type ParamTypes = BTreeMap<String, Option<Vec<TypeKind>>>;
+
+/// What a base that constants are named from holds (`Enc::roots`).
+#[derive(Clone, PartialEq)]
+enum Root {
+    /// A value of this type: its constants are `base`, or `base` and the
+    /// path of a leaf.
+    Val(TypeKind),
+    /// The element arrays of a slice of this type: `base.e` and the path
+    /// of an element's leaf.
+    Elems(TypeKind),
+}
+
+/// The fields of structs that the queries of a definition read
+/// (ADR-0164 decision 3): by struct path, the declaration positions.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FieldReads {
+    /// Not known: every struct is taken as read whole.
+    All,
+    Fields(BTreeMap<String, BTreeSet<usize>>),
+}
+
+/// In a struct's set of `FieldReads`: the declaration is read whole.
+pub const WHOLE: usize = usize::MAX;
+
+/// Follows the leaf path `segs` from a value of type `t`, adding the
+/// fields of flat structs it goes through to `out`. False when the path is
+/// not one the encoder names from such a value.
+fn walk_fields(t: &TypeKind, segs: &[&str], tb: &Tables, out: &mut Vec<(String, usize)>) -> bool {
+    let mut t = t.clone();
+    let mut k = 0;
+    while k < segs.len() {
+        while let TypeKind::Ref { inner, .. } = &t {
+            if is_array(&t) {
+                break;
+            }
+            t = inner.kind.clone();
+        }
+        if let Some(fs) = flat_fields(&t, tb) {
+            let Some(at) = fs.iter().position(|(n, _)| n == segs[k]) else {
+                return false;
+            };
+            let TypeKind::Named { path, .. } = &t else {
+                return false;
+            };
+            out.push((path.join("::"), at));
+            t = fs[at].1.clone();
+        } else if is_array(&t) {
+            match segs[k] {
+                "len" => return k + 1 == segs.len(),
+                "e" => t = elem_ty(&t),
+                _ => return false,
+            }
+        } else {
+            // A value the encoder holds as elements and a length without
+            // this type saying so (a `Vec` behind a reference): its last
+            // segment names no field.
+            return k + 1 == segs.len() && matches!(segs[k], "len" | "e");
+        }
+        k += 1;
+    }
+    true
+}
+
+/// The fields that the symbols of `script` (the queries of one definition,
+/// as sent) name: every constant and every bound or declared leaf is
+/// followed back from its base through the types (`walk_fields`). A dotted
+/// symbol that cannot be followed gives `All`. A selector of a datatype
+/// (`T::V.0` and a path) is a leaf of that payload. Symbols of type
+/// parameters (`'K.le`) name no field.
+fn fields_read(script: &str, roots: &BTreeMap<String, Vec<Root>>, prog: &Prog) -> FieldReads {
+    let tb = prog.t;
+    let mut syms: BTreeSet<&str> = BTreeSet::new();
+    let mut rest = script;
+    while let Some(a) = rest.find('|') {
+        let Some(b) = rest[a + 1..].find('|') else {
+            break;
+        };
+        let s = &rest[a + 1..a + 1 + b];
+        if s.contains('.') {
+            syms.insert(s);
+        }
+        rest = &rest[a + b + 2..];
+    }
+    let mut out: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
+    let params = prog.param_roots();
+    let payloads = prog.payload_types();
+    for s in syms {
+        let s = s.strip_suffix("!ext").unwrap_or(s);
+        if s.starts_with('\'') {
+            continue;
+        }
+        // The validity of a type (`T.'valid`): the type is read whole.
+        if let Some((ty, _)) = s.split_once(".'") {
+            let ty = ty.split('<').next().unwrap_or(ty);
+            if tb.adts.contains_key(ty) {
+                out.entry(ty.to_string()).or_default().insert(WHOLE);
+                continue;
+            }
+        }
+        // The candidates: (type, the segments after the base).
+        let mut found = false;
+        let mut tries: Vec<(Root, &str)> = Vec::new();
+        let constant = s
+            .rsplit_once('@')
+            .filter(|(_, n)| n.bytes().all(|c| c.is_ascii_digit()));
+        if let Some((name, _)) = constant {
+            for (base, rs) in roots {
+                if let Some(tail) = name.strip_prefix(base.as_str())
+                    && (tail.is_empty() || tail.starts_with('.'))
+                {
+                    tries.extend(rs.iter().map(|r| (r.clone(), tail)));
+                }
+            }
+        } else if let Some(k) = s.find("!p") {
+            let tail = &s[k + 2..];
+            if tail.is_empty() || tail.starts_with('.') {
+                match params.get(&s[..k]) {
+                    Some(Some(ts)) => {
+                        tries.extend(ts.iter().map(|t| (Root::Val(t.clone()), tail)));
+                    }
+                    _ => return FieldReads::All,
+                }
+            }
+        } else {
+            // A leaf of a spec fn's struct result: the longest path.
+            let mut cut = s.len();
+            let mut any = false;
+            loop {
+                if let Some(sig) = tb.fns.get(&s[..cut]) {
+                    tries.push((Root::Val(sig.ret.clone()), &s[cut..]));
+                    any = true;
+                    break;
+                }
+                match s[..cut].rfind('.') {
+                    Some(d) => cut = d,
+                    None => break,
+                }
+            }
+            // A selector of a datatype (`T::V.k` and a leaf's path): a
+            // leaf of that payload. A datatype is declared with every
+            // selector, so every field of a struct inside it is read.
+            if !any
+                && let Some((head, tail)) = s.split_once('.')
+                && head.contains("::")
+            {
+                let n = tail.split('.').next().unwrap_or_default();
+                let base = &s[..head.len() + 1 + n.len()];
+                match payloads.get(base) {
+                    Some(pt) => tries.push((Root::Val(pt.clone()), &s[base.len()..])),
+                    None => return FieldReads::All,
+                }
+            }
+        }
+        let matched = !tries.is_empty();
+        for (root, tail) in tries {
+            let segs: Vec<&str> = tail.split('.').skip(1).collect();
+            let mut steps = Vec::new();
+            let ok = match &root {
+                Root::Val(t) => walk_fields(t, &segs, tb, &mut steps),
+                // The length that goes with the element arrays names no
+                // field; element arrays of a scalar have no further path.
+                Root::Elems(e) => {
+                    segs == ["len"]
+                        || segs.first() == Some(&"e")
+                            && (segs.len() == 1 || walk_fields(e, &segs[1..], tb, &mut steps))
+                }
+            };
+            if ok {
+                found = true;
+                for (path, at) in steps {
+                    out.entry(path).or_default().insert(at);
+                }
+            }
+        }
+        // A constant no base explains is one of the encoder's own, which
+        // name no field: a length, or a fixed name (`Enc::fresh`'s callers).
+        if !found
+            && !matched
+            && let Some((name, _)) = constant
+            && (name.ends_with(".len") || ["arr.e", "utf8.lead", "utf8.cont"].contains(&name))
+        {
+            continue;
+        }
+        if !found {
+            return FieldReads::All;
+        }
+    }
+    // Every field read: the value may have been read as a whole (an
+    // element taken out of a slice brings the facts of all its leaves), and
+    // then a field added later would be read too.
+    for (path, set) in out.iter_mut() {
+        if let Some(crate::check::Adt {
+            kind: crate::check::AdtKind::Struct(fs),
+            ..
+        }) = tb.adts.get(path)
+            && (0..fs.len()).all(|k| set.contains(&k))
+        {
+            set.insert(WHOLE);
+        }
+    }
+    FieldReads::Fields(out)
+}
+
 /// The declarations and the assumptions of obligation `o` without the
 /// constants it does not read: a constant that only its declaration and
 /// the facts of its own type name (`leaf_facts`) is left out with them.
@@ -9155,6 +9448,8 @@ fn verify_pass(
     stop_at_failure: bool,
     mut incr: Option<&mut crate::incremental::Session>,
 ) -> Outcome {
+    // The keys are of the program as written (`incremental::Session::keys`).
+    let keyer = incr.as_ref().map(|_| crate::incremental::Keyer::new(p, t));
     let view = prepare(p, t);
     let t = &view;
     let prog = prog_of(p, t);
@@ -9226,7 +9521,9 @@ fn verify_pass(
         let hit = if t.may_untrusted.contains(path) {
             None
         } else {
-            incr.as_mut().and_then(|s| s.proof_lookup(path, d.f))
+            incr.as_mut()
+                .zip(keyer.as_ref())
+                .and_then(|(s, k)| s.proof_lookup(path, d.f, k))
         };
         if let Some(h) = &hit
             && !incr.as_ref().is_some_and(|s| s.audit())
@@ -10130,13 +10427,16 @@ fn verify_pass(
             rlimit_max,
             backstop,
         };
+        let field_reads = fields_read(&script, &enc.roots, &prog);
         if let Some(s) = incr.as_mut() {
             s.stats.encoded.push(path.clone());
             if let Some(h) = &hit {
                 s.proof_audit(h, &status, &def_proved, &script);
             }
-            if !t.may_untrusted.contains(path) {
-                s.proof_record(&status, d.f, &def_proved, &script);
+            if !t.may_untrusted.contains(path)
+                && let Some(k) = &keyer
+            {
+                s.proof_record(&status, d.f, &def_proved, &script, k, &field_reads);
             }
         }
         statuses.push(status);

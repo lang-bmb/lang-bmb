@@ -10,7 +10,7 @@ mod encode_spec {
     struct Def { unit: String, d: ast::FnDef, tsub: types::Subst, inst: bool }
 
     #[summary("Symbolic state of one definition (stage0 Enc, the fields specification terms read). path and unit are the definition's, tsub the substitution of the type parameters of the text being translated, spec_mod the unit whose names it refers to. fr holds the declarations and the counters of fresh names, pc the path condition, obls the obligations, trivial those that hold by their own text. spec_pc are the conditions around the specification being translated, term_check the recursion check context, foralls and triggers the quantifiers around it, bound the number of bound names made")]
-    struct Enc { path: String, unit: String, tsub: types::Subst, spec_mod: String, fr: encode_terms::Fresh, pc: Vec<String>, obls: Vec<Obl>, trivial: Vec<Trivial>, spec_pc: Vec<String>, term_check: Option<TermCheck>, foralls: Vec<Forall>, triggers: Vec<Vec<Vec<String>>>, bound: u64, leaf_facts: table::Table<bool> }
+    struct Enc { path: String, unit: String, tsub: types::Subst, spec_mod: String, fr: encode_terms::Fresh, pc: Vec<String>, obls: Vec<Obl>, trivial: Vec<Trivial>, spec_pc: Vec<String>, term_check: Option<TermCheck>, foralls: Vec<Forall>, triggers: Vec<Vec<Vec<String>>>, bound: u64, leaf_facts: table::Table<bool>, roots: Vec<Root> }
 
     impl Enc {
         #[summary("A bound name no other quantifier of the definition has: base!n with the next number (stage0 Enc::bound_name)")]
@@ -263,6 +263,7 @@ mod encode_spec {
         #[summary("Fresh element arrays of a slice of aggregates of type e, one per leaf (stage0 Enc::fresh_struct_elems). Every inner Vec's length is a length")]
         #[effects(alloc)]
         fn fresh_struct_elems(self: &mut Enc, base: &str, e: &ast::TypeKind, pg: &Prog) -> encode_terms::Val {
+            self.root(base, true, e);
             let mut ls: Vec<encode_decls::Fun> = Vec::new();
             encode_decls::elem_leaves(e, &pg.pr.t, types::cat2(base, ".e").as_str(), &mut ls, 100000);
             let mut terms: Vec<String> = Vec::new();
@@ -284,9 +285,16 @@ mod encode_spec {
             v
         }
 
+        #[summary("A fresh value of type t named after base (fresh_val_in), with base written down as a base that holds a value of t (stage0 Enc::fresh_val)")]
+        #[effects(alloc)]
+        fn fresh_val(self: &mut Enc, base: &str, t: &ast::TypeKind, pg: &Prog, f: usize) -> encode_terms::Val {
+            self.root(base, false, t);
+            self.fresh_val_in(base, t, pg, f)
+        }
+
         #[summary("A fresh value of type t named after base, with the facts every value of code meets on the path condition (stage0 Enc::fresh_val): the range of each integer, the bounds of each length, and for an enum the ranges of each variant's payload leaves when it is that variant")]
         #[effects(alloc)]
-        fn fresh_val(self: &mut Enc, base: &str, t: &ast::TypeKind, pg: &Prog, f: usize) -> encode_terms::Val
+        fn fresh_val_in(self: &mut Enc, base: &str, t: &ast::TypeKind, pg: &Prog, f: usize) -> encode_terms::Val
             decreases f,
         {
             if f == 0 {
@@ -294,13 +302,13 @@ mod encode_spec {
             }
             match encode_decls::flat_fields(t, &pg.pr.t) {
                 None => {},
-                Some(fs) => { let mut out: Vec<encode_terms::Val> = Vec::new(); for i in 0..fs.len() invariant 0 <= i && i <= fs.len(), { out.push(self.fresh_val(types::cat3(base, ".", fs[i].name.as_str()).as_str(), &fs[i].ty, pg, f - 1)); } return encode_terms::Val::Struct(out); },
+                Some(fs) => { let mut out: Vec<encode_terms::Val> = Vec::new(); for i in 0..fs.len() invariant 0 <= i && i <= fs.len(), { out.push(self.fresh_val_in(types::cat3(base, ".", fs[i].name.as_str()).as_str(), &fs[i].ty, pg, f - 1)); } return encode_terms::Val::Struct(out); },
             }
             let arr: bool = encode_decls::is_array(t);
             if !arr {
                 match body::ref_inner(t) {
                     None => {},
-                    Some(inner) => { return self.fresh_val(base, &inner, pg, f - 1); },
+                    Some(inner) => { return self.fresh_val_in(base, &inner, pg, f - 1); },
                 }
             }
             if arr {
@@ -483,6 +491,19 @@ mod encode_spec {
                 self.pc.push(facts[i].clone());
             }
             Shown { name: String::from(name), v: v, ty: ty }
+        }
+
+        #[summary("Writes down that the constants named from base hold a value of type t, or with elems the element arrays of a slice of t (stage0 Enc::root), once")]
+        #[effects(alloc)]
+        fn root(self: &mut Enc, base: &str, elems: bool, t: &ast::TypeKind) -> () {
+            for i in 0..self.roots.len()
+                invariant 0 <= i && i <= self.roots.len(),
+            {
+                if self.roots[i].base == base && self.roots[i].elems == elems && types::same(&self.roots[i].ty, t) {
+                    return;
+                }
+            }
+            self.roots.push(Root { base: String::from(base), elems: elems, ty: t.clone() });
         }
 
         #[summary("An array literal in a specification (the Array arm of stage0 Enc::spec): a constant array of the first element, or of some value of the element type for no element, with every element stored")]
@@ -1242,6 +1263,9 @@ mod encode_spec {
         }
     }
 
+    #[summary("The fields of structs that the queries of a definition read (stage0 FieldReads, ADR-0164 decision 3): all when they are not known and every struct is taken as read whole; else by struct path the declaration positions read (fields) and the structs read whole (whole)")]
+    struct FieldReads { all: bool, fields: table::Table<Vec<usize>>, whole: table::Table<bool> }
+
     #[summary("A quantifier around the specification being translated: its bound declarations, their range facts, and the length of spec_pc on entry")]
     struct Forall { decls: Vec<String>, facts: Vec<String>, start: usize }
 
@@ -1251,11 +1275,17 @@ mod encode_spec {
     #[summary("A proof obligation (stage0 Obl): its diagnostic code, position and message, what is assumed, the goal, a value the counterexample shows besides the inputs (the one a type invariant obligation is about, E0823), and for a sub-proof (`assert .. by`, E0818) its own query, or why its assertion has no translation")]
     struct Obl { code: String, span: source::Span, msg: String, assumptions: Vec<String>, goal: String, shown: Option<Shown>, sub: Option<Result<encode_sub::Query, encode_sub::Refused>> }
 
+    #[summary("The types of the parameters of one name over the program's functions (stage0 ParamTypes): known is false when one of them is not known here")]
+    struct ParamTys { known: bool, tys: Vec<ast::TypeKind> }
+
     #[summary("The payload of a datatype value read as one variant: one value per position, and the range facts of its leaves")]
     struct Payload { vals: Vec<encode_terms::Val>, facts: Vec<String> }
 
     #[summary("The program as the encoder holds it (stage0 Prog): the definitions and instances by path, the encoder's tables, the recursion component of each recursive definition, the constructor of every datatype selector, the constructors of recursive structs, the leaf of every recursive struct selector, each spec fn's path with what marks it in a query text (stage0 computes the marks where it reads them), and for each spec fn whose body gives its value, which of its parameter leaves it reads (ADR-0164)")]
-    struct Prog { defs: table::Table<Def>, pr: encode_decls::Prepared, recursive: table::Table<usize>, selectors: table::Table<String>, struct_ctors: table::Table<bool>, struct_sels: table::Table<encode_decls::Leaf>, keys: Vec<encode_terms::Pair>, spec_reads: table::Table<Vec<bool>>, whole: bool }
+    struct Prog { defs: table::Table<Def>, pr: encode_decls::Prepared, recursive: table::Table<usize>, selectors: table::Table<String>, struct_ctors: table::Table<bool>, struct_sels: table::Table<encode_decls::Leaf>, keys: Vec<encode_terms::Pair>, spec_reads: table::Table<Vec<bool>>, whole: bool, params: table::Table<ParamTys>, payloads: table::Table<ast::TypeKind> }
+
+    #[summary("What a base that constants are named from holds (stage0 Root): a value of type ty, or with elems the element arrays of a slice of ty")]
+    struct Root { base: String, elems: bool, ty: ast::TypeKind }
 
     #[summary("A value with the name a counterexample or a dump row gives it, and its type")]
     struct Shown { name: String, v: encode_terms::Val, ty: ast::TypeKind }
@@ -1268,6 +1298,43 @@ mod encode_spec {
 
     #[summary("An obligation that holds by its own text: nothing is asked")]
     struct Trivial { code: String, span: source::Span }
+
+    #[summary("The path of the data type t names, none for any other type")]
+    #[effects(alloc)]
+    fn adt_path(t: &ast::TypeKind) -> Option<String> {
+        match t {
+            ast::TypeKind::Int(ap_a) => None,
+            ast::TypeKind::F64 => None,
+            ast::TypeKind::Bool => None,
+            ast::TypeKind::Unit => None,
+            ast::TypeKind::Char => None,
+            ast::TypeKind::String => None,
+            ast::TypeKind::Str => None,
+            ast::TypeKind::Array(ap_b, ap_c) => None,
+            ast::TypeKind::ArrayN(ap_d, ap_e) => None,
+            ast::TypeKind::Slice(ap_f) => None,
+            ast::TypeKind::Ref(ap_g, ap_h) => None,
+            ast::TypeKind::Named(path, ap_i) => Some(types::join(path.as_slice(), "::")),
+            ast::TypeKind::Vec(ap_j) => None,
+            ast::TypeKind::Box(ap_k) => None,
+            ast::TypeKind::Param(ap_l) => None,
+            ast::TypeKind::Never => None,
+            ast::TypeKind::Error => None,
+        }
+    }
+
+    #[summary("Whether text is made of decimal digits alone (true of the empty text)")]
+    #[effects(pure)]
+    fn all_digits(text: &str) -> bool {
+        for i in 0..text.len()
+            invariant 0 <= i && i <= text.len(),
+        {
+            if text.as_bytes()[i] < 48 || text.as_bytes()[i] > 57 {
+                return false;
+            }
+        }
+        true
+    }
 
     #[summary("Each of facts asserted, one per line, once each in order (stage0 assertions over a set)")]
     #[effects(alloc)]
@@ -1428,6 +1495,27 @@ mod encode_spec {
             None => String::new(),
             Some(i) => lexer::cut(b, i.saturating_add(1), b.len() - 1),
         }
+    }
+
+    #[summary("Whether xs holds every position below n")]
+    #[effects(pure)]
+    fn covers(xs: &[usize], n: usize) -> bool {
+        for k in 0..n
+            invariant 0 <= k && k <= n,
+        {
+            let mut found: bool = false;
+            for j in 0..xs.len()
+                invariant 0 <= j && j <= xs.len(),
+            {
+                if xs[j] == k {
+                    found = true;
+                }
+            }
+            if !found {
+                return false;
+            }
+        }
+        true
     }
 
     #[summary("The goal that measure m1 of a call is below the caller's m0 (stage0 Enc::decrease_goal). An integer measure is non-negative and smaller. A structural one is a part of the caller's value: a chain of selectors from m0, each applied to a value of its constructor, an element of a Vec payload at an index below that Vec's length; any other term fails")]
@@ -1671,6 +1759,37 @@ mod encode_spec {
             encode_terms::Val::Struct(fs) => fs.clone(),
             encode_terms::Val::Arr(fo_arr0, fo_arr1) => Vec::new(),
         }
+    }
+
+    #[summary("The fields that the symbols of script (the queries of one definition, as sent) name (stage0 fields_read): every dotted symbol is followed back from its base through the types (symbol_fields), and one that cannot be followed gives all. A struct whose fields are all read is read whole: the value may have been read as a whole (an element taken out of a slice brings the facts of all its leaves), and then a field added later would be read too")]
+    #[effects(alloc)]
+    fn fields_read(script: &str, roots: &[Root], pg: &Prog) -> FieldReads {
+        let mut out: FieldReads = FieldReads { all: false, fields: table::new::<Vec<usize>>(), whole: table::new::<bool>() };
+        let syms: Vec<String> = encode_query::names(script);
+        let mut seen: table::Table<bool> = table::new::<bool>();
+        for i in 0..syms.len()
+            invariant 0 <= i && i <= syms.len(),
+        {
+            if syms[i].len() >= 2 && !seen.has(syms[i].as_str()) {
+                seen.insert(syms[i].as_str(), true);
+                let s: String = lexer::cut(syms[i].as_str(), 1, syms[i].len() - 1);
+                if encode_query::has(s.as_str(), ".") {
+                    if !symbol_fields(s.as_str(), roots, pg, &mut out) {
+                        out.all = true;
+                        return out;
+                    }
+                }
+            }
+        }
+        for n in 0..out.fields.len()
+            invariant 0 <= n,
+        {
+            match out.fields.nth(n) {
+                None => {},
+                Some(at) => { let path: String = out.fields.key(n); let have: Vec<usize> = out.fields.items[at].clone(); match pg.pr.t.adts.find(path.as_str()) { None => {}, Some(a) => { match &pg.pr.t.adts.items[a].kind { types::AdtKind::Struct(fs) => { if covers(have.as_slice(), fs.len()) { out.whole.insert(path.as_str(), true); } }, types::AdtKind::Enum(vs) => {}, } }, } },
+            }
+        }
+        out
     }
 
     #[summary("The declared type of local name, wherever its `let` is in block b (stage0 find_let): names are unique within a function, so the first one found in the order of the text is the one. Statements first, then the tail")]
@@ -1952,7 +2071,7 @@ mod encode_spec {
             None => types::Subst { names: Vec::new(), tys: Vec::new() },
             Some(at) => pg.defs.items[at].tsub.clone(),
         };
-        Enc { path: String::from(path), unit: String::from(mod_path), tsub: tsub, spec_mod: String::from(mod_path), fr: encode_terms::Fresh { counters: table::new::<u64>(), decls: Vec::new() }, pc: Vec::new(), obls: Vec::new(), trivial: Vec::new(), spec_pc: Vec::new(), term_check: None, foralls: Vec::new(), triggers: Vec::new(), bound: 0, leaf_facts: table::new::<bool>() }
+        Enc { path: String::from(path), unit: String::from(mod_path), tsub: tsub, spec_mod: String::from(mod_path), fr: encode_terms::Fresh { counters: table::new::<u64>(), decls: Vec::new() }, pc: Vec::new(), obls: Vec::new(), trivial: Vec::new(), spec_pc: Vec::new(), term_check: None, foralls: Vec::new(), triggers: Vec::new(), bound: 0, leaf_facts: table::new::<bool>(), roots: Vec::new() }
     }
 
     #[summary("Whether spec fn path, or the generic one it is an instance of, is a method of a trait declaration")]
@@ -1992,6 +2111,21 @@ mod encode_spec {
             ast::BinOp::Shl => 14,
             ast::BinOp::Shr => 14,
         }
+    }
+
+    #[summary("The types of the parameters of the program's functions by the parameter's name (stage0 Prog::param_roots): a bound leaf `x!p.f` is a leaf of one of them. An instance's signature is taken both as written and with its type arguments: more candidates only widen what is read. A name with a parameter of a function whose signature is not known is not known")]
+    #[effects(alloc)]
+    fn param_types(pg: &Prog) -> table::Table<ParamTys> {
+        let mut m: table::Table<ParamTys> = table::new::<ParamTys>();
+        for n in 0..pg.defs.len()
+            invariant 0 <= n,
+        {
+            match pg.defs.nth(n) {
+                None => {},
+                Some(at) => { let path: String = pg.defs.key(n); let ps: Vec<ast::Param> = pg.defs.items[at].d.params.clone(); let tsub: types::Subst = pg.defs.items[at].tsub.clone(); let sig: Vec<ast::TypeKind> = match pg.pr.t.fns.find(path.as_str()) { None => Vec::new(), Some(f) => pg.pr.t.fns.items[f].params.clone(), }; let known: bool = pg.pr.t.fns.has(path.as_str()) && sig.len() == ps.len(); for k in 0..ps.len() invariant 0 <= k && k <= ps.len(), { let mut cur: ParamTys = match m.find(ps[k].name.name.as_str()) { None => ParamTys { known: true, tys: Vec::new() }, Some(c) => m.items[c].clone(), }; if known && cur.known && k < sig.len() { push_type(&mut cur.tys, &sig[k]); push_type(&mut cur.tys, &types::subst(&sig[k], &tsub)); } else { cur.known = false; } m.insert(ps[k].name.name.as_str(), cur); } },
+            }
+        }
+        m
     }
 
     #[summary("The payload of sv read as variant v of datatype t (stage0 Enc::payload): one value per position from its selectors, and the range facts of its leaves, true when sv is a v (ADR-0027 §5). Nothing for a variant t lacks, which the checker admits none of")]
@@ -2062,7 +2196,8 @@ mod encode_spec {
                 Some(at) => { if body::is_spec(pr.t.fns.items[at].kind) { let q: String = pr.t.fns.key(n); keys.push(encode_terms::Pair { a: q.clone(), b: encode_decls::spec_key(q.as_str(), &pr.t) }); } },
             }
         }
-        let mut pg: Prog = Prog { defs: defs, pr: pr, recursive: ck.b.recursive.clone(), selectors: selectors, struct_ctors: struct_ctors, struct_sels: struct_sels, keys: keys, spec_reads: table::new::<Vec<bool>>(), whole: whole };
+        let mut pg: Prog = Prog { defs: defs, pr: pr, recursive: ck.b.recursive.clone(), selectors: selectors, struct_ctors: struct_ctors, struct_sels: struct_sels, keys: keys, spec_reads: table::new::<Vec<bool>>(), whole: whole, params: table::new::<ParamTys>(), payloads: dts.payloads.clone() };
+        pg.params = param_types(&pg);
         let paths: Vec<String> = if whole {
             Vec::new()
         } else {
@@ -2266,6 +2401,19 @@ mod encode_spec {
         }
     }
 
+    #[summary("Adds t to ts unless it holds the same type")]
+    #[effects(alloc)]
+    fn push_type(ts: &mut Vec<ast::TypeKind>, t: &ast::TypeKind) -> () {
+        for i in 0..ts.len()
+            invariant 0 <= i && i <= ts.len(),
+        {
+            if types::same(&ts[i], t) {
+                return;
+            }
+        }
+        ts.push(t.clone());
+    }
+
     #[summary("Which parameter leaves the value of spec fn path names, under the rows so far (one round of stage0 Prog::project_specs for one spec fn): the body is translated over the leaves' symbols as in axiom, and a leaf is read when a text of the value holds its symbol")]
     #[effects(alloc)]
     fn reads_of(pg: &Prog, path: &str) -> Vec<bool> {
@@ -2381,6 +2529,28 @@ mod encode_spec {
             }
         }
         once
+    }
+
+    #[summary("The last position of byte b in s below end, none without one")]
+    #[effects(pure)]
+    fn rfind_byte(s: &str, b: u8, end: usize) -> (r: Option<usize>)
+        ensures match r { None => true, Some(i) => i < s.len() && i < end, },
+    {
+        let mut i: usize = if end < s.len() {
+            end
+        } else {
+            s.len()
+        };
+        while i > 0
+            invariant 0 <= i && i <= s.len() && i <= end,
+            decreases i,
+        {
+            i = i - 1;
+            if s.as_bytes()[i] == b {
+                return Some(i);
+            }
+        }
+        None
     }
 
     #[summary("Whether two rows of leaves are the same")]
@@ -2504,6 +2674,92 @@ mod encode_spec {
         }
     }
 
+    #[summary("Follows one dotted symbol of a query (bars taken off) back to the fields it names, adding them to out (the body of the loop of stage0 fields_read). False when the symbol cannot be followed. A symbol of a type parameter (`'K.le`) names no field. A selector of a datatype (`T::V.0` and a leaf's path) is a leaf of that payload: a datatype is declared with every selector, so every field of a struct inside it is read. The validity of a type (`T.'valid`) reads the type whole. A constant (`base@n`) is tried from every base of roots it starts with, a bound leaf (`x!p` and a path) from every parameter of that name, any other symbol as a leaf of a spec fn's struct result (the longest path that is a function). A constant no base explains is one of the encoder's own, which name no field: a length, or a fixed name")]
+    #[effects(alloc)]
+    fn symbol_fields(sym: &str, roots: &[Root], pg: &Prog, out: &mut FieldReads) -> bool {
+        let s: String = if encode_decls::ends_with(sym, "!ext") && sym.len() >= 4 {
+            lexer::cut(sym, 0, sym.len() - 4)
+        } else {
+            String::from(sym)
+        };
+        if encode_terms::starts_at(s.as_str(), 0, "'") {
+            return true;
+        }
+        match encode_query::find(s.as_str(), ".'", 0) {
+            None => {},
+            Some(d) => { let head: String = lexer::cut(s.as_str(), 0, d); let lt: usize = match encode_query::find_byte(head.as_str(), 60, 0) { None => head.len(), Some(x) => x, }; let ty: String = lexer::cut(head.as_str(), 0, lt); if pg.pr.t.adts.has(ty.as_str()) { out.whole.insert(ty.as_str(), true); return true; } },
+        }
+        let mut found: bool = false;
+        let mut matched: bool = false;
+        let mut constant: Option<String> = None;
+        match rfind_byte(s.as_str(), 64, s.len()) {
+            None => {},
+            Some(a) => { if all_digits(lexer::cut(s.as_str(), a + 1, s.len()).as_str()) { constant = Some(lexer::cut(s.as_str(), 0, a)); } },
+        }
+        match &constant {
+            None => { match encode_query::find(s.as_str(), "!p", 0) { None => { let mut cut: usize = s.len(); let mut any: bool = false; let mut fuel: usize = s.len().saturating_add(1); while fuel > 0 decreases fuel, { fuel = fuel - 1; match pg.pr.t.fns.find(lexer::cut(s.as_str(), 0, cut).as_str()) { None => { match rfind_byte(s.as_str(), 46, cut) { None => { fuel = 0; }, Some(d) => { cut = d; }, } }, Some(f) => { let ret: ast::TypeKind = pg.pr.t.fns.items[f].ret.clone(); any = true; matched = true; if try_root(&ret, false, lexer::cut(s.as_str(), cut, s.len()).as_str(), pg, out) { found = true; } fuel = 0; }, } } if !any { match encode_query::find_byte(s.as_str(), 46, 0) { None => {}, Some(d) => { let head: String = lexer::cut(s.as_str(), 0, d); if encode_query::has(head.as_str(), "::") { let rest: String = lexer::cut(s.as_str(), d.saturating_add(1), s.len()); let end: usize = match encode_query::find_byte(rest.as_str(), 46, 0) { None => rest.len(), Some(x) => x, }; let cut2: usize = d.saturating_add(1).saturating_add(end); let base: String = lexer::cut(s.as_str(), 0, cut2); match pg.payloads.find(base.as_str()) { None => { return false; }, Some(pt) => { let pty: ast::TypeKind = pg.payloads.items[pt].clone(); matched = true; if try_root(&pty, false, lexer::cut(s.as_str(), cut2, s.len()).as_str(), pg, out) { found = true; } }, } } }, } } }, Some(k) => { let tail: String = lexer::cut(s.as_str(), k.saturating_add(2), s.len()); if tail.len() == 0 || encode_terms::starts_at(tail.as_str(), 0, ".") { match pg.params.find(lexer::cut(s.as_str(), 0, k).as_str()) { None => { return false; }, Some(p) => { if !pg.params.items[p].known { return false; } let tys: Vec<ast::TypeKind> = pg.params.items[p].tys.clone(); for i in 0..tys.len() invariant 0 <= i && i <= tys.len(), { matched = true; if try_root(&tys[i], false, tail.as_str(), pg, out) { found = true; } } }, } } }, } },
+            Some(name) => { for i in 0..roots.len() invariant 0 <= i && i <= roots.len(), { if encode_terms::starts_at(name.as_str(), 0, roots[i].base.as_str()) && roots[i].base.len() <= name.len() { let tail: String = lexer::cut(name.as_str(), roots[i].base.len(), name.len()); if tail.len() == 0 || encode_terms::starts_at(tail.as_str(), 0, ".") { matched = true; if try_root(&roots[i].ty, roots[i].elems, tail.as_str(), pg, out) { found = true; } } } } },
+        }
+        if found {
+            return true;
+        }
+        if matched {
+            return false;
+        }
+        match &constant {
+            None => false,
+            Some(name) => encode_decls::ends_with(name.as_str(), ".len") || name == "arr.e" || name == "utf8.lead" || name == "utf8.cont",
+        }
+    }
+
+    #[summary("Follows the leaf path tail (empty, or segments each after a dot) from a base that holds a value of type t, or with elems the element arrays of a slice of t (and the length that goes with them, which names no field), adding the fields of the flat structs it goes through to out when the path is one the encoder names from that base (the candidates of stage0 fields_read)")]
+    #[effects(alloc)]
+    fn try_root(t: &ast::TypeKind, elems: bool, tail: &str, pg: &Prog, out: &mut FieldReads) -> bool {
+        let segs: Vec<String> = encode_terms::split(tail, 46);
+        let mut steps: Vec<encode_terms::Pair> = Vec::new();
+        let mut poss: Vec<usize> = Vec::new();
+        if elems {
+            if segs.len() == 2 && segs[1] == "len" {
+                return true;
+            }
+            if segs.len() < 2 || segs[1] != "e" {
+                return false;
+            }
+            if segs.len() > 2 {
+                if !walk_fields(t, segs.as_slice(), 2, &pg.pr.t, &mut steps, &mut poss) {
+                    return false;
+                }
+            }
+        } else {
+            if !walk_fields(t, segs.as_slice(), 1, &pg.pr.t, &mut steps, &mut poss) {
+                return false;
+            }
+        }
+        for i in 0..steps.len()
+            invariant 0 <= i && i <= steps.len(),
+        {
+            if i < poss.len() {
+                let mut cur: Vec<usize> = match out.fields.find(steps[i].a.as_str()) {
+                    None => Vec::new(),
+                    Some(c) => out.fields.items[c].clone(),
+                };
+                let mut has: bool = false;
+                for j in 0..cur.len()
+                    invariant 0 <= j && j <= cur.len(),
+                {
+                    if cur[j] == poss[i] {
+                        has = true;
+                    }
+                }
+                if !has {
+                    cur.push(poss[i]);
+                }
+                out.fields.insert(steps[i].a.as_str(), cur);
+            }
+        }
+        true
+    }
+
     #[summary("What a proof fn assumes of a parameter value v of type t, and what a call proves of the argument (stage0 Enc::type_facts, E0819, ADR-0062 §2): the facts fresh_val states of a fresh value (the range of every integer leaf, the length bounds, every element's range in an integer array) except an enum value's payload ranges, which are one level deep")]
     #[effects(alloc)]
     fn type_facts(v: &encode_terms::Val, t: &ast::TypeKind, pg: &Prog, f: usize) -> Vec<String>
@@ -2561,6 +2817,38 @@ mod encode_spec {
         } else {
             encode_terms::Val::S(types::cat5("(", c.as_str(), " ", encode_terms::join(leaves.as_slice(), " ").as_str(), ")"))
         }
+    }
+
+    #[summary("Follows the leaf path segs from position from on, from a value of type t, adding the struct path (steps, in a) and the position (poss) of each field of a flat struct it goes through (stage0 walk_fields). False when the path is not one the encoder names from such a value. A slice's segments are `len`, the last, and `e`, its elements. A value the encoder holds as elements and a length without its type saying so ends at such a segment")]
+    #[effects(alloc)]
+    fn walk_fields(t: &ast::TypeKind, segs: &[String], from: usize, tb: &lowered::Tables, steps: &mut Vec<encode_terms::Pair>, poss: &mut Vec<usize>) -> bool {
+        let mut cur: ast::TypeKind = t.clone();
+        let mut k: usize = from;
+        while k < segs.len()
+            invariant 0 <= k,
+            decreases segs.len() - k,
+        {
+            let mut fuel: usize = 64;
+            while fuel > 0
+                decreases fuel,
+            {
+                fuel = fuel - 1;
+                if encode_decls::is_array(&cur) {
+                    fuel = 0;
+                } else {
+                    match body::ref_inner(&cur) {
+                        None => { fuel = 0; },
+                        Some(inner) => { cur = inner; },
+                    }
+                }
+            }
+            match encode_decls::flat_fields(&cur, tb) {
+                None => { if encode_decls::is_array(&cur) { if segs[k] == "len" { return k + 1 == segs.len(); } if segs[k] != "e" { return false; } cur = encode_decls::elem_ty(&cur); } else { return k + 1 == segs.len() && (segs[k] == "len" || segs[k] == "e"); } },
+                Some(fs) => { let mut at: usize = fs.len(); for i in 0..fs.len() invariant 0 <= i && i <= fs.len(), { if at == fs.len() && fs[i].name == segs[k] { at = i; } } if at >= fs.len() { return false; } match adt_path(&cur) { None => { return false; }, Some(p) => { steps.push(encode_terms::Pair { a: p, b: String::new() }); poss.push(at); }, } cur = fs[at].ty.clone(); },
+            }
+            k = k + 1;
+        }
+        true
     }
 
     #[summary("The array value of element arrays arr with length len: one array of scalars, or one array per leaf of an aggregate element")]

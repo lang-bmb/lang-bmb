@@ -101,6 +101,9 @@ jobs:
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The history audit proves earlier versions of the port.
+          fetch-depth: 50
       - name: Rust toolchain (pinned by rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
       - name: Pinned tools (z3, LLVM)
@@ -125,3 +128,4 @@ jobs:
           cargo build --release --quiet
           python3 scripts/query_equiv.py --groups fuzz,mutants,port
           python3 scripts/key_audit.py --per-file 200
+          python3 scripts/history_audit.py --pairs 2

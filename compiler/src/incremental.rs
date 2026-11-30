@@ -37,7 +37,8 @@
 //! with the parameter leaves its SMT function takes (`verify::SpecDecls`:
 //! a query passes those leaves and no others, ADR-0164, so a hidden body
 //! that comes to read another field changes its callers' keys, ADR-0165), a
-//! type's declaration, a trait method's declaration and the functions that
+//! type's declaration (of a struct, the fields the queries read: `Keyer`,
+//! ADR-0170), a trait method's declaration and the functions that
 //! define it. Nameless texts are the identity printer's (`identity::Ids`:
 //! binders by position, fields and variants by declaration position,
 //! built-ins by name), so two versions give `D` the same key exactly when
@@ -106,7 +107,7 @@ use crate::source::{SourceMap, Span};
 use crate::verify::{FnStatus, ObKey, Tables};
 
 pub const FILE: &str = "defs";
-const MAGIC: &str = "bmb incremental cache v3";
+const MAGIC: &str = "bmb incremental cache v4";
 
 thread_local! {
     static ID_OVERRIDE: RefCell<Option<String>> = const { RefCell::new(None) };
@@ -901,31 +902,58 @@ impl Resolve for Erased {
 /// the spec fns with type parameters.
 struct SpecLeaves<'a> {
     reads: &'a BTreeMap<String, String>,
-    generic: &'a BTreeSet<&'a str>,
+    generic: &'a BTreeSet<String>,
+}
+
+/// A struct's fields that a definition's queries read, by declaration
+/// position; `None`: the declaration whole.
+type Mask = Option<BTreeSet<usize>>;
+
+/// How a key reads the structs it may read by fields (ADR-0164 decision 3).
+enum Masks<'a> {
+    /// No field: the key a stored entry is found by.
+    Bucket,
+    /// The fields an encoding read, by struct path.
+    Found(&'a crate::verify::FieldReads),
+    /// The fields a stored entry names, by the number its key gave the
+    /// struct.
+    Stored(&'a BTreeMap<usize, Mask>),
+}
+
+/// The structs a key may read by fields, and what it reads of each one it
+/// reaches (`used`: by the key's number).
+struct ByFields<'a> {
+    /// Structs every key reads whole (`Keyer::whole`).
+    whole: &'a BTreeSet<String>,
+    masks: Masks<'a>,
+    used: RefCell<BTreeMap<usize, Mask>>,
 }
 
 fn nameless_reads(
-    ids: &crate::identity::Ids,
+    k: &Keyer,
     path: &str,
     comp: &[&str],
     uses: &BTreeSet<String>,
-    kinds: &BTreeMap<&str, FnKind>,
-    invariants: &BTreeSet<String>,
-    leaves: &SpecLeaves,
+    fields: &ByFields,
 ) -> String {
     use crate::identity::Read;
-    let read_of = |r: &Ref, res: &dyn Resolve| -> String {
+    let (ids, kinds, invariants) = (&k.ids, &k.kinds, &k.invariants);
+    let leaves = SpecLeaves {
+        reads: &k.leaf_reads,
+        generic: &k.generic,
+    };
+    let read_of = |r: &Ref, res: &dyn Resolve, at: Option<usize>| -> String {
         match r {
             Ref::Item(Key::Def(p)) => {
                 let read = if p == path {
                     Read::Body
                 } else {
-                    match kinds.get(p.as_str()) {
+                    match kinds.get(p) {
                         Some(FnKind::Spec)
                             if uses.contains(p)
                                 || comp.contains(&p.as_str())
                                 || invariants.contains(p)
-                                || leaves.generic.contains(p.as_str()) =>
+                                || leaves.generic.contains(p) =>
                         {
                             Read::Body
                         }
@@ -944,6 +972,33 @@ fn nameless_reads(
                     _ => text,
                 }
             }
+            Ref::Item(Key::Type(p)) if ids.is_struct(p) && !fields.whole.contains(p) => {
+                let whole = || {
+                    ids.read_text(&Key::Type(p.clone()), res, Read::Body)
+                        .unwrap_or_else(|| format!("? {p}\n"))
+                };
+                let mask: Mask = match (&fields.masks, at) {
+                    (Masks::Bucket, _) | (_, None) => return "struct ?\n".into(),
+                    (Masks::Found(crate::verify::FieldReads::All), _) => None,
+                    (Masks::Found(crate::verify::FieldReads::Fields(m)), _) => match m.get(p) {
+                        Some(s) if s.contains(&crate::verify::WHOLE) => None,
+                        Some(s) => Some(s.clone()),
+                        None => Some(BTreeSet::new()),
+                    },
+                    (Masks::Stored(m), Some(at)) => {
+                        m.get(&at).cloned().unwrap_or(Some(BTreeSet::new()))
+                    }
+                };
+                if let Some(at) = at {
+                    fields.used.borrow_mut().insert(at, mask.clone());
+                }
+                match &mask {
+                    None => whole(),
+                    Some(s) => ids
+                        .struct_fields_text(p, res, s)
+                        .unwrap_or_else(|| format!("? {p}\n")),
+                }
+            }
             Ref::Item(k) => ids
                 .read_text(k, res, Read::Body)
                 .unwrap_or_else(|| format!("? {}\n", k.path())),
@@ -959,14 +1014,19 @@ fn nameless_reads(
     loop {
         while i < n.order.borrow().len() {
             let r = n.order.borrow()[i].clone();
-            let text = read_of(&r, &n);
+            let text = read_of(&r, &n, Some(i));
             out.push_str(&format!("@{i}\n{text}"));
             i += 1;
         }
         let mut rest: Vec<(String, &str)> = comp
             .iter()
             .filter(|q| !n.has(&Ref::Item(Key::Def(q.to_string()))))
-            .map(|q| (read_of(&Ref::Item(Key::Def(q.to_string())), &Erased), *q))
+            .map(|q| {
+                (
+                    read_of(&Ref::Item(Key::Def(q.to_string())), &Erased, None),
+                    *q,
+                )
+            })
             .collect();
         rest.sort();
         match rest.first() {
@@ -982,6 +1042,213 @@ fn nameless_reads(
     let members: Vec<String> = members.iter().map(|k| format!("@{k}")).collect();
     out.push_str(&format!("component {}\n", members.join(" ")));
     out
+}
+
+/// What a proof key is computed from, for one program: the key of a
+/// definition is its bucket (`bucket`), and under it the key with the
+/// fields an encoding read (`with_fields`).
+///
+/// **Structs read by fields (ADR-0164 decision 3).** A query holds a
+/// struct's field only when it reads it, so a key need not hold the
+/// others. Which fields an encoding reads is known after it ran
+/// (`verify::fields_read`: the symbols of the script, followed back through
+/// the types). An entry is therefore stored under the *bucket*: the key with
+/// every such struct left as a mark. The entry holds the fields read of
+/// each struct the key reaches, by the key's own number of the struct, and
+/// the *full* key: the key again with those fields (position and type) in
+/// place of the mark. A lookup finds the entry by the bucket, computes the
+/// full key of the current program from the entry's fields, and reuses the
+/// entry when the two are the same. A field that was not read is in neither
+/// key: adding one, or changing its type, reuses the proof. Read whole, as
+/// before: enums, recursive structs, structs with an invariant, and the
+/// types those name (a datatype declares all of its parts).
+pub struct Keyer<'p> {
+    t: &'p Tables,
+    ids: crate::identity::Ids<'p>,
+    defs: BTreeMap<String, (String, &'p FnDef)>,
+    kinds: BTreeMap<String, FnKind>,
+    invariants: BTreeSet<String>,
+    leaf_reads: BTreeMap<String, String>,
+    generic: BTreeSet<String>,
+    whole: BTreeSet<String>,
+    head: String,
+}
+
+impl<'p> Keyer<'p> {
+    pub fn new(p: &'p Program, t: &'p Tables) -> Keyer<'p> {
+        let defs = crate::check::defs_of(p, &t.fns);
+        let decls_of_traits = crate::check::trait_decls(p);
+        let kinds = defs
+            .iter()
+            .chain(&decls_of_traits)
+            .map(|(p, _, f)| (p.clone(), f.kind))
+            .collect();
+        let generic = defs
+            .iter()
+            .filter(|(q, _, f)| {
+                f.kind == FnKind::Spec && t.fns.get(q).is_some_and(|s| !s.generics.is_empty())
+            })
+            .map(|(q, _, _)| q.clone())
+            .collect();
+        // Whole: an enum, a struct with an invariant, a struct that
+        // reaches itself, and every type one of those names.
+        let refs: BTreeMap<&str, Vec<String>> = t
+            .adts
+            .iter()
+            .map(|(p, a)| (p.as_str(), adt_refs(a)))
+            .collect();
+        let reach = |from: &str| -> BTreeSet<String> {
+            let mut seen = BTreeSet::new();
+            let mut todo: Vec<String> = refs.get(from).cloned().unwrap_or_default();
+            while let Some(x) = todo.pop() {
+                if seen.insert(x.clone()) {
+                    todo.extend(refs.get(x.as_str()).cloned().unwrap_or_default());
+                }
+            }
+            seen
+        };
+        let mut whole = BTreeSet::new();
+        for (path, a) in &t.adts {
+            let below = reach(path);
+            if matches!(a.kind, crate::check::AdtKind::Enum(_))
+                || a.inv.is_some()
+                || below.contains(path)
+            {
+                whole.insert(path.clone());
+                whole.extend(below);
+            }
+        }
+        let mut head = String::from("proof\n");
+        section(&mut head, "z3", crate::toolchain::z3_version());
+        // Not in the header's text: the limit a proof was found under.
+        section(
+            &mut head,
+            "memory",
+            &crate::smt::query_memory_mb().to_string(),
+        );
+        section(
+            &mut head,
+            "header",
+            &crate::sha256::hex(crate::verify::query_header().as_bytes()),
+        );
+        Keyer {
+            t,
+            ids: crate::identity::Ids::new(p, t),
+            kinds,
+            invariants: t.adts.values().filter_map(|a| a.inv.clone()).collect(),
+            leaf_reads: crate::verify::spec_decl_map(p, t).reads,
+            generic,
+            whole,
+            head,
+            defs: defs
+                .into_iter()
+                .chain(decls_of_traits)
+                .map(|(p, u, f)| (p, (u, f)))
+                .collect(),
+        }
+    }
+
+    /// A trait method names every impl's function too: a call with a
+    /// known `Self` reads that impl's contract (ADR-0046 §4).
+    fn impls_of(&self, w: &str) -> Vec<String> {
+        let Some(tr) = self.t.fns.get(w).and_then(|s| s.trait_of.as_ref()) else {
+            return Vec::new();
+        };
+        let m = w.rsplit("::").next().unwrap_or_default();
+        self.t
+            .trait_impls
+            .iter()
+            .filter(|i| &i.trait_path == tr)
+            .map(|i| i.fn_path(m))
+            .filter(|q| self.defs.contains_key(q.as_str()))
+            .collect()
+    }
+
+    /// `#[uses(Trait::m)]` reveals every impl's definition of it.
+    fn uses(&self, path: &str) -> BTreeSet<String> {
+        let Some((unit, f)) = self.defs.get(path) else {
+            return BTreeSet::new();
+        };
+        crate::verify::context_of(path, f, unit, self.t)
+            .into_iter()
+            .flat_map(|u| {
+                let impls = self.impls_of(&u);
+                std::iter::once(u).chain(impls)
+            })
+            .collect()
+    }
+
+    fn comp(&self, path: &str) -> Vec<&str> {
+        match self.t.recursive.get(path) {
+            Some(c) => self
+                .t
+                .recursive
+                .iter()
+                .filter(|(q, d)| *d == c && self.defs.contains_key(q.as_str()))
+                .map(|(q, _)| q.as_str())
+                .collect(),
+            None => Vec::new(),
+        }
+    }
+
+    fn key(&self, path: &str, masks: Masks) -> (String, BTreeMap<usize, Mask>) {
+        let fields = ByFields {
+            whole: &self.whole,
+            masks,
+            used: RefCell::default(),
+        };
+        let mut pk = self.head.clone();
+        section(
+            &mut pk,
+            "reads",
+            &nameless_reads(self, path, &self.comp(path), &self.uses(path), &fields),
+        );
+        (crate::sha256::hex(pk.as_bytes()), fields.used.into_inner())
+    }
+
+    /// The key a definition's entry is stored and found by.
+    pub fn bucket(&self, path: &str) -> String {
+        self.key(path, Masks::Bucket).0
+    }
+}
+
+/// The fields of an entry as text: `-` for none, else `k:*` (whole) or
+/// `k:` and the positions joined by `.`, for each struct, joined by `,`.
+fn masks_text(m: &BTreeMap<usize, Mask>) -> String {
+    if m.is_empty() {
+        return "-".into();
+    }
+    m.iter()
+        .map(|(k, v)| match v {
+            None => format!("{k}:*"),
+            Some(s) => format!(
+                "{k}:{}",
+                s.iter().map(usize::to_string).collect::<Vec<_>>().join(".")
+            ),
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn parse_masks(text: &str) -> Option<BTreeMap<usize, Mask>> {
+    let mut out = BTreeMap::new();
+    if text == "-" {
+        return Some(out);
+    }
+    for part in text.split(',') {
+        let (k, v) = part.split_once(':')?;
+        let mask = match v {
+            "*" => None,
+            "" => Some(BTreeSet::new()),
+            v => Some(
+                v.split('.')
+                    .map(|x| x.parse().ok())
+                    .collect::<Option<_>>()?,
+            ),
+        };
+        out.insert(k.parse().ok()?, mask);
+    }
+    Some(out)
 }
 
 impl Session {
@@ -1115,22 +1382,8 @@ impl Session {
             .chain(&decls_of_traits)
             .map(|(p, _, f)| (p.as_str(), f.kind))
             .collect();
-        // Hashed once: it is the same for every definition.
-        let header = crate::sha256::hex(crate::verify::query_header().as_bytes());
-        let crate::verify::SpecDecls {
-            decls,
-            reads: leaf_reads,
-        } = crate::verify::spec_decl_map(p, t);
-        // A generic spec fn has a row of leaves per instance, and which
-        // instances a definition's queries name is not in its text alone:
-        // the key reads the body those rows follow from.
-        let generic_specs: BTreeSet<&str> = defs
-            .iter()
-            .filter(|(q, _, f)| {
-                f.kind == FnKind::Spec && t.fns.get(q).is_some_and(|s| !s.generics.is_empty())
-            })
-            .map(|(q, _, _)| q.as_str())
-            .collect();
+        let keyer = Keyer::new(p, t);
+        let decls = crate::verify::spec_decl_map(p, t).decls;
         // Definitions a text names (full paths).
         let names = |text: &str| -> BTreeSet<String> {
             text.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':'))
@@ -1158,11 +1411,6 @@ impl Session {
                 })
                 .clone()
         };
-        let z3 = crate::toolchain::z3_version();
-        let ids = crate::identity::Ids::new(p, t);
-        // Type invariants: their predicates' bodies are read wherever a
-        // value of the type crosses a boundary (ADR-0060 §3).
-        let invariants: BTreeSet<String> = t.adts.values().filter_map(|a| a.inv.clone()).collect();
         let mut proof_keys = BTreeMap::new();
         let mut ir_keys = BTreeMap::new();
         for (path, unit, f) in &defs {
@@ -1213,34 +1461,7 @@ impl Session {
             section(&mut own, "path", path);
             section(&mut own, "unit", unit);
             section(&mut own, "qualified", &qual);
-            // The proof key names nothing (ADR-0063 §4): the
-            // definition's nameless text and what its queries read of each
-            // item it reaches, references numbered inside the key.
-            let mut pk = String::from("proof\n");
-            section(&mut pk, "z3", z3);
-            // Not in the header's text: the limit a proof was found under.
-            section(
-                &mut pk,
-                "memory",
-                &crate::smt::query_memory_mb().to_string(),
-            );
-            section(&mut pk, "header", &header);
-            section(
-                &mut pk,
-                "reads",
-                &nameless_reads(
-                    &ids,
-                    path,
-                    &comp,
-                    &uses,
-                    &kinds,
-                    &invariants,
-                    &SpecLeaves {
-                        reads: &leaf_reads,
-                        generic: &generic_specs,
-                    },
-                ),
-            );
+            // The proof key names nothing (ADR-0063 §4): `Keyer::key`.
             let mut ik = String::from("ir\n");
             ik.push_str(&own);
             section(&mut ik, "source", slice);
@@ -1359,13 +1580,16 @@ impl Session {
                     }
                 }
             }
-            let key = crate::sha256::hex(pk.as_bytes());
+            let key = keyer.bucket(path);
             if let Some(rows) = rows.as_deref_mut() {
                 rows.insert(
                     path.clone(),
                     DefReads {
                         kind: f.kind,
-                        key: key.clone(),
+                        // The rows hold each type whole: so does their key.
+                        key: keyer
+                            .key(path, Masks::Found(&crate::verify::FieldReads::All))
+                            .0,
                         uses: uses.iter().cloned().collect(),
                         reads: read,
                         contract: hash_of(path).1,
@@ -1384,7 +1608,7 @@ impl Session {
     }
 
     /// The stored proof result of `path`, relocated into `span`.
-    pub fn proof_lookup(&mut self, path: &str, f: &FnDef) -> Option<ProofHit> {
+    pub fn proof_lookup(&mut self, path: &str, f: &FnDef, keyer: &Keyer) -> Option<ProofHit> {
         let key = self.proof_keys.get(path)?.clone();
         let payload = match self.store.get("P", path, &key) {
             Some(p) => p,
@@ -1403,7 +1627,10 @@ impl Session {
         let rlimit_max: u64 = it.next()?.parse().ok()?;
         let script_sha = it.next()?.to_string();
         let proved = from_nodes(it.next()?, f)?;
-        if it.next().is_some() {
+        // The entry's fields, read of this program, must give its key.
+        let full = it.next()?;
+        let masks = parse_masks(it.next()?)?;
+        if it.next().is_some() || keyer.key(path, Masks::Stored(&masks)).0 != full {
             return None;
         }
         Some(ProofHit {
@@ -1422,7 +1649,15 @@ impl Session {
     }
 
     /// Stores the result of a fully proved definition.
-    pub fn proof_record(&mut self, status: &FnStatus, f: &FnDef, proved: &[ObKey], script: &str) {
+    pub fn proof_record(
+        &mut self,
+        status: &FnStatus,
+        f: &FnDef,
+        proved: &[ObKey],
+        script: &str,
+        keyer: &Keyer,
+        reads: &crate::verify::FieldReads,
+    ) {
         // A result the backstop shaped is the machine's, not the program's: proved again next time.
         if status.failed != 0 || status.backstop != 0 {
             return;
@@ -1431,13 +1666,15 @@ impl Session {
         else {
             return;
         };
+        let (full, masks) = keyer.key(&status.path, Masks::Found(reads));
         let payload = format!(
-            "{} {} {} {} {}",
+            "{} {} {} {} {} {full} {}",
             status.obligations,
             status.rlimit_total,
             status.rlimit_max,
             script_digest(script),
-            nodes_text(&rel)
+            nodes_text(&rel),
+            masks_text(&masks)
         );
         self.store.put("P", &status.path, key.clone(), payload);
     }

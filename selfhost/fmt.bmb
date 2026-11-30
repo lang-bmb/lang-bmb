@@ -1625,6 +1625,24 @@ mod fmt {
             }
         }
 
+        #[summary("A struct as an identity text of the fields at the positions fields alone, in that order (stage0 struct_fields_as): each with its position and type; a position past the last field is written as missing")]
+        #[effects(alloc)]
+        fn struct_fields_as(self: &mut Printer, t: &ast::TypeDef, name: &str, fields: &[usize]) -> () {
+            self.summary_line(t.attrs.as_slice(), 0);
+            let mut a: usize = 0;
+            while a < t.attrs.len()
+                decreases t.attrs.len() - a,
+            {
+                self.attr_line(&t.attrs[a], 0);
+                a = a + 1;
+            }
+            let gens: String = self.generics(t.generics.as_slice());
+            match &t.kind {
+                ast::TypeDefKind::Struct(fs) => { let mut items: String = String::new(); for i in 0..fields.len() invariant 0 <= i && i <= fields.len(), { if i > 0 { items.push_str(", "); } std::num::push_u64(&mut items, fields[i] as u64); items.push_str(": "); if fields[i] < fs.len() { items.push_str(self.ty(&fs[fields[i]].ty).as_str()); } else { items.push_str("?"); } } let mut row: String = String::from("struct "); row.push_str(name); row.push_str(gens.as_str()); row.push_str(" fields { "); row.push_str(items.as_str()); row.push_str(" }"); self.line(0, row.as_str()); },
+                ast::TypeDefKind::Enum(vs) => { self.line(0, "?"); },
+            }
+        }
+
         #[summary("Struct expression: in identity text, fields as declaration positions and the type as a reference (from the type at the expression's position span)")]
         #[effects(alloc)]
         fn struct_text(self: &mut Printer, sl: &ast::StructLit, span: source::Span, f: usize) -> String

@@ -431,7 +431,7 @@ mod prove {
         };
         match incr {
             None => {},
-            Some(s3) => { s3.stats.encoded.push(String::from(path)); if differs { s3.stats.mismatches.push(String::from(path)); } if !untrusted { incremental::record(s3, path, &pg.defs.items[at].d, e.obls.len(), t.failed, t.total, t.max, backstop, t.proved.as_slice(), t.script.as_str()); } },
+            Some(s3) => { s3.stats.encoded.push(String::from(path)); if differs { s3.stats.mismatches.push(String::from(path)); } if !untrusted { let fr: encode_spec::FieldReads = encode_spec::fields_read(t.script.as_str(), e.roots.as_slice(), pg); incremental::record(s3, path, &pg.defs.items[at].d, e.obls.len(), t.failed, t.total, t.max, backstop, t.proved.as_slice(), t.script.as_str(), &fr); } },
         }
         ast::append::<encode_spec::Trivial>(&mut out.proven, t.proved.clone());
         ast::append::<encode_spec::Trivial>(&mut out.failed, t.lost.clone());

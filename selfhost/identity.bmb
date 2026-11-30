@@ -279,6 +279,15 @@ mod identity {
             }
         }
 
+        #[summary("Whether key is a struct of the program (stage0 Ids::is_struct)")]
+        #[effects(pure)]
+        fn is_struct(self: &Ids, key: &str) -> bool {
+            match self.ents.find(key) {
+                None => false,
+                Some(at) => { match &self.ents.items[at].kind { EntKind::Def(d, c) => false, EntKind::Type(td) => { match &td.kind { ast::TypeDefKind::Struct(fs) => true, ast::TypeDefKind::Enum(vs) => false, } }, EntKind::Trait(t) => false, } },
+            }
+        }
+
         #[summary("The functions that define method name of trait trait_path, as method_read writes them: `impl` and each impl's function in source order, then `default` and the default body when there is one")]
         #[effects(alloc)]
         fn method_defs(self: &Ids, pr: &mut fmt::Printer, trait_path: &str, name: &str) -> String {
@@ -391,6 +400,17 @@ mod identity {
                 Some(at) => { for i in 0..self.edges.items[at].len() invariant 0 <= i && i <= self.edges.items[at].len(), { let r: String = self.edges.items[at][i].clone(); let mut text: String = String::new(); let mut known: bool = false; let mut order: Vec<String> = Vec::new(); let d: Option<usize> = self.done.find(r.as_str()); if types::has(comp, r.as_str()) { known = true; match member { Member::Erased => text.push_str("#self"), Member::Colored(colors) => { text.push_str("#self<"); text.push_str(hex(word(colors, r.as_str()).as_str()).as_str()); text.push_str(">"); }, Member::At(places) => { text.push_str("#self."); std::num::push_u64(&mut text, num(places, r.as_str()) as u64); }, } } else { match d { None => {}, Some(x) => { known = true; text.push_str("#"); text.push_str(hex(self.done.items[x].hashes.id.as_str()).as_str()); }, } } if is_trait(r.as_str()) { match methods.find(path_of(r.as_str()).as_str()) { None => match d { None => {}, Some(x) => { order = self.done.items[x].methods.clone(); }, }, Some(m) => { order = methods.items[m].clone(); }, } } if known { refs.insert(r.as_str(), fmt::RefRow { text: text.clone(), methods: order.clone() }); } } },
             }
             pr.names.refs = refs;
+        }
+
+        #[summary("The struct at key as a proof key reads it by fields (stage0 Ids::struct_fields_text, ADR-0164 decision 3): its attributes and type parameters, and of its fields the ones at the positions fields, each with its position and type. None when key is no type of the program")]
+        #[effects(alloc)]
+        fn struct_fields_text(self: &Ids, pr: &mut fmt::Printer, key: &str, fields: &[usize]) -> Option<String> {
+            let at: usize = self.ents.find(key)?;
+            match &self.ents.items[at].kind {
+                EntKind::Def(d, c) => None,
+                EntKind::Type(td) => { fresh(pr, self.ents.items[at].unit.as_str()); pr.struct_fields_as(td, "_", fields); Some(pr.out.clone()) },
+                EntKind::Trait(t) => None,
+            }
         }
 
         #[summary("Items that the text of key refers to (edges of the reference graph), in key order")]

@@ -757,6 +757,37 @@ impl<'a> Printer<'a> {
         }
     }
 
+    /// A struct as an identity text of the fields at the positions
+    /// `fields` alone: each with its position and type; a position past
+    /// the last field is written as missing.
+    pub(crate) fn struct_fields_as(
+        &mut self,
+        t: &TypeDef,
+        name: &str,
+        fields: &std::collections::BTreeSet<usize>,
+    ) {
+        self.summary_line(&t.attrs, 0);
+        for a in &t.attrs {
+            self.attr_line(a, 0);
+        }
+        let gens = self.generics(&t.generics);
+        let TypeDefKind::Struct(fs) = &t.kind else {
+            self.line(0, "?");
+            return;
+        };
+        let items: Vec<String> = fields
+            .iter()
+            .map(|&k| match fs.get(k) {
+                Some(f) => format!("{k}: {}", self.ty(&f.ty)),
+                None => format!("{k}: ?"),
+            })
+            .collect();
+        self.line(
+            0,
+            &format!("struct {name}{gens} fields {{ {} }}", items.join(", ")),
+        );
+    }
+
     fn impl_block(&mut self, i: &Impl, depth: usize) {
         let mut fns: Vec<&FnDef> = i.fns.iter().collect();
         fns.sort_by(|a, b| a.name.name.cmp(&b.name.name));

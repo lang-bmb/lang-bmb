@@ -449,7 +449,7 @@ mod uses_fill {
         if is_session(defs) {
             match defs {
                 None => {},
-                Some(s) => { s.keys = incremental::keys(&fe.ck, &pg.pr, &pg.spec_reads, &whole, bounded, false); },
+                Some(s) => { incremental::rekey(s, &fe.ck, &pg.pr, &pg.spec_reads, bounded); },
             }
         } else {
             match dir {

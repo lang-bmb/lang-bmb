@@ -220,3 +220,4 @@ appears as (a), (b), (c), or as (i), (ii), (iii) where the record already used L
 | [0167](0167-threads-are-not-values.md) | Threads are not values | Proposed |
 | [0168](0168-the-package-is-the-unit-of-replacement.md) | The package is the unit of replacement | Proposed |
 | [0169](0169-a-package-carries-its-proofs.md) | A package carries its proofs | Proposed |
+| [0170](0170-a-proof-key-finds-the-fields-it-reads-in-the-entry.md) | A proof key finds the fields it reads in the entry | Accepted |

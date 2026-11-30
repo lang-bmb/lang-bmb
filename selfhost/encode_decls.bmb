@@ -26,7 +26,7 @@ mod encode_decls {
     struct Dt { ctors: Vec<Ctor>, arb: Option<String>, leaves: Vec<NamedLeaf> }
 
     #[summary("Every datatype of a program by type text, and the order that lists each one after those its payloads name (the result of stage0 enum_dts)")]
-    struct Dts { order: Vec<String>, dts: table::Table<Dt> }
+    struct Dts { order: Vec<String>, dts: table::Table<Dt>, payloads: table::Table<ast::TypeKind> }
 
     #[summary("A symbol and a sort: an SMT function of a spec fn with its result sort, a selector with its sort, the suffix of an element leaf with the sort of one element")]
     struct Fun { name: String, sort: String }
@@ -788,7 +788,7 @@ mod encode_decls {
     #[summary("Every enum instance a program uses, by type text, and the order that lists each one after the enums its payloads name (stage0 enum_dts). The types are those of expressions, of instances, of locals and of the signatures of functions that are not built in (a built-in's types count where it is called, ADR-0091 §4). A type text met again is not walked again: the walk of a type depends on its text alone")]
     #[effects(alloc)]
     fn enum_dts(tb: &lowered::Tables, inst_types: &[ast::TypeKind]) -> Dts {
-        let mut st: Dts = Dts { order: Vec::new(), dts: table::new::<Dt>() };
+        let mut st: Dts = Dts { order: Vec::new(), dts: table::new::<Dt>(), payloads: table::new::<ast::TypeKind>() };
         let mut seen: table::Table<bool> = table::new::<bool>();
         for n in 0..tb.types.len()
             invariant 0 <= n,
@@ -1103,13 +1103,19 @@ mod encode_decls {
         out
     }
 
+    #[summary("What the selectors of payload position k of variant v of t are named from (stage0 payload_base)")]
+    #[effects(alloc)]
+    fn payload_base(t: &ast::TypeKind, v: &str, k: usize) -> String {
+        let mut base: String = types::cat4(types::text(&lowered::value_ty(t)).as_str(), "::", v, ".");
+        std::num::push_u64(&mut base, k as u64);
+        base
+    }
+
     #[summary("The selector leaves of payload position k of variant v")]
     #[effects(alloc)]
     fn payload_leaves(t: &ast::TypeKind, v: &str, k: usize, pt: &ast::TypeKind, tb: &lowered::Tables) -> Vec<NamedLeaf> {
-        let mut base: String = types::cat4(types::text(&lowered::value_ty(t)).as_str(), "::", v, ".");
-        std::num::push_u64(&mut base, k as u64);
         let mut ls: Vec<NamedLeaf> = Vec::new();
-        leaves(pt, tb, base.as_str(), &mut ls, 100000);
+        leaves(pt, tb, payload_base(t, v, k).as_str(), &mut ls, 100000);
         ls
     }
 
@@ -1906,6 +1912,7 @@ mod encode_decls {
                 invariant 0 <= k && k <= vs[i].tys.len(),
             {
                 visit(&vs[i].tys[k], tb, st, f - 1);
+                st.payloads.insert(payload_base(t, vs[i].name.as_str(), k).as_str(), vs[i].tys[k].clone());
                 let pl: Vec<NamedLeaf> = payload_leaves(t, vs[i].name.as_str(), k, &vs[i].tys[k], tb);
                 for j in 0..pl.len()
                     invariant 0 <= j && j <= pl.len(),

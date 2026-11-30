@@ -934,8 +934,9 @@ fn verify_stats_name_the_reencoded_definitions() {
 }
 
 /// What a proof reads of data types: the contract of a
-/// `T::f` callee and the field types of the structs it names. Changing
-/// either re-encodes the reader; an unrelated type does not.
+/// `T::f` callee and the types of the fields it reads of the structs it
+/// names. Changing either re-encodes the reader; an unrelated type, or a
+/// field the proof does not read, does not.
 #[test]
 fn data_type_changes_reencode_their_readers() {
     const BASE: &str = r#"#[summary("types")]
@@ -994,7 +995,8 @@ mod geo {
         out.incr.encoded
     );
     run(BASE);
-    // A field type: `reader` names `Point`, `other` does not.
+    // A field type: `caller` reads both fields of `Point`, `reader` only
+    // `x` (ADR-0164 decision 3), and `other` does not name the type.
     let retyped = BASE.replace(
         "struct Point { x: i64, y: i64 }",
         "struct Point { x: i64, y: u64 }",
@@ -1002,15 +1004,114 @@ mod geo {
     let out = run(&retyped);
     assert!(out.ok, "{}", out.output);
     let enc = set(&out.incr.encoded);
+    assert!(enc.contains("geo::caller"), "{enc:?}");
     assert!(
-        enc.contains("geo::reader") && enc.contains("geo::caller"),
+        !enc.contains("geo::reader") && !enc.contains("geo::other"),
         "{enc:?}"
     );
-    assert!(!enc.contains("geo::other"), "{enc:?}");
+    // A field more: the same.
+    run(BASE);
+    let more = BASE.replace(
+        "struct Point { x: i64, y: i64 }",
+        "struct Point { x: i64, y: i64, z: bool }",
+    );
+    let enc = set(&run(&more).incr.encoded);
+    assert!(
+        !enc.contains("geo::reader") && !enc.contains("geo::other"),
+        "{enc:?}"
+    );
+    run(BASE);
+    let retyped = BASE.replace(
+        "struct Point { x: i64, y: i64 }",
+        "struct Point { x: i64, y: u64 }",
+    );
+    let enc = set(&run(&retyped).incr.encoded);
     // What was re-proved lies inside the type's impact set (H-MAINT).
     let hit = impact(&files(BASE), "geo::Point", "iface");
     assert!(enc.is_subset(&hit), "{enc:?} not in {hit:?}");
     assert!(!hit.contains("geo::other"), "{hit:?}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A struct is read by its fields (ADR-0164 decision 3): a proof is reused
+/// when a field it does not read changes, and never when one it reads
+/// does. The claim holds of a `u8` and not of a `u16`: a reused proof would
+/// say it still does.
+#[test]
+fn a_proof_follows_the_fields_it_reads() {
+    const BASE: &str = r#"#[summary("fields")]
+mod fr {
+    struct Cell { tag: u8, weight: u16, name: u32 }
+
+    #[effects(pure)]
+    fn small(c: &Cell) -> (r: bool)
+        ensures r,
+    {
+        c.tag < 200 || c.tag >= 200 && c.tag <= 255
+    }
+
+    #[effects(pure)]
+    fn whole(a: &[Cell], i: usize) -> (r: u8)
+        requires i < a.len(),
+        ensures r <= 255,
+    {
+        let c: Cell = a[i];
+        c.tag
+    }
+
+    #[effects(pure)]
+    fn inside(o: Option<Cell>) -> (r: bool)
+        ensures r,
+    {
+        match o {
+            None => true,
+            Some(c) => c.tag <= 255,
+        }
+    }
+}
+"#;
+    let dir = tmp("fields");
+    let run = |text: &str| verify_cached(&files(text), &dir);
+    assert!(run(BASE).ok);
+    // A field `small` does not read: its type, and a field more.
+    for edit in [
+        BASE.replace("weight: u16", "weight: u64"),
+        BASE.replace("name: u32 }", "name: u32, more: bool }"),
+    ] {
+        let out = run(&edit);
+        assert!(out.ok, "{}", out.output);
+        let enc = set(&out.incr.encoded);
+        assert!(!enc.contains("fr::small"), "{enc:?}");
+        // An element taken out whole brings every field, and a datatype
+        // is declared with every leaf of a struct inside it.
+        assert!(enc.contains("fr::whole"), "{enc:?}");
+        assert!(enc.contains("fr::inside"), "{enc:?}");
+        assert!(run(BASE).ok);
+    }
+    // The field it reads: the claim is false of a `u16`.
+    let out = run(&BASE
+        .replace("tag: u8", "tag: u16")
+        .replace("(r: u8)", "(r: u16)"));
+    assert!(!out.ok, "{}", out.output);
+    assert!(
+        set(&out.incr.encoded).contains("fr::small"),
+        "{:?}",
+        out.incr.encoded
+    );
+    // Names do not matter, and the audit agrees with every reuse.
+    let renamed = BASE
+        .replace("Cell", "Slot")
+        .replace("tag", "kind")
+        .replace("weight", "mass");
+    assert!(run(BASE).ok);
+    let out = run(&renamed);
+    assert!(
+        out.ok && out.incr.encoded.is_empty(),
+        "{:?}",
+        out.incr.encoded
+    );
+    let (_, stats) = audited(&files(&renamed.replace("mass: u16", "mass: u8")), &dir);
+    assert!(stats.audit_mismatches.is_empty(), "{stats:?}");
     let _ = fs::remove_dir_all(&dir);
 }
 

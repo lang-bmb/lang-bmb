@@ -388,6 +388,31 @@ impl<'p> Ids<'p> {
         })
     }
 
+    /// Whether `path` is a struct of the program.
+    pub(crate) fn is_struct(&self, path: &str) -> bool {
+        matches!(
+            self.ents.get(&Key::Type(path.to_string())),
+            Some(Ent::Type { t, .. }) if matches!(t.kind, crate::ast::TypeDefKind::Struct(_))
+        )
+    }
+
+    /// The struct at `path` as a proof key reads it by fields (ADR-0164
+    /// decision 3): its attributes and type parameters, and of its fields
+    /// the ones at the positions `fields`, each with its position and type.
+    pub(crate) fn struct_fields_text(
+        &self,
+        path: &str,
+        res: &dyn Resolve,
+        fields: &BTreeSet<usize>,
+    ) -> Option<String> {
+        let Ent::Type { unit, t } = self.ents.get(&Key::Type(path.to_string()))? else {
+            return None;
+        };
+        let mut pr = Printer::identity(res, self.t, &self.traits, unit);
+        pr.struct_fields_as(t, "_", fields);
+        Some(pr.out)
+    }
+
     /// Method `name` of trait `trait_path` as an incremental proof key
     /// reads it: its trait and position in the trait's
     /// declaration, its declaration's caller surface, and the functions
