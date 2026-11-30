@@ -22,6 +22,11 @@ construction):
            its successor, a comparison or a connective its neighbour (`<`
            and `<=`, `&&` and `||`)
   fields   a struct's first two fields change places in its declaration
+  member   a struct gains a field at the end, and every literal of the
+           struct a value for it
+  retype   a field's integer type becomes another one
+  rename   a field gets another name, in the declaration, the literals and
+           the reads
   ensures  an integer literal in a function's `ensures` becomes its
            successor
 
@@ -29,7 +34,8 @@ An edit that does not check is left out (`bmb check`). The check fails when
 an audited run reports a difference (`audit_mismatches` of `--stats`). The
 programs are the groups of the second-solver check (scripts/cross_solver.py:
 corpus, seeds, lib), each of one file; `--per-file` bounds the edits of one
-file (default 24, spread over its places). BMB is the compiler under test
+file (default 24: up to half of them edits of types and
+contracts, the rest spread over the places inside spec fns). BMB is the compiler under test
 (default target/release/bmb).
 """
 import argparse
@@ -53,6 +59,25 @@ STRUCT = re.compile(r"^(\s*)struct (\w+)(<[^>]*>)? \{ (.*) \}$", re.M)
 SPEC = re.compile(r"^( +)spec fn \w+(?:<[^>\n]*>)?\(([^\n]*)\) -> [^\n]*\{\n(.*?)^\1\}$", re.M | re.S)
 ENSURES = re.compile(r"^ +ensures [^\n]*(?:\n +[^\n{]*)*", re.M)
 INT = re.compile(r"(?<![\w.])(\d+)(?![\w.])")
+RETYPE = {"i64": "i32", "i32": "i64", "u8": "u16", "u16": "u32", "u32": "u64", "u64": "usize", "usize": "u64"}
+
+
+def with_member(text, name):
+    """`text` with a field more in every literal of struct `name`: at each
+    `name {` that is not the declaration, before the brace that closes it."""
+    out, at = "", 0
+    for m in re.finditer(rf"(?<![\w:])(?:\w+::)*{re.escape(name)}(?:::<[^>\n]*>)? \{{ ", text):
+        if text[:m.start()].endswith("struct ") or m.start() < at:
+            continue
+        depth, k = 1, m.end()
+        while k < len(text) and depth:
+            depth += {"{": 1, "}": -1}.get(text[k], 0)
+            k += 1
+        if depth:
+            return None
+        out += text[at:k - 2] + ", zz_added: 0 }"
+        at = k
+    return out + text[at:]
 
 
 def fields(decl):
@@ -84,6 +109,16 @@ def edits(text):
         if len(fs) >= 2:
             swapped = ", ".join([fs[1], fs[0]] + fs[2:])
             out.append(("fields", m.group(2), text[:m.start(4)] + swapped + text[m.end(4):]))
+        more = with_member(text[:m.start(4)] + m.group(4) + ", zz_added: i64" + text[m.end(4):], m.group(2))
+        if more:
+            out.append(("member", m.group(2), more))
+        for k, f in enumerate(fs):
+            n, _, ty = (x.strip() for x in f.partition(":"))
+            if ty in RETYPE:
+                to = ", ".join(fs[:k] + [f"{n}: {RETYPE[ty]}"] + fs[k + 1:])
+                out.append(("retype", f"{m.group(2)}.{n}", text[:m.start(4)] + to + text[m.end(4):]))
+            out.append(("rename", f"{m.group(2)}.{n}",
+                        re.sub(rf"(?<=\.){re.escape(n)}\b(?!\()|(?<![\w.]){re.escape(n)}(?=: )", n + "_r", text)))
     sibling = {}
     for names in structs.values():
         for k, n in enumerate(names):
@@ -128,6 +163,13 @@ def spread(xs, n):
     return [xs[(k * len(xs)) // n] for k in range(n)]
 
 
+def chosen(es, n):
+    """At most n edits of a file: half for the edits of types and contracts,
+    which are few, and the rest for the edits inside spec fns."""
+    few = spread([e for e in es if e[0] != "spec"], n // 2)
+    return few + spread([e for e in es if e[0] == "spec"], n - len(few))
+
+
 def audit_file(bmb, f, per_file, work):
     """The rows of one file: its edits that check, audited over the cache of the file as it is."""
     src = ROOT / f
@@ -140,7 +182,7 @@ def audit_file(bmb, f, per_file, work):
     if r.returncode not in (0, 1) or not (base / "defs").exists():
         return [], 0
     rows, ran = [], 0
-    for k, (kind, what, edited) in enumerate(spread(edits(text), per_file)):
+    for k, (kind, what, edited) in enumerate(chosen(edits(text), per_file)):
         e = d / f"e{k}"
         e.mkdir()
         (e / name).write_text(edited)

@@ -217,3 +217,6 @@ appears as (a), (b), (c), or as (i), (ii), (iii) where the record already used L
 | [0164](0164-a-proof-reads-the-fields-it-names.md) | A proof reads the fields it names, not the whole struct | Accepted |
 | [0165](0165-a-proof-key-holds-the-leaves-a-spec-fn-takes.md) | A proof key holds the leaves a spec fn takes, also where it is seen only by name | Accepted |
 | [0166](0166-two-checks-for-what-a-query-leaves-out.md) | Two checks for what a query leaves out and what a key holds | Accepted |
+| [0167](0167-threads-are-not-values.md) | Threads are not values | Proposed |
+| [0168](0168-the-package-is-the-unit-of-replacement.md) | The package is the unit of replacement | Proposed |
+| [0169](0169-a-package-carries-its-proofs.md) | A package carries its proofs | Proposed |
