@@ -6,7 +6,10 @@
 # a callee's contract changed, a revealed spec fn changed, a field added to a
 # type, the base with --audit, with --def (a lazy load, the keys of the named
 # definitions alone), with the search within small bounds (other keys), and
-# the lint's first verification through the same cache. After each run the
+# the lint's first verification through the same cache; then two programs
+# twice each, where a spec fn the caller sees only by name comes to read
+# another field (plain, then generic: the caller is proved again and
+# fails). After each run the
 # cache file is copied with its second line, which names the compiler
 # build, as `id -`; the file left in the cache is masked the same way.
 #   edits.sh BMB DIR
@@ -33,4 +36,8 @@ run verify --bounded-search --cache cache --stats bounded.stats edit.bmb
 cp "$dir/callee.txt" edit.bmb
 run lint --cache cache --select W0902,W0905 edit.bmb
 run lint --cache cache --select W0902,W0905 edit.bmb
+for step in leaves1 leaves2 leaves3 leaves4; do
+  cp "$dir/$step.txt" edit.bmb
+  run verify --cache cache --stats "$n.$step.stats" edit.bmb
+done
 sed -i '2s/.*/id -/' cache/defs

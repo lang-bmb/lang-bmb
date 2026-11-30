@@ -222,7 +222,7 @@ mod lint {
             let pg0: encode_spec::Prog = encode_spec::prog_of(&fe.ck);
             let mut incr: Option<incremental::Session> = match cache_dir {
                 None => None,
-                Some(dir0) => Some(incremental::new(dir0.as_str(), incremental::compiler_id().as_str(), &fe.ck, &pg0.pr, &opts.only, false, false)),
+                Some(dir0) => Some(incremental::new(dir0.as_str(), incremental::compiler_id().as_str(), &fe.ck, &pg0.pr, &pg0.spec_reads, &opts.only, false, false)),
             };
             let base: prove::Outcome = prove::run_cached(&fe.ck, &pg0, &opts, &mut store, &mut incr, &mut z3, &mut diags);
             match incremental::save_slot(&mut incr) {

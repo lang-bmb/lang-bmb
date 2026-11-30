@@ -8167,13 +8167,41 @@ pub fn query_header() -> String {
 /// The SMT declaration of every spec fn of a program, by full path. A query
 /// holds the declarations of exactly the spec fns its text mentions, so the incremental key takes these for the spec fns a definition
 /// can reach.
-pub fn spec_decl_map(p: &Program, t: &Tables) -> BTreeMap<String, String> {
+pub fn spec_decl_map(p: &Program, t: &Tables) -> SpecDecls {
     let view = prepare(p, t);
     let prog = prog_of(p, &view);
-    prog.spec_decls()
+    let reads: BTreeMap<String, String> = prog
+        .spec_reads
+        .borrow()
+        .iter()
+        .map(|(path, m)| {
+            let bits = m.iter().map(|k| if *k { '1' } else { '0' }).collect();
+            (path.clone(), bits)
+        })
+        .collect();
+    let decls = prog
+        .spec_decls()
         .into_iter()
-        .map(|(path, _, decl)| (path, decl))
-        .collect()
+        .map(|(path, _, decl)| match reads.get(&path) {
+            Some(bits) => (path, format!("{decl}\n; reads {bits}")),
+            None => (path, decl),
+        })
+        .collect();
+    SpecDecls { decls, reads }
+}
+
+/// What a query that names a spec fn reads of it without its body
+/// (`spec_decl_map`).
+pub struct SpecDecls {
+    /// By path: the SMT declaration, and under it the leaves kept when
+    /// there is a row in `reads`.
+    pub decls: BTreeMap<String, String>,
+    /// By path, for a spec fn whose SMT function takes the parameter
+    /// leaves its value reads (`Prog::project_specs`, ADR-0164): one
+    /// character per leaf in order, `1` for a leaf it takes. A query
+    /// passes those leaves and no others, so a caller's query changes with
+    /// this row even where the spec fn is seen only by name.
+    pub reads: BTreeMap<String, String>,
 }
 
 /// As `verify_program_with` (seed 0), proving only the definitions in

@@ -1,0 +1,31 @@
+#[summary("A generic spec fn two levels down, and a caller")]
+mod h {
+    struct S { a: i64, b: i64 }
+
+    spec fn f(s: S) -> i64 {
+        pick::<i64>(s.a, s.b)
+    }
+
+    #[effects(pure)]
+    #[uses(pick)]
+    fn g(s: &S) -> (r: i64)
+        ensures r == f(*s),
+    {
+        s.b
+    }
+
+    spec fn pick<T>(x: T, y: T) -> T {
+        y
+    }
+}
+
+#[summary("The caller")]
+mod k {
+    #[effects(pure)]
+    fn same(x: &h::S, y: &h::S) -> (r: bool)
+        requires x.a == y.a,
+        ensures r,
+    {
+        h::g(x) == h::g(y)
+    }
+}

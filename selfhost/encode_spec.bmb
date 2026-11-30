@@ -1912,6 +1912,22 @@ mod encode_spec {
         }
     }
 
+    #[summary("A row of leaves as text, one character per leaf: 1 for a leaf the spec fn's SMT function takes (the rows of stage0 SpecDecls::reads, which the proof keys hold, ADR-0165)")]
+    #[effects(alloc)]
+    fn marks(m: &[bool]) -> String {
+        let mut out: String = String::new();
+        for i in 0..m.len()
+            invariant 0 <= i && i <= m.len(),
+        {
+            if m[i] {
+                out.push_str("1");
+            } else {
+                out.push_str("0");
+            }
+        }
+        out
+    }
+
     #[summary("Whether one of the bodies names a spec fn other than path: its mark occurs in the text (the leaf test of stage0 Prog::axiom)")]
     #[effects(pure)]
     fn names_other(pg: &Prog, path: &str, bodies: &[String]) -> bool {

@@ -289,7 +289,7 @@ mod lib {
         let pg: encode_spec::Prog = encode_spec::prog_of(ck);
         let mut incr: Option<incremental::Session> = match cache_dir {
             None => None,
-            Some(dir0) => Some(incremental::new(dir0.as_str(), incremental::compiler_id().as_str(), ck, &pg.pr, &opts.only, bounded, audit)),
+            Some(dir0) => Some(incremental::new(dir0.as_str(), incremental::compiler_id().as_str(), ck, &pg.pr, &pg.spec_reads, &opts.only, bounded, audit)),
         };
         let mut z3: toolchain::Z3 = toolchain::new();
         let out: prove::Outcome = prove::run_cached(ck, &pg, &opts, &mut store, &mut incr, &mut z3, diags);
@@ -1193,7 +1193,7 @@ mod lib {
         let pg: encode_spec::Prog = encode_spec::prog_of(ck);
         let mut incr: Option<incremental::Session> = match cache_dir {
             None => None,
-            Some(dir0) => { if reuse { Some(incremental::new(dir0.as_str(), incremental::compiler_id().as_str(), ck, &pg.pr, &opts.only, bounded, audit)) } else { None } },
+            Some(dir0) => { if reuse { Some(incremental::new(dir0.as_str(), incremental::compiler_id().as_str(), ck, &pg.pr, &pg.spec_reads, &opts.only, bounded, audit)) } else { None } },
         };
         let mut z3: toolchain::Z3 = toolchain::new();
         let out: prove::Outcome = prove::run_cached(ck, &pg, &opts, &mut store, &mut incr, &mut z3, diags);

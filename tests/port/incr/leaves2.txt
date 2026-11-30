@@ -1,0 +1,31 @@
+#[summary("A spec fn two levels down, and a caller")]
+mod h {
+    struct S { a: i64, b: i64 }
+
+    spec fn f(s: S) -> i64 {
+        inner(s)
+    }
+
+    #[effects(pure)]
+    #[uses(inner)]
+    fn g(s: &S) -> (r: i64)
+        ensures r == f(*s),
+    {
+        s.b
+    }
+
+    spec fn inner(s: S) -> i64 {
+        s.b
+    }
+}
+
+#[summary("The caller")]
+mod k {
+    #[effects(pure)]
+    fn same(x: &h::S, y: &h::S) -> (r: bool)
+        requires x.a == y.a,
+        ensures r,
+    {
+        h::g(x) == h::g(y)
+    }
+}

@@ -449,12 +449,12 @@ mod uses_fill {
         if is_session(defs) {
             match defs {
                 None => {},
-                Some(s) => { s.keys = incremental::keys(&fe.ck, &pg.pr, &whole, bounded); },
+                Some(s) => { s.keys = incremental::keys(&fe.ck, &pg.pr, &pg.spec_reads, &whole, bounded); },
             }
         } else {
             match dir {
-                None => { *defs = Some(incremental::in_memory(&fe.ck, &pg.pr, bounded)); },
-                Some(d) => { *defs = Some(incremental::new(d.as_str(), incremental::compiler_id().as_str(), &fe.ck, &pg.pr, &whole, bounded, false)); },
+                None => { *defs = Some(incremental::in_memory(&fe.ck, &pg.pr, &pg.spec_reads, bounded)); },
+                Some(d) => { *defs = Some(incremental::new(d.as_str(), incremental::compiler_id().as_str(), &fe.ck, &pg.pr, &pg.spec_reads, &whole, bounded, false)); },
             }
         }
         let outcome: prove::Outcome = prove::run_cached(&fe.ck, &pg, &opts, proofs, defs, z3, &mut diags);

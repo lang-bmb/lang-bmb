@@ -658,6 +658,53 @@ fn adding_an_unrelated_spec_fn_reencodes_nothing() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// A spec fn's SMT function takes the parameter leaves its value reads
+/// (ADR-0164), also where a caller sees it only by name: the caller's
+/// queries pass those leaves, so its key holds which ones they are. Here
+/// `same` reveals `f` (its callee's contract names it) and sees `inner`
+/// only by name; `inner` changes from one field to the other and nothing
+/// `same` reveals changes its text. The stored proof of `same` must not
+/// be reused: the changed program does not prove.
+#[test]
+fn a_hidden_spec_fn_that_reads_another_leaf_reencodes_its_callers() {
+    let program = |inner: &str, field: &str| {
+        format!(
+            "#[summary(\"A spec fn two levels down\")]\nmod h {{\n    struct S {{ a: i64, b: i64 }}\n\n{inner}\n    #[effects(pure)]\n    #[uses(inner)]\n    fn g(s: &S) -> (r: i64)\n        ensures r == f(*s),\n    {{\n        s.{field}\n    }}\n}}\n\n#[summary(\"The caller\")]\nmod k {{\n    #[effects(pure)]\n    fn same(x: &h::S, y: &h::S) -> (r: bool)\n        requires x.a == y.a,\n        ensures r,\n    {{\n        h::g(x) == h::g(y)\n    }}\n}}\n"
+        )
+    };
+    let plain_spec = |field: &str| {
+        format!(
+            "    spec fn inner(s: S) -> i64 {{\n        s.{field}\n    }}\n\n    spec fn f(s: S) -> i64 {{\n        inner(s)\n    }}\n"
+        )
+    };
+    // A generic one has a row of leaves per instance: its body is read.
+    let generic_spec = |which: &str| {
+        format!(
+            "    spec fn inner<T>(x: T, y: T) -> T {{\n        {which}\n    }}\n\n    spec fn f(s: S) -> i64 {{\n        inner::<i64>(s.a, s.b)\n    }}\n"
+        )
+    };
+    let cases = [
+        ("plain", plain_spec("a"), plain_spec("b")),
+        ("generic", generic_spec("x"), generic_spec("y")),
+    ];
+    for (name, first, second) in cases {
+        let dir = tmp(&format!("leaves-{name}"));
+        let before = files(&program(&first, "a"));
+        let v = verify_cached(&before, &dir);
+        assert!(v.ok, "{name}: {}", v.output);
+        let after = files(&program(&second, "b"));
+        let v = verify_cached(&after, &dir);
+        assert!(
+            v.incr.encoded.contains(&"k::same".to_string()),
+            "{name}: {:?}",
+            v.incr
+        );
+        assert!(!v.ok, "{name}: {}", v.output);
+        assert_eq!(failed_defs(&v.output), set(&["k::same".to_string()]));
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
 #[test]
 fn damaged_cache_lines_are_ignored() {
     let dir = tmp("damaged");

@@ -32,7 +32,11 @@
 //! (`@k`, in order of first reference) and the nameless text of what `D`'s
 //! queries read of it (`nameless_reads`): an executable callee's caller
 //! surface, a revealed `spec fn`'s body (by `#[uses]`, in the recursive
-//! component, or a type's invariant), any other `spec fn`'s declaration, a
+//! component, or a type's invariant, and of a generic `spec fn` always:
+//! its instances take different leaves), any other `spec fn`'s declaration
+//! with the parameter leaves its SMT function takes (`verify::SpecDecls`:
+//! a query passes those leaves and no others, ADR-0164, so a hidden body
+//! that comes to read another field changes its callers' keys, ADR-0165), a
 //! type's declaration, a trait method's declaration and the functions that
 //! define it. Nameless texts are the identity printer's (`identity::Ids`:
 //! binders by position, fields and variants by declaration position,
@@ -892,6 +896,14 @@ impl Resolve for Erased {
 /// at most a rebuild after a rename). Two programs give a definition the
 /// same text exactly when its read set is the same up to a renaming, and a
 /// renaming changes no query (canonical symbols, ADR-0063 §1, §2).
+/// What a query reads of a spec fn it sees only by name, beyond the
+/// declaration (ADR-0164): `reads` is `verify::SpecDecls::reads`, `generic`
+/// the spec fns with type parameters.
+struct SpecLeaves<'a> {
+    reads: &'a BTreeMap<String, String>,
+    generic: &'a BTreeSet<&'a str>,
+}
+
 fn nameless_reads(
     ids: &crate::identity::Ids,
     path: &str,
@@ -899,6 +911,7 @@ fn nameless_reads(
     uses: &BTreeSet<String>,
     kinds: &BTreeMap<&str, FnKind>,
     invariants: &BTreeSet<String>,
+    leaves: &SpecLeaves,
 ) -> String {
     use crate::identity::Read;
     let read_of = |r: &Ref, res: &dyn Resolve| -> String {
@@ -911,7 +924,8 @@ fn nameless_reads(
                         Some(FnKind::Spec)
                             if uses.contains(p)
                                 || comp.contains(&p.as_str())
-                                || invariants.contains(p) =>
+                                || invariants.contains(p)
+                                || leaves.generic.contains(p.as_str()) =>
                         {
                             Read::Body
                         }
@@ -919,8 +933,16 @@ fn nameless_reads(
                         _ => Read::Caller,
                     }
                 };
-                ids.read_text(&Key::Def(p.clone()), res, read)
-                    .unwrap_or_else(|| format!("? {p}\n"))
+                let text = ids
+                    .read_text(&Key::Def(p.clone()), res, read)
+                    .unwrap_or_else(|| format!("? {p}\n"));
+                // Seen by name only, its SMT function still takes the
+                // leaves its hidden value reads: a query of `path` passes
+                // exactly those.
+                match (read, leaves.reads.get(p)) {
+                    (Read::Decl, Some(bits)) => format!("{text}reads {bits}\n"),
+                    _ => text,
+                }
             }
             Ref::Item(k) => ids
                 .read_text(k, res, Read::Body)
@@ -1095,7 +1117,20 @@ impl Session {
             .collect();
         // Hashed once: it is the same for every definition.
         let header = crate::sha256::hex(crate::verify::query_header().as_bytes());
-        let decls = crate::verify::spec_decl_map(p, t);
+        let crate::verify::SpecDecls {
+            decls,
+            reads: leaf_reads,
+        } = crate::verify::spec_decl_map(p, t);
+        // A generic spec fn has a row of leaves per instance, and which
+        // instances a definition's queries name is not in its text alone:
+        // the key reads the body those rows follow from.
+        let generic_specs: BTreeSet<&str> = defs
+            .iter()
+            .filter(|(q, _, f)| {
+                f.kind == FnKind::Spec && t.fns.get(q).is_some_and(|s| !s.generics.is_empty())
+            })
+            .map(|(q, _, _)| q.as_str())
+            .collect();
         // Definitions a text names (full paths).
         let names = |text: &str| -> BTreeSet<String> {
             text.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':'))
@@ -1193,7 +1228,18 @@ impl Session {
             section(
                 &mut pk,
                 "reads",
-                &nameless_reads(&ids, path, &comp, &uses, &kinds, &invariants),
+                &nameless_reads(
+                    &ids,
+                    path,
+                    &comp,
+                    &uses,
+                    &kinds,
+                    &invariants,
+                    &SpecLeaves {
+                        reads: &leaf_reads,
+                        generic: &generic_specs,
+                    },
+                ),
             );
             let mut ik = String::from("ir\n");
             ik.push_str(&own);
