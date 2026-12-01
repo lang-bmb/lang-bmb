@@ -22,7 +22,7 @@ mod incremental {
     struct KeyRead { kind: String, path: String, digest: String }
 
     #[summary("A proof key and what it read of the structs it reads by fields (the result of stage0 Keyer::key): used holds, by the key's number of each such struct it reached, the fields read")]
-    struct Keyed { key: String, used: Vec<Mask> }
+    struct Keyed { key: String, used: Vec<Mask>, marked: bool }
 
     #[summary("What a proof key is computed from, for one program (stage0 Keyer, ADR-0164 decision 3): the items, the kind of each definition by path (definitions with a body and trait method declarations), the predicates of type invariants, the generic spec fns, the parameter leaves each spec fn reads, the structs every key reads whole (an enum, a struct with an invariant, a struct that reaches itself, and every type one of those names), the head of every key (solver, memory limit, header), and by definition what its key reads of the definitions. The key of a definition is its bucket (every struct read by fields left as a mark), and under it the key with the fields an encoding read")]
     struct Keyer { ids: identity::Ids, kinds: table::Table<ast::FnKind>, invariants: Vec<String>, generic: table::Table<bool>, leaves: table::Table<Vec<bool>>, whole: table::Table<bool>, valid: table::Table<encode_decls::Reached>, fixed: String, ctxs: table::Table<Reads> }
@@ -46,7 +46,7 @@ mod incremental {
     struct Reads { uses: Vec<String>, comp: Vec<String> }
 
     #[summary("One run's view of the cache (stage0 Session): its directory, the identity of this build, the store, whether hits are proved and lowered again and compared (audit), the proof key of each definition it proves, the IR key of each definition when the run lowers the program (with_ir), each data type's key line and the types it names, for the keys of instances, and the counters")]
-    struct Session { dir: String, id: String, store: Store, audit: bool, keys: table::Table<String>, ir_keys: table::Table<String>, adts: table::Table<AdtKey>, stats: Stats, keyer: Keyer, printer: Option<fmt::Printer> }
+    struct Session { dir: String, id: String, store: Store, audit: bool, keys: table::Table<String>, plain: table::Table<bool>, ir_keys: table::Table<String>, adts: table::Table<AdtKey>, stats: Stats, keyer: Keyer, printer: Option<fmt::Printer> }
 
     #[summary("What the cache did in one run (stage0 Stats): the definitions encoded and those whose proof result came from the cache, the definitions and instances lowered to IR and those whose IR came from the cache, in processing order, the damaged lines when the run started, and with an audit the definitions whose stored result or IR differs from the one computed again")]
     struct Stats { encoded: Vec<String>, reused: Vec<String>, lowered: Vec<String>, ir_reused: Vec<String>, damaged: usize, mismatches: Vec<String> }
@@ -315,6 +315,19 @@ mod incremental {
         }
     }
 
+    #[summary("Whether a key text writes a struct as a mark (a line `struct ?`): without one, the key is the same text whatever an entry's fields, so the bucket is the full key (stage0 Keyer::bucket_of)")]
+    #[effects(pure)]
+    fn has_mark(text: &str) -> bool {
+        for i in 0..text.len()
+            invariant 0 <= i,
+        {
+            if encode_terms::starts_at(text, i, "\nstruct ?\n") {
+                return true;
+            }
+        }
+        false
+    }
+
     #[summary("Whether name is a name the parser takes for a unit or definition (stage0 parser::is_ident): an ASCII letter or `_`, then ASCII letters, digits and `_`, and no reserved word")]
     #[effects(alloc)]
     fn ident_text(name: &str) -> bool {
@@ -369,8 +382,9 @@ mod incremental {
         let kg: Keying = keying(ck, pr, leaves, &whole, bounded, false);
         let k: Keyer = kg.k;
         let mut kp: fmt::Printer = kg.pr;
-        let keys: table::Table<String> = keys(&k, &mut kp, false);
-        Session { dir: String::new(), id: compiler_id(), store: Store { entries: table::new::<Entry>(), pending: table::new::<Lines>(), changed: false, damaged: 0 }, audit: false, keys: keys, ir_keys: table::new::<String>(), adts: table::new::<AdtKey>(), stats: no_stats(), keyer: k, printer: Some(kp) }
+        let mut plain: table::Table<bool> = table::new::<bool>();
+        let keys: table::Table<String> = keys(&k, &mut kp, false, &mut plain);
+        Session { dir: String::new(), id: compiler_id(), store: Store { entries: table::new::<Entry>(), pending: table::new::<Lines>(), changed: false, damaged: 0 }, audit: false, keys: keys, plain: plain, ir_keys: table::new::<String>(), adts: table::new::<AdtKey>(), stats: no_stats(), keyer: k, printer: Some(kp) }
     }
 
     #[summary("The IR key of definition path (or of its instance key with type arguments targs) lowered with the proved obligations rel (stage0 ir_key): the definition's key and rel, and for an instance its key and the data types its type arguments name, closed over their fields and payloads, by their key lines in path order")]
@@ -634,7 +648,7 @@ mod incremental {
         };
         let mut pk: String = k.fixed.clone();
         section(&mut pk, "reads", nameless_reads(k, pr, path, &cx, mode, found, stored, &mut used).as_str());
-        Keyed { key: sha256::hex(pk.as_bytes()), used: used }
+        Keyed { key: sha256::hex(pk.as_bytes()), used: used, marked: has_mark(pk.as_str()) }
     }
 
     #[summary("Whether the session holds a key for path, in a slot of its keys that a node of key path names, and its store keeps an entry or a line under an equal key (under)")]
@@ -729,7 +743,7 @@ mod incremental {
 
     #[summary("The keys of the definitions the keyer holds (stage0 Session::keys, the proof keys): the bucket of each, or with all the key that reads every struct whole (the key `bmb reads` reports, whose rows hold each type whole)")]
     #[effects(alloc)]
-    fn keys(k: &Keyer, pr: &mut fmt::Printer, all: bool) -> table::Table<String> {
+    fn keys(k: &Keyer, pr: &mut fmt::Printer, all: bool, plain: &mut table::Table<bool>) -> table::Table<String> {
         let mut out: table::Table<String> = table::new::<String>();
         let found: encode_spec::FieldReads = encode_spec::FieldReads { all: true, fields: table::new::<Vec<usize>>(), whole: table::new::<bool>() };
         let none: Vec<Mask> = Vec::new();
@@ -744,6 +758,9 @@ mod incremental {
             };
             let kd: Keyed = key_with(k, pr, path.as_str(), mode, &found, none.as_slice());
             out.insert(path.as_str(), kd.key.clone());
+            if !kd.marked {
+                plain.insert(path.as_str(), true);
+            }
         }
         out
     }
@@ -841,15 +858,19 @@ mod incremental {
         let max: u64 = cache::number(words[2].as_str())?;
         let proved: Vec<encode_spec::Trivial> = from_nodes(words[4].as_str(), d)?;
         let masks: Vec<Mask> = parse_masks(words[6].as_str())?;
-        let none: encode_spec::FieldReads = encode_spec::FieldReads { all: false, fields: table::new::<Vec<usize>>(), whole: table::new::<bool>() };
-        let slot: Option<fmt::Printer> = std::mem::replace(&mut s.printer, None);
-        let mut kp: fmt::Printer = match slot {
-            None => { return None; },
-            Some(p0) => p0,
-        };
-        let full: Keyed = key_with(&s.keyer, &mut kp, path, 2, &none, masks.as_slice());
-        s.printer = Some(kp);
-        if full.key != words[5] {
+        if !s.plain.has(path) {
+            let none: encode_spec::FieldReads = encode_spec::FieldReads { all: false, fields: table::new::<Vec<usize>>(), whole: table::new::<bool>() };
+            let slot: Option<fmt::Printer> = std::mem::replace(&mut s.printer, None);
+            let mut kp: fmt::Printer = match slot {
+                None => { return None; },
+                Some(p0) => p0,
+            };
+            let full: Keyed = key_with(&s.keyer, &mut kp, path, 2, &none, masks.as_slice());
+            s.printer = Some(kp);
+            if full.key != words[5] {
+                return None;
+            }
+        } else if key != words[5] {
             return None;
         }
         Some(Hit { obligations: obligations as usize, total: total, max: max, sha: words[3].clone(), proved: proved })
@@ -1060,8 +1081,9 @@ mod incremental {
         let kg: Keying = keying(ck, pr, leaves, only, bounded, whole_queries);
         let k: Keyer = kg.k;
         let mut kp: fmt::Printer = kg.pr;
-        let keys: table::Table<String> = keys(&k, &mut kp, false);
-        Session { dir: String::from(dir), id: String::from(id), store: st, audit: audit, keys: keys, ir_keys: table::new::<String>(), adts: table::new::<AdtKey>(), stats: Stats { encoded: Vec::new(), reused: Vec::new(), lowered: Vec::new(), ir_reused: Vec::new(), damaged: damaged, mismatches: Vec::new() }, keyer: k, printer: Some(kp) }
+        let mut plain: table::Table<bool> = table::new::<bool>();
+        let keys: table::Table<String> = keys(&k, &mut kp, false, &mut plain);
+        Session { dir: String::from(dir), id: String::from(id), store: st, audit: audit, keys: keys, plain: plain, ir_keys: table::new::<String>(), adts: table::new::<AdtKey>(), stats: Stats { encoded: Vec::new(), reused: Vec::new(), lowered: Vec::new(), ir_reused: Vec::new(), damaged: damaged, mismatches: Vec::new() }, keyer: k, printer: Some(kp) }
     }
 
     #[summary("What a run that does not go through the cache did with it: nothing (stage0 Stats::default)")]
@@ -1566,7 +1588,8 @@ mod incremental {
         let kg: Keying = keying(ck, &pg.pr, &pg.spec_reads, &whole, false, false);
         let ky: Keyer = kg.k;
         let mut kp: fmt::Printer = kg.pr;
-        let proof_keys: table::Table<String> = keys(&ky, &mut kp, true);
+        let mut plain: table::Table<bool> = table::new::<bool>();
+        let proof_keys: table::Table<String> = keys(&ky, &mut kp, true, &mut plain);
         let sds: Vec<encode_spec::SpecDecl> = encode_spec::spec_decls(pg);
         let mut decl_of: table::Table<String> = table::new::<String>();
         for s in 0..sds.len()
@@ -1873,7 +1896,9 @@ mod incremental {
         let kg: Keying = keying(ck, pr, leaves, &whole, bounded, false);
         let k: Keyer = kg.k;
         let mut kp: fmt::Printer = kg.pr;
-        s.keys = keys(&k, &mut kp, false);
+        let mut plain: table::Table<bool> = table::new::<bool>();
+        s.keys = keys(&k, &mut kp, false, &mut plain);
+        s.plain = plain;
         s.keyer = k;
         s.printer = Some(kp);
     }

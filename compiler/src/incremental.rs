@@ -209,7 +209,7 @@ pub fn proof_reads(
     sm: &SourceMap,
 ) -> (BTreeMap<String, DefReads>, BTreeMap<String, String>) {
     let mut rows = BTreeMap::new();
-    Session::keys(p, t, sm, None, Some(&mut rows));
+    let _ = Session::keys(p, t, sm, None, Some(&mut rows));
     let types = t
         .adts
         .iter()
@@ -741,6 +741,9 @@ pub struct Session {
     store: Store,
     audit: bool,
     proof_keys: BTreeMap<String, String>,
+    /// The definitions whose bucket is their full key (`Keyer::bucket_of`):
+    /// a lookup takes the bucket for the full key without computing it.
+    plain: BTreeSet<String>,
     ir_keys: BTreeMap<String, String>,
     /// Each data type's key line and the types it names, for the keys of
     /// instances.
@@ -927,6 +930,9 @@ struct ByFields<'a> {
     whole: &'a BTreeSet<String>,
     masks: Masks<'a>,
     used: RefCell<BTreeMap<usize, Mask>>,
+    /// Whether a struct was written as a mark (`struct ?`): with none, the
+    /// key is the same text whatever the masks (`Keyer::bucket_of`).
+    marked: Cell<bool>,
 }
 
 fn nameless_reads(
@@ -978,7 +984,10 @@ fn nameless_reads(
                         .unwrap_or_else(|| format!("? {p}\n"))
                 };
                 let mask: Mask = match (&fields.masks, at) {
-                    (Masks::Bucket, _) | (_, None) => return "struct ?\n".into(),
+                    (Masks::Bucket, _) | (_, None) => {
+                        fields.marked.set(true);
+                        return "struct ?\n".into();
+                    }
                     (Masks::Found(crate::verify::FieldReads::All), _) => None,
                     (Masks::Found(crate::verify::FieldReads::Fields(m)), _) => match m.get(p) {
                         Some(s) if s.contains(&crate::verify::WHOLE) => None,
@@ -1098,6 +1107,9 @@ pub struct Keyer<'p> {
     kinds: BTreeMap<String, FnKind>,
     invariants: BTreeSet<String>,
     leaf_reads: BTreeMap<String, String>,
+    /// The SMT declaration of each spec fn (`verify::spec_decl_map`), the
+    /// row `decl` of a key.
+    decls: BTreeMap<String, String>,
     generic: BTreeSet<String>,
     whole: BTreeSet<String>,
     /// Of each struct read by fields, the validity of its whole
@@ -1170,6 +1182,7 @@ impl<'p> Keyer<'p> {
                 crate::check::AdtKind::Enum(_) => None,
             })
             .collect();
+        let spec = crate::verify::spec_decl_map(p, t);
         let mut head = String::from("proof\n");
         section(&mut head, "z3", crate::toolchain::z3_version());
         // Not in the header's text: the limit a proof was found under.
@@ -1188,7 +1201,8 @@ impl<'p> Keyer<'p> {
             ids: crate::identity::Ids::new(p, t),
             kinds,
             invariants: t.adts.values().filter_map(|a| a.inv.clone()).collect(),
-            leaf_reads: crate::verify::spec_decl_map(p, t).reads,
+            leaf_reads: spec.reads,
+            decls: spec.decls,
             generic,
             whole,
             valid,
@@ -1245,10 +1259,17 @@ impl<'p> Keyer<'p> {
     }
 
     fn key(&self, path: &str, masks: Masks) -> (String, BTreeMap<usize, Mask>) {
+        let (key, used, _) = self.key_marked(path, masks);
+        (key, used)
+    }
+
+    /// `key`, and whether a struct was written as a mark.
+    fn key_marked(&self, path: &str, masks: Masks) -> (String, BTreeMap<usize, Mask>, bool) {
         let fields = ByFields {
             whole: &self.whole,
             masks,
             used: RefCell::default(),
+            marked: Cell::new(false),
         };
         let mut pk = self.head.clone();
         section(
@@ -1256,12 +1277,24 @@ impl<'p> Keyer<'p> {
             "reads",
             &nameless_reads(self, path, &self.comp(path), &self.uses(path), &fields),
         );
-        (crate::sha256::hex(pk.as_bytes()), fields.used.into_inner())
+        (
+            crate::sha256::hex(pk.as_bytes()),
+            fields.used.into_inner(),
+            fields.marked.get(),
+        )
     }
 
     /// The key a definition's entry is stored and found by.
     pub fn bucket(&self, path: &str) -> String {
         self.key(path, Masks::Bucket).0
+    }
+
+    /// The bucket, and whether it is also every full key of the
+    /// definition: when its key reaches no struct read by fields, no mark
+    /// is written and the fields of an entry change nothing in its text.
+    fn bucket_of(&self, path: &str) -> (String, bool) {
+        let (key, _, marked) = self.key_marked(path, Masks::Bucket);
+        (key, !marked)
     }
 }
 
@@ -1339,8 +1372,9 @@ impl Session {
     /// stored entries and counters. A definition whose key is unchanged is
     /// then reused as in a new session over the same cache.
     pub fn rekey(&mut self, p: &Program, t: &Tables, sm: &SourceMap) {
-        let (proof_keys, ir_keys) = Session::keys(p, t, sm, None, None);
+        let (proof_keys, ir_keys, plain) = Session::keys(p, t, sm, None, None);
         self.proof_keys = proof_keys;
+        self.plain = plain;
         self.ir_keys = ir_keys;
     }
 
@@ -1353,7 +1387,7 @@ impl Session {
         sm: &SourceMap,
         only: Option<&BTreeSet<String>>,
     ) -> Session {
-        let (proof_keys, ir_keys) = Session::keys(p, t, sm, only, None);
+        let (proof_keys, ir_keys, plain) = Session::keys(p, t, sm, only, None);
         let stats = Stats {
             damaged: store.damaged,
             ..Stats::default()
@@ -1369,6 +1403,7 @@ impl Session {
             store,
             audit: AUDIT.with(|a| a.get()),
             proof_keys,
+            plain,
             ir_keys,
             adts,
             stats,
@@ -1386,7 +1421,11 @@ impl Session {
         sm: &SourceMap,
         only: Option<&BTreeSet<String>>,
         mut rows: Option<&mut BTreeMap<String, DefReads>>,
-    ) -> (BTreeMap<String, String>, BTreeMap<String, String>) {
+    ) -> (
+        BTreeMap<String, String>,
+        BTreeMap<String, String>,
+        BTreeSet<String>,
+    ) {
         let mut defs = crate::check::defs_of(p, &t.fns);
         defs.sort_by(|a, b| a.0.cmp(&b.0));
         let decls_of_traits = crate::check::trait_decls(p);
@@ -1412,21 +1451,36 @@ impl Session {
                 .filter(|q| by_path.contains_key(q.as_str()))
                 .collect()
         };
+        // (qualified text, caller text) of each definition, written once:
+        // every definition that reaches another reads one of them (a spec
+        // fn's whole text, an executable function's surface).
+        let text_memo: RefCell<BTreeMap<&str, std::rc::Rc<(String, String)>>> = RefCell::default();
+        let texts_of = |r: &str| -> std::rc::Rc<(String, String)> {
+            let (unit, f) = by_path[r];
+            text_memo
+                .borrow_mut()
+                .entry(by_path.get_key_value(r).unwrap().0)
+                .or_insert_with(|| {
+                    std::rc::Rc::new((
+                        crate::fmt::qualified_text(f, unit, &t.fns, true),
+                        crate::fmt::caller_text(f, unit, &t.fns),
+                    ))
+                })
+                .clone()
+        };
         // (body hash, caller hash): what another definition's keys take of
         // a spec fn (its whole text) and of an executable function.
         let hash_memo: RefCell<BTreeMap<&str, (String, String)>> = RefCell::default();
         let hash_of = |r: &str| -> (String, String) {
-            let (unit, f) = by_path[r];
             hash_memo
                 .borrow_mut()
                 .entry(by_path.get_key_value(r).unwrap().0)
                 .or_insert_with(|| {
-                    let body = crate::sha256::hex(
-                        crate::fmt::qualified_text(f, unit, &t.fns, true).as_bytes(),
-                    );
-                    let caller =
-                        crate::sha256::hex(crate::fmt::caller_text(f, unit, &t.fns).as_bytes());
-                    (body, caller)
+                    let x = texts_of(r);
+                    (
+                        crate::sha256::hex(x.0.as_bytes()),
+                        crate::sha256::hex(x.1.as_bytes()),
+                    )
                 })
                 .clone()
         };
@@ -1436,7 +1490,7 @@ impl Session {
             .map(|(p, _, f)| (p.as_str(), f.kind))
             .collect();
         let keyer = Keyer::new(p, t);
-        let decls = crate::verify::spec_decl_map(p, t).decls;
+        let decls = &keyer.decls;
         // Definitions a text names (full paths).
         let names = |text: &str| -> BTreeSet<String> {
             text.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':'))
@@ -1449,28 +1503,26 @@ impl Session {
         // `#[uses]` (`fmt::caller_text`).
         let reads_memo: RefCell<BTreeMap<String, BTreeSet<String>>> = RefCell::default();
         let reads = |r: &str| -> BTreeSet<String> {
-            let Some(&(unit, f)) = by_path.get(r) else {
+            let Some(&(_, f)) = by_path.get(r) else {
                 return BTreeSet::new();
             };
             reads_memo
                 .borrow_mut()
                 .entry(r.to_string())
                 .or_insert_with(|| {
-                    names(&if f.kind == FnKind::Spec {
-                        crate::fmt::qualified_text(f, unit, &t.fns, true)
-                    } else {
-                        crate::fmt::caller_text(f, unit, &t.fns)
-                    })
+                    let x = texts_of(r);
+                    names(if f.kind == FnKind::Spec { &x.0 } else { &x.1 })
                 })
                 .clone()
         };
         let mut proof_keys = BTreeMap::new();
         let mut ir_keys = BTreeMap::new();
+        let mut plain = BTreeSet::new();
         for (path, unit, f) in &defs {
             if only.is_some_and(|o| !o.contains(path)) {
                 continue;
             }
-            let qual = crate::fmt::qualified_text(f, unit, &t.fns, true);
+            let qual = texts_of(path).0.clone();
             let src = &sm.file(f.span.file).text;
             let slice = src
                 .get(f.span.lo as usize..f.span.hi as usize)
@@ -1586,11 +1638,12 @@ impl Session {
             let mut texts = vec![(qual.clone(), unit.as_str())];
             for r in &reach {
                 if let Some(&(u, g)) = by_path.get(r.as_str()) {
+                    let x = texts_of(r);
                     texts.push((
                         if g.kind == FnKind::Spec {
-                            crate::fmt::qualified_text(g, u, &t.fns, true)
+                            x.0.clone()
                         } else {
-                            crate::fmt::caller_text(g, u, &t.fns)
+                            x.1.clone()
                         },
                         u,
                     ));
@@ -1633,7 +1686,10 @@ impl Session {
                     }
                 }
             }
-            let key = keyer.bucket(path);
+            let (key, is_plain) = keyer.bucket_of(path);
+            if is_plain {
+                plain.insert(path.clone());
+            }
             if let Some(rows) = rows.as_deref_mut() {
                 rows.insert(
                     path.clone(),
@@ -1653,7 +1709,7 @@ impl Session {
             proof_keys.insert(path.clone(), key);
             ir_keys.insert(path.clone(), crate::sha256::hex(ik.as_bytes()));
         }
-        (proof_keys, ir_keys)
+        (proof_keys, ir_keys, plain)
     }
 
     pub fn audit(&self) -> bool {
@@ -1683,7 +1739,14 @@ impl Session {
         // The entry's fields, read of this program, must give its key.
         let full = it.next()?;
         let masks = parse_masks(it.next()?)?;
-        if it.next().is_some() || keyer.key(path, Masks::Stored(&masks)).0 != full {
+        // A key that reaches no struct read by fields is its bucket, whatever
+        // the entry's fields (`Keyer::bucket_of`).
+        let now = if self.plain.contains(path) {
+            key.clone()
+        } else {
+            keyer.key(path, Masks::Stored(&masks)).0
+        };
+        if it.next().is_some() || now != full {
             return None;
         }
         Some(ProofHit {
