@@ -124,7 +124,7 @@
         "selfhost/identity.bmb"
       ],
       "pin": {
-        "stage0": "d3aee02367543b5e0eda5a6800380cc980b14a4113795145f4136d3559ba56d2",
+        "stage0": "e0ec4e272a3477417c5002edfb17d5bdb77e76a0fe2468d95f685ea40e254392",
         "port": "8f63496c5c92328f132f57215ea8665eaafa625a2f8a01ad3d22ce2f0643b3b6"
       },
       "ledger": {
@@ -140,7 +140,16 @@
           "`identity` (`selfhost/identity.bmb`): 791 lines of stage0 became 778 lines, 32 definitions. The references that pointed into the syntax (`&'p FnDef` of `Ent<'p>` and so on) are copies (the program is held once more). `Key` (an enum) is a text joining a kind digit and the path: the digits were chosen so that the order of the text is the order of `Key` (0 definition, 1 type, 2 trait). `BTreeMap<Key, _>` is `table::Table`, and `BTreeSet<Key>` is a sorted `Vec<String>`. Tarjan's `while let Some(..) = frames.last_mut()` is a `while` that reads by index with a step limit (`fuel`, `decreases`): termination cannot be shown structurally. `&mut self.pr` and another field of `self` cannot be passed together (E0410), so the printer is kept outside `Ids` and passed as an argument to every method. 9 first diagnostics from `bmb check` (four E0414, four E0303, one E0426: the order of `match` arms); `bmb verify` passed entirely on the first run (1,485). One difference in the first comparison with stage0 (the position key of a definition: the position of `body::DefRow` is the position of the name), 0 after the fix",
           "Qualified text (`selfhost/fmt.bmb`): `qualified_text`·`caller_text`·`qualified_hashes`·`type_hashes`·`trait_hashes`·`trait_impl_address`·`qualify_type` are 14 definitions, 363 lines. Their users (the incremental key, the workspace, `escape`) were not ported yet, so no command printed them: `bmb dump texts` was added to stage0 for the comparison. The qualified printer that was built anew for every definition is built once and reused with the unit and the text swapped (so that the checker's tables are not copied per definition). `fns.values().find(..)`, which finds a function's signature by its position, is a table from positions to `impl` heads. The `&FnDef` that `defs_of` gave cannot be put in a row, so one more walk in the same order (`qual_walk`) was written: the walk order now exists in three places, with `body::defs_of` and `identity::collect` (left as is; they are merged when the incremental key is ported). 0 first diagnostics from `bmb check`, `bmb verify` passed entirely on the first run (1,515), 0 differences in the first comparison with stage0"
         ]
-      }
+      },
+      "stage0_only": [
+        {
+          "stage0_before": "d3aee02367543b5e0eda5a6800380cc980b14a4113795145f4136d3559ba56d2",
+          "stage0_after": "e0ec4e272a3477417c5002edfb17d5bdb77e76a0fe2468d95f685ea40e254392",
+          "port_before": "8f63496c5c92328f132f57215ea8665eaafa625a2f8a01ad3d22ce2f0643b3b6",
+          "port_after": "8f63496c5c92328f132f57215ea8665eaafa625a2f8a01ad3d22ce2f0643b3b6",
+          "reason": "qualified_text finds the signature through a span index (SigsBySpan) instead of a scan of every signature; the port already passes that index (heads); output byte-identical"
+        }
+      ]
     },
     {
       "id": "C4",
@@ -397,7 +406,7 @@
         "selfhost/codegen_text.bmb"
       ],
       "pin": {
-        "stage0": "70dd2c83d58b6f295eda533c8a58dc6700696ff14716cc4d8c5e5e8fd739d379",
+        "stage0": "38f24022f64bde2bbb6b37400807f8e7de40eb6561db940dbe4a647c6c9433c2",
         "port": "ef7aec322e4452cd7d787fa25d97583c0719cb88e9d72a7beb838bfeffb5060e"
       },
       "ledger": {
@@ -423,6 +432,13 @@
           "port_before": "ff8401a9c7be11a4343f77d947c1f46f10749f111b139179f54e96412bb83096",
           "port_after": "ef7aec322e4452cd7d787fa25d97583c0719cb88e9d72a7beb838bfeffb5060e",
           "reason": "pin was stale at ce540df6; port files unchanged"
+        },
+        {
+          "stage0_before": "70dd2c83d58b6f295eda533c8a58dc6700696ff14716cc4d8c5e5e8fd739d379",
+          "stage0_after": "38f24022f64bde2bbb6b37400807f8e7de40eb6561db940dbe4a647c6c9433c2",
+          "port_before": "ef7aec322e4452cd7d787fa25d97583c0719cb88e9d72a7beb838bfeffb5060e",
+          "port_after": "ef7aec322e4452cd7d787fa25d97583c0719cb88e9d72a7beb838bfeffb5060e",
+          "reason": "a definition's proved obligations are found by a range over a place-ordered set instead of a scan of all of them; the port already searches sorted keys (usable_in); output byte-identical"
         }
       ]
     },
@@ -439,7 +455,7 @@
         "selfhost/incremental.bmb"
       ],
       "pin": {
-        "stage0": "de3cb1de81360e99e466f197c79eb51553607584ebff59f9eabb042977b29ee9",
+        "stage0": "e2a158c4eb8f13c714ac22d0fa6360edd3cc76e80dd188e492c59c90fa499b61",
         "port": "9acf432321059680eaf61fb25970a70165e93a8c3cef3d265d9b30aae643782d"
       },
       "ledger": {
@@ -452,7 +468,16 @@
           "Porting found a defect in the port's proof cache (C9's own file): its lines lost every carriage return at their end, where Rust's `lines` drops one only before a line feed, so a last line ending in a carriage return was read by the port and not by stage0. The lines are split as Rust splits them (`cache::lines_of`, shared with the incremental cache), and `verify-cache-damaged` covers it.",
           "`reads` (`incremental::reads`, `reads_row`): stage0 collects the rows of a proof key inside `Session::keys`, through closures that share its memo tables. The port's walk is a third one beside the proof keys (`keys`) and the IR keys (`ir_keys`), and the function of one row takes fourteen parameters, the tables among them: 5 definitions and 224 obligations, proved at the first try"
         ]
-      }
+      },
+      "stage0_only": [
+        {
+          "stage0_before": "de3cb1de81360e99e466f197c79eb51553607584ebff59f9eabb042977b29ee9",
+          "stage0_after": "e2a158c4eb8f13c714ac22d0fa6360edd3cc76e80dd188e492c59c90fa499b61",
+          "port_before": "9acf432321059680eaf61fb25970a70165e93a8c3cef3d265d9b30aae643782d",
+          "port_after": "9acf432321059680eaf61fb25970a70165e93a8c3cef3d265d9b30aae643782d",
+          "reason": "keys take the signature from the span index (fmt::SigsBySpan); the port already has the index (heads); keys byte-identical"
+        }
+      ]
     },
     {
       "id": "C10",

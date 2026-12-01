@@ -1522,6 +1522,45 @@ pub fn qualified_text(
     fns: &BTreeMap<String, FnSig>,
     with_body: bool,
 ) -> String {
+    qualified_text_at(f, unit, fns, sig_at(fns, f), with_body)
+}
+
+/// The signature of `f` among `fns`: the first, in path order, declared at
+/// its span (not a built-in, not an instance). `SigsBySpan` gives the same
+/// answer from an index, for callers that ask it of every definition.
+fn sig_at<'a>(fns: &'a BTreeMap<String, FnSig>, f: &FnDef) -> Option<&'a FnSig> {
+    fns.values()
+        .find(|s| s.span == f.span && !s.builtin && !s.path.ends_with('>'))
+}
+
+/// The signatures of `fns` by the span they are declared at, the first in
+/// path order for each (`sig_at` without its scan over every signature).
+pub struct SigsBySpan<'a>(BTreeMap<(u32, u32, u32), &'a FnSig>);
+
+impl<'a> SigsBySpan<'a> {
+    pub fn new(fns: &'a BTreeMap<String, FnSig>) -> SigsBySpan<'a> {
+        let mut m = BTreeMap::new();
+        for s in fns.values() {
+            if !s.builtin && !s.path.ends_with('>') {
+                m.entry((s.span.file, s.span.lo, s.span.hi)).or_insert(s);
+            }
+        }
+        SigsBySpan(m)
+    }
+
+    pub fn get(&self, f: &FnDef) -> Option<&'a FnSig> {
+        self.0.get(&(f.span.file, f.span.lo, f.span.hi)).copied()
+    }
+}
+
+/// `qualified_text` with the signature of `f` given (`sig_at`).
+pub fn qualified_text_at(
+    f: &FnDef,
+    unit: &str,
+    fns: &BTreeMap<String, FnSig>,
+    sig: Option<&FnSig>,
+    with_body: bool,
+) -> String {
     let mut pr = Printer {
         qualify: Some((fns, unit.to_string())),
         id: None,
@@ -1532,9 +1571,7 @@ pub fn qualified_text(
     // type parameters with their bounds, and for a trait's method or a
     // trait impl's function the trait and the type, which its contract and
     // refinement obligations depend on.
-    if let Some(sig) = fns
-        .values()
-        .find(|s| s.span == f.span && !s.builtin && !s.path.ends_with('>'))
+    if let Some(sig) = sig
         && (sig.impl_generics > 0 || sig.path.starts_with('<'))
         && let Some((head, _)) = sig.path.rsplit_once("::")
     {
@@ -1762,9 +1799,19 @@ fn ret_text(f: &FnDef, ret: &str) -> String {
 /// reveals spec fn bodies in its own queries (`verify::uses_of`), so the
 /// incremental keys of its callers leave it out.
 pub fn caller_text(f: &FnDef, unit: &str, fns: &BTreeMap<String, FnSig>) -> String {
+    caller_text_at(f, unit, fns, sig_at(fns, f))
+}
+
+/// `caller_text` with the signature of `f` given (`sig_at`).
+pub fn caller_text_at(
+    f: &FnDef,
+    unit: &str,
+    fns: &BTreeMap<String, FnSig>,
+    sig: Option<&FnSig>,
+) -> String {
     let mut g = f.clone();
     g.attrs.retain(|a| a.name.name != "uses");
-    qualified_text(&g, unit, fns, false)
+    qualified_text_at(&g, unit, fns, sig, false)
 }
 
 /// An attribute argument as written: a name, a string, `key = value`.

@@ -1454,6 +1454,7 @@ impl Session {
         // (qualified text, caller text) of each definition, written once:
         // every definition that reaches another reads one of them (a spec
         // fn's whole text, an executable function's surface).
+        let sigs = crate::fmt::SigsBySpan::new(&t.fns);
         let text_memo: RefCell<BTreeMap<&str, std::rc::Rc<(String, String)>>> = RefCell::default();
         let texts_of = |r: &str| -> std::rc::Rc<(String, String)> {
             let (unit, f) = by_path[r];
@@ -1461,9 +1462,10 @@ impl Session {
                 .borrow_mut()
                 .entry(by_path.get_key_value(r).unwrap().0)
                 .or_insert_with(|| {
+                    let sig = sigs.get(f);
                     std::rc::Rc::new((
-                        crate::fmt::qualified_text(f, unit, &t.fns, true),
-                        crate::fmt::caller_text(f, unit, &t.fns),
+                        crate::fmt::qualified_text_at(f, unit, &t.fns, sig, true),
+                        crate::fmt::caller_text_at(f, unit, &t.fns, sig),
                     ))
                 })
                 .clone()

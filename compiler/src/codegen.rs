@@ -4149,20 +4149,32 @@ pub fn emit_with(
         .collect();
     let mut lowered: BTreeSet<String> = queue.iter().map(|q| q.0.clone()).collect();
     let mut used_types: BTreeMap<String, TypeKind> = BTreeMap::new();
+    // The proved obligations by place (file, start, end, code), so that a
+    // definition's are found by its span without a scan of all of them.
+    let by_place: BTreeSet<(u32, u32, u32, &'static str)> = if incr.is_some() {
+        proven
+            .iter()
+            .map(|&(c, file, lo, hi)| (file, lo, hi, c))
+            .collect()
+    } else {
+        BTreeSet::new()
+    };
     while let Some((path, base, mod_path, f, tsub)) = queue.pop_front() {
         let instance = !tsub.is_empty();
         // The entry point is a unit's `main`, not an `impl` function.
         if f.name.name == "main" && path == format!("{mod_path}::main") {
             main = Some(path.clone());
         }
+        // In the order of `proven` (by code, then place), as before.
         let usable: Vec<ObKey> = if incr.is_some() {
-            proven
-                .iter()
-                .filter(|(_, file, lo, hi)| {
-                    *file == f.span.file && f.span.lo <= *lo && *hi <= f.span.hi
-                })
-                .cloned()
-                .collect()
+            let mut v: Vec<ObKey> = by_place
+                .range((f.span.file, f.span.lo, 0, "")..)
+                .take_while(|(file, lo, _, _)| *file == f.span.file && *lo <= f.span.hi)
+                .filter(|(_, _, hi, _)| *hi <= f.span.hi)
+                .map(|&(file, lo, hi, c)| (c, file, lo, hi))
+                .collect();
+            v.sort();
+            v
         } else {
             Vec::new()
         };
