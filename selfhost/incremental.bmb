@@ -25,7 +25,7 @@ mod incremental {
     struct Keyed { key: String, used: Vec<Mask> }
 
     #[summary("What a proof key is computed from, for one program (stage0 Keyer, ADR-0164 decision 3): the items, the kind of each definition by path (definitions with a body and trait method declarations), the predicates of type invariants, the generic spec fns, the parameter leaves each spec fn reads, the structs every key reads whole (an enum, a struct with an invariant, a struct that reaches itself, and every type one of those names), the head of every key (solver, memory limit, header), and by definition what its key reads of the definitions. The key of a definition is its bucket (every struct read by fields left as a mark), and under it the key with the fields an encoding read")]
-    struct Keyer { ids: identity::Ids, kinds: table::Table<ast::FnKind>, invariants: Vec<String>, generic: table::Table<bool>, leaves: table::Table<Vec<bool>>, whole: table::Table<bool>, fixed: String, ctxs: table::Table<Reads> }
+    struct Keyer { ids: identity::Ids, kinds: table::Table<ast::FnKind>, invariants: Vec<String>, generic: table::Table<bool>, leaves: table::Table<Vec<bool>>, whole: table::Table<bool>, valid: table::Table<encode_decls::Reached>, fixed: String, ctxs: table::Table<Reads> }
 
     #[summary("What a key computation is made with (keying): the keyer and the printer its texts are written by")]
     struct Keying { k: Keyer, pr: fmt::Printer }
@@ -723,7 +723,8 @@ mod incremental {
             }
         }
         let whole: table::Table<bool> = whole_types(ck);
-        Keying { k: Keyer { ids: ids, kinds: kinds, invariants: invariants, generic: generic, leaves: leaves.clone(), whole: whole, fixed: fixed, ctxs: ctxs }, pr: printer }
+        let valid: table::Table<encode_decls::Reached> = valid_types(&pr.t, &whole);
+        Keying { k: Keyer { ids: ids, kinds: kinds, invariants: invariants, generic: generic, leaves: leaves.clone(), whole: whole, valid: valid, fixed: fixed, ctxs: ctxs }, pr: printer }
     }
 
     #[summary("The keys of the definitions the keyer holds (stage0 Session::keys, the proof keys): the bucket of each, or with all the key that reads every struct whole (the key `bmb reads` reports, whose rows hold each type whole)")]
@@ -1486,7 +1487,7 @@ mod incremental {
                 }
                 used.push(Mask { at: num, whole: whole, fields: fields.clone() });
                 if !whole {
-                    return match k.ids.struct_fields_text(pr, r, fields.as_slice()) { None => types::cat3("? ", ty.as_str(), "\n"), Some(t) => t, };
+                    return match k.ids.struct_fields_text(pr, r, fields.as_slice()) { None => types::cat3("? ", ty.as_str(), "\n"), Some(t) => types::cat2(t.as_str(), valid_line(k, pr, ty.as_str()).as_str()), };
                 }
             }
         }
@@ -2295,12 +2296,51 @@ mod incremental {
         String::from("port+unknown")
     }
 
+    #[summary("The validity of struct ty read by fields as its key text ends (stage0 valid_line, ADR-0172): `valid` and the invariant predicates its declaration's fields hold, by the key's numbers, and `param` when a type parameter is among them; nothing when its values' validity is `true`")]
+    #[effects(alloc)]
+    fn valid_line(k: &Keyer, pr: &mut fmt::Printer, ty: &str) -> String {
+        let at: usize = match k.valid.find(ty) {
+            None => { return String::new(); },
+            Some(a) => a,
+        };
+        if k.valid.items[at].preds.len() == 0 && !k.valid.items[at].param {
+            return String::new();
+        }
+        let mut row: String = String::from("valid");
+        for i in 0..k.valid.items[at].preds.len()
+            invariant 0 <= i,
+        {
+            row.push_str(" ");
+            row.push_str(pr.entity("0", k.valid.items[at].preds[i].as_str()).as_str());
+        }
+        if k.valid.items[at].param {
+            row.push_str(" param");
+        }
+        row.push_str("\n");
+        row
+    }
+
+    #[summary("Of each struct a key can read by fields (not one of whole), the validity of its whole declaration (stage0 Keyer::valid, ADR-0172): encode_decls::invariants_reached of its field types")]
+    #[effects(alloc)]
+    fn valid_types(tb: &lowered::Tables, whole: &table::Table<bool>) -> table::Table<encode_decls::Reached> {
+        let mut out: table::Table<encode_decls::Reached> = table::new::<encode_decls::Reached>();
+        for n in 0..tb.adts.len()
+            invariant 0 <= n,
+        {
+            match tb.adts.nth(n) {
+                None => {},
+                Some(at) => { let path: String = tb.adts.key(n); if !whole.has(path.as_str()) { match &tb.adts.items[at].kind { types::AdtKind::Struct(fs) => { let mut from: Vec<ast::TypeKind> = Vec::new(); for i in 0..fs.len() invariant 0 <= i && i <= fs.len(), { from.push(fs[i].ty.clone()); } out.insert(path.as_str(), encode_decls::invariants_reached(from, tb)); }, types::AdtKind::Enum(vs) => {}, } } },
+            }
+        }
+        out
+    }
+
     #[summary("Whether a line of a lazy load of st, not checked yet, has a key equal to key")]
     spec fn waiting(st: &Store, key: &str) -> bool {
         exists|i: usize, k: usize| i < st.pending.items.len() && k < st.pending.items[i].raws.len() && #[trigger] st.pending.items[i].raws[k].key == key
     }
 
-    #[summary("The structs every key reads whole (stage0 Keyer::whole): an enum, a struct with an invariant, a struct that reaches itself through the types its declaration names, and every type one of those names (a datatype declares all of its parts)")]
+    #[summary("The structs every key reads whole (stage0 Keyer::whole): a struct with an invariant, a struct that reaches itself through the types its declaration names, and every type one of those names. Not the types an enum names: those are read whole by the queries that declare the enum's datatype (ADR-0171)")]
     #[effects(alloc)]
     fn whole_types(ck: &body::Checked) -> table::Table<bool> {
         let mut whole: table::Table<bool> = table::new::<bool>();
@@ -2309,7 +2349,7 @@ mod incremental {
         {
             match ck.b.c.adts.nth(n) {
                 None => {},
-                Some(at) => { let path: String = ck.b.c.adts.key(n); let mut seen: table::Table<bool> = table::new::<bool>(); let mut todo: Vec<String> = adt_refs(&ck.b.c.adts.items[at]); let mut fuel: usize = 1000000; while fuel > 0 && todo.len() > 0 decreases fuel, { fuel = fuel - 1; let x: String = match todo.pop() { None => String::new(), Some(v) => v, }; if !seen.has(x.as_str()) { seen.insert(x.as_str(), true); match ck.b.c.adts.find(x.as_str()) { None => {}, Some(b) => { let more: Vec<String> = adt_refs(&ck.b.c.adts.items[b]); for i in 0..more.len() invariant 0 <= i && i <= more.len(), { todo.push(more[i].clone()); } }, } } } let is_enum: bool = match &ck.b.c.adts.items[at].kind { types::AdtKind::Struct(fs) => false, types::AdtKind::Enum(vs) => true, }; let has_inv: bool = match &ck.b.c.adts.items[at].inv { None => false, Some(p) => true, }; if is_enum || has_inv || seen.has(path.as_str()) { whole.insert(path.as_str(), true); for i in 0..seen.len() invariant 0 <= i, { whole.insert(seen.key(i).as_str(), true); } } },
+                Some(at) => { let path: String = ck.b.c.adts.key(n); let mut seen: table::Table<bool> = table::new::<bool>(); let mut todo: Vec<String> = adt_refs(&ck.b.c.adts.items[at]); let mut fuel: usize = 1000000; while fuel > 0 && todo.len() > 0 decreases fuel, { fuel = fuel - 1; let x: String = match todo.pop() { None => String::new(), Some(v) => v, }; if !seen.has(x.as_str()) { seen.insert(x.as_str(), true); match ck.b.c.adts.find(x.as_str()) { None => {}, Some(b) => { let more: Vec<String> = adt_refs(&ck.b.c.adts.items[b]); for i in 0..more.len() invariant 0 <= i && i <= more.len(), { todo.push(more[i].clone()); } }, } } } let has_inv: bool = match &ck.b.c.adts.items[at].inv { None => false, Some(p) => true, }; if has_inv || seen.has(path.as_str()) { whole.insert(path.as_str(), true); for i in 0..seen.len() invariant 0 <= i, { whole.insert(seen.key(i).as_str(), true); } } },
             }
         }
         whole

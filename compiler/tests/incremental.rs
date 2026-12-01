@@ -1098,6 +1098,28 @@ mod fr {
         "{:?}",
         out.incr.encoded
     );
+    // An enum added elsewhere that holds the struct: the definitions that
+    // do not use it keep their proofs (ADR-0171), the one that does reads
+    // every field.
+    assert!(run(BASE).ok);
+    let wrapped = BASE.replace(
+        "    #[effects(pure)]\n    fn small(",
+        "    enum Wrap { Held(Cell), Empty }\n\n    #[effects(pure)]\n    fn held(w: Wrap) -> (r: bool)\n        ensures r,\n    {\n        match w {\n            Wrap::Held(c) => c.tag <= 255,\n            Wrap::Empty => true,\n        }\n    }\n\n    #[effects(pure)]\n    fn small(",
+    );
+    assert_ne!(wrapped, BASE);
+    let out = run(&wrapped);
+    assert!(out.ok, "{}", out.output);
+    let enc = set(&out.incr.encoded);
+    assert!(
+        !enc.contains("fr::small") && !enc.contains("fr::whole"),
+        "{enc:?}"
+    );
+    let out = run(&wrapped.replace("weight: u16", "weight: u64"));
+    let enc = set(&out.incr.encoded);
+    assert!(
+        enc.contains("fr::held") && !enc.contains("fr::small"),
+        "{enc:?}"
+    );
     // Names do not matter, and the audit agrees with every reuse.
     let renamed = BASE
         .replace("Cell", "Slot")
@@ -1111,6 +1133,61 @@ mod fr {
         out.incr.encoded
     );
     let (_, stats) = audited(&files(&renamed.replace("mass: u16", "mass: u8")), &dir);
+    assert!(stats.audit_mismatches.is_empty(), "{stats:?}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A field added whose type holds an invariant gives every `&mut`
+/// boundary of the struct an obligation (E0823), also in a definition that
+/// does not read the field: its proof is not reused (ADR-0172). Found on
+/// the compiler's own history (a printer gained a field holding a map).
+#[test]
+fn a_field_that_holds_an_invariant_reaches_every_boundary() {
+    const BASE: &str = r#"#[summary("validity")]
+mod iv {
+    #[invariant(even)]
+    struct Even { n: u32 }
+
+    spec fn even(e: &Even) -> bool {
+        e.n % 2 == 0
+    }
+
+    struct Names { seen: Even, next: u32 }
+
+    struct Printer { out: u32, lens: u32 }
+
+    #[effects(pure)]
+    fn bump(p: &mut Printer) -> () {
+        if p.out < 100 {
+            p.out = p.out + 1;
+        }
+    }
+}
+"#;
+    let dir = tmp("valid");
+    let run = |text: &str| verify_cached(&files(text), &dir);
+    assert!(run(BASE).ok);
+    // A field `bump` does not read, without an invariant: reused.
+    let out = run(&BASE.replace("lens: u32 }", "lens: u32, more: u64 }"));
+    assert!(out.ok, "{}", out.output);
+    assert!(
+        !set(&out.incr.encoded).contains("iv::bump"),
+        "{:?}",
+        out.incr.encoded
+    );
+    assert!(run(BASE).ok);
+    // A field whose type holds one, two levels down: proved again.
+    let held = BASE.replace("lens: u32 }", "lens: u32, names: Names }");
+    let out = run(&held);
+    assert!(out.ok, "{}", out.output);
+    assert!(
+        set(&out.incr.encoded).contains("iv::bump"),
+        "{:?}",
+        out.incr.encoded
+    );
+    // And the audit agrees with every reuse of that edit.
+    assert!(run(BASE).ok);
+    let (_, stats) = audited(&files(&held), &dir);
     assert!(stats.audit_mismatches.is_empty(), "{stats:?}");
     let _ = fs::remove_dir_all(&dir);
 }

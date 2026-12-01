@@ -49,6 +49,9 @@ mod encode_decls {
     #[summary("The encoder's tables (the result of stage0 prepare, with the fields of verify::Tables the lowered tables do not carry). t is the slice view with a signature for each instance, insts are the instances by key, inst_types are the types instances and substituted contracts mention, text_sigs says which parameters and results are text, context is the default proof context of each definition")]
     struct Prepared { t: lowered::Tables, insts: table::Table<Inst>, inst_types: Vec<ast::TypeKind>, text_sigs: table::Table<TextSig>, context: table::Table<Vec<String>> }
 
+    #[summary("What the validity of values of some types is made of (stage0 invariants_reached): the invariant predicates of the types they hold, in the order first met, and whether a type parameter is among them")]
+    struct Reached { preds: Vec<String>, param: bool }
+
     #[summary("A definition with a body in walk order: path, unit, syntax (a row of stage0 check::defs_of)")]
     struct Row { path: String, unit: String, d: ast::FnDef }
 
@@ -950,6 +953,25 @@ mod encode_decls {
             None => None,
             Some(p) => { match tb.adts.find(p.as_str()) { None => None, Some(at) => tb.adts.items[at].inv.clone(), } },
         }
+    }
+
+    #[summary("The validity of values of the types from (stage0 verify::invariants_reached, ADR-0172): the invariant predicates of the types they hold, themselves included (through fields, payloads, Box contents, elements and what a reference points to), in the order first met, and whether a type parameter is among them. A value has a validity other than `true` exactly when this is not empty (needs_valid), and a proof key that reads a struct by fields writes it for the struct's whole declaration")]
+    #[effects(alloc)]
+    fn invariants_reached(from: Vec<ast::TypeKind>, tb: &lowered::Tables) -> Reached {
+        let mut seen: table::Table<bool> = table::new::<bool>();
+        let mut todo: Vec<ast::TypeKind> = from;
+        let mut out: Reached = Reached { preds: Vec::new(), param: false };
+        let mut fuel: usize = 1000000000;
+        while todo.len() > 0 && fuel > 0
+            decreases fuel,
+        {
+            fuel = fuel - 1;
+            match todo.pop() {
+                None => {},
+                Some(u) => { if shape(&u) == 8 { out.param = true; } else { match inv_of(&lowered::value_ty(&u), tb) { None => {}, Some(p) => { if !types::has(out.preds.as_slice(), p.as_str()) { out.preds.push(p.clone()); } }, } let k: String = types::text(&u); if !seen.has(k.as_str()) { seen.insert(k.as_str(), true); let more: Vec<ast::TypeKind> = holds(&u, tb); body::push_all(&mut todo, more.as_slice()); } } },
+            }
+        }
+        out
     }
 
     #[summary("Whether t is an array to the encoder (stage0 is_array): a fixed-size array or a reference to a slice")]

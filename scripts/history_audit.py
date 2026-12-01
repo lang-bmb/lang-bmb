@@ -27,6 +27,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def version(commit, d, work):
     out = Path(work) / commit
+    if out.exists():  # the newer version of one pair is the older of the next
+        return out, sorted(str(p.relative_to(out)) for p in (out / d).glob("*.bmb"))
     out.mkdir()
     tar = subprocess.run(["git", "archive", commit, d], cwd=ROOT, capture_output=True, check=True).stdout
     subprocess.run(["tar", "-x", "-C", str(out)], input=tar, check=True)

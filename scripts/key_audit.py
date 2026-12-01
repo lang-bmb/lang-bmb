@@ -29,6 +29,11 @@ construction):
            the reads
   ensures  an integer literal in a function's `ensures` becomes its
            successor
+  valid    a struct gains a field whose type holds an invariant
+           (`Option<I>` of a struct `I` of the file with `#[invariant]`, and
+           `Option<std::collections::BTreeMap<i64, i64>>`), `None` in its
+           literals: every `&mut` boundary of the struct gets an obligation,
+           read or not
 
 An edit that does not check is left out (`bmb check`). The check fails when
 an audited run reports a difference (`audit_mismatches` of `--stats`). The
@@ -56,15 +61,17 @@ ROOT = Path(__file__).resolve().parent.parent
 GROUPS = ["corpus", "seeds", "lib"]
 
 STRUCT = re.compile(r"^(\s*)struct (\w+)(<[^>]*>)? \{ (.*) \}$", re.M)
+INVARIANT = re.compile(r"#\[invariant\(\w+\)\]\s*\n\s*struct (\w+) ", re.M)
 SPEC = re.compile(r"^( +)spec fn \w+(?:<[^>\n]*>)?\(([^\n]*)\) -> [^\n]*\{\n(.*?)^\1\}$", re.M | re.S)
 ENSURES = re.compile(r"^ +ensures [^\n]*(?:\n +[^\n{]*)*", re.M)
 INT = re.compile(r"(?<![\w.])(\d+)(?![\w.])")
 RETYPE = {"i64": "i32", "i32": "i64", "u8": "u16", "u16": "u32", "u32": "u64", "u64": "usize", "usize": "u64"}
 
 
-def with_member(text, name):
-    """`text` with a field more in every literal of struct `name`: at each
-    `name {` that is not the declaration, before the brace that closes it."""
+def with_member(text, name, value="0"):
+    """`text` with a field more in every literal of struct `name` (of value
+    `value`): at each `name {` that is not the declaration, before the
+    brace that closes it."""
     out, at = "", 0
     for m in re.finditer(rf"(?<![\w:])(?:\w+::)*{re.escape(name)}(?:::<[^>\n]*>)? \{{ ", text):
         if text[:m.start()].endswith("struct ") or m.start() < at:
@@ -75,7 +82,7 @@ def with_member(text, name):
             k += 1
         if depth:
             return None
-        out += text[at:k - 2] + ", zz_added: 0 }"
+        out += text[at:k - 2] + f", zz_added: {value} }}"
         at = k
     return out + text[at:]
 
@@ -119,6 +126,21 @@ def edits(text):
                 out.append(("retype", f"{m.group(2)}.{n}", text[:m.start(4)] + to + text[m.end(4):]))
             out.append(("rename", f"{m.group(2)}.{n}",
                         re.sub(rf"(?<=\.){re.escape(n)}\b(?!\()|(?<![\w.]){re.escape(n)}(?=: )", n + "_r", text)))
+    # A field whose type holds an invariant: every `&mut` boundary of the
+    # struct gets an obligation, read or not (ADR-0172). Of a struct of the
+    # file with an invariant, and of one of the standard library.
+    plain = [m for m in STRUCT.finditer(text) if not m.group(3)]
+    held = [(i, f"Option<{i}>") for i in INVARIANT.findall(text)]
+    held.append(("std", "Option<std::collections::BTreeMap<i64, i64>>"))
+    for i, ty in held:
+        for m in plain:
+            if m.group(2) == i:
+                continue
+            more = with_member(text[:m.start(4)] + m.group(4) + f", zz_added: {ty}" + text[m.end(4):],
+                               m.group(2), "None")
+            if more:
+                out.append(("valid", f"{m.group(2)} holds {i}", more))
+                break
     sibling = {}
     for names in structs.values():
         for k, n in enumerate(names):

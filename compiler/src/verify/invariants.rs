@@ -90,6 +90,40 @@ pub(super) fn instances(
     out
 }
 
+/// What the validity of values of the types `from` is made of, in the
+/// encoder's view: the invariant predicates of the types they hold
+/// (themselves included, through fields, payloads, `Box` contents,
+/// elements and what a reference points to), in the order first met, and
+/// whether a type parameter is among them (its validity is the parameter's
+/// predicate). `valid` writes a conjunct for each, so a value has a
+/// validity other than `true` exactly when this is not empty
+/// (`Prog::needs_valid`), and a proof key that reads a struct by fields
+/// writes it for the struct's whole declaration (ADR-0172,
+/// `incremental::Keyer`): a field added whose type holds an invariant
+/// gives every `&mut` boundary of the struct an obligation (E0823) even
+/// where the field is not read.
+pub(crate) fn invariants_reached(from: Vec<TypeKind>, tb: &Tables) -> (Vec<String>, bool) {
+    let mut seen = BTreeSet::new();
+    let mut todo = from;
+    let (mut preds, mut param) = (Vec::new(), false);
+    while let Some(u) = todo.pop() {
+        if matches!(u, TypeKind::Param(_)) {
+            param = true;
+            continue;
+        }
+        if let TypeKind::Named { path, .. } = value_ty(&u)
+            && let Some(p) = tb.adts.get(&path.join("::")).and_then(|a| a.inv.as_ref())
+            && !preds.contains(p)
+        {
+            preds.push(p.clone());
+        }
+        if seen.insert(crate::check::ty_str(&u)) {
+            todo.extend(holds(&u, tb));
+        }
+    }
+    (preds, param)
+}
+
 impl Prog<'_> {
     /// Whether a value of `t` has a validity other than `true`: some type it
     /// holds, itself included, has an invariant or is a type parameter.
@@ -98,18 +132,8 @@ impl Prog<'_> {
         if let Some(&b) = self.valid_memo.borrow().get(&key) {
             return b;
         }
-        let mut seen = BTreeSet::new();
-        let mut todo = vec![t.clone()];
-        let mut found = false;
-        while let Some(u) = todo.pop() {
-            if matches!(u, TypeKind::Param(_)) || inv_target(&u, self.t).is_some() {
-                found = true;
-                break;
-            }
-            if seen.insert(crate::check::ty_str(&u)) {
-                todo.extend(holds(&u, self.t));
-            }
-        }
+        let (preds, param) = invariants_reached(vec![t.clone()], self.t);
+        let found = param || !preds.is_empty();
         self.valid_memo.borrow_mut().insert(key, found);
         found
     }

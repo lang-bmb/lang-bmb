@@ -221,3 +221,5 @@ appears as (a), (b), (c), or as (i), (ii), (iii) where the record already used L
 | [0168](0168-the-package-is-the-unit-of-replacement.md) | The package is the unit of replacement | Accepted |
 | [0169](0169-a-package-carries-its-proofs.md) | A package carries its proofs | Accepted |
 | [0170](0170-a-proof-key-finds-the-fields-it-reads-in-the-entry.md) | A proof key finds the fields it reads in the entry | Accepted |
+| [0171](0171-a-struct-inside-an-enum-is-whole-where-the-enum-is-read.md) | A struct inside an enum is whole where the enum is read | Accepted |
+| [0172](0172-a-struct-read-by-fields-keeps-the-validity-of-its-whole-declaration.md) | A struct read by fields keeps the validity of its whole declaration | Accepted |

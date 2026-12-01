@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod examples;
 mod invariants;
+pub(crate) use invariants::invariants_reached;
 pub mod text;
 pub use examples::{Example, Examples, MAX_EXAMPLES, examples};
 use invariants::Boundary;

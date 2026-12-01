@@ -994,9 +994,12 @@ fn nameless_reads(
                 }
                 match &mask {
                     None => whole(),
-                    Some(s) => ids
-                        .struct_fields_text(p, res, s)
-                        .unwrap_or_else(|| format!("? {p}\n")),
+                    Some(s) => {
+                        let text = ids
+                            .struct_fields_text(p, res, s)
+                            .unwrap_or_else(|| format!("? {p}\n"));
+                        format!("{text}{}", valid_line(k.valid.get(p), res))
+                    }
                 }
             }
             Ref::Item(k) => ids
@@ -1044,6 +1047,29 @@ fn nameless_reads(
     out
 }
 
+/// The validity of a struct read by fields, as its key text ends
+/// (ADR-0172): `valid` and the invariant predicates its declaration's
+/// fields hold, by the key's numbers, and `param` when a type parameter is
+/// among them; nothing when its values' validity is `true`, so the key of
+/// a struct without one is as before.
+fn valid_line(v: Option<&(Vec<String>, bool)>, res: &dyn Resolve) -> String {
+    let Some((preds, param)) = v else {
+        return String::new();
+    };
+    if preds.is_empty() && !param {
+        return String::new();
+    }
+    let mut row = String::from("valid");
+    for p in preds {
+        row.push(' ');
+        row.push_str(&res.entity(&Key::Def(p.clone())));
+    }
+    if *param {
+        row.push_str(" param");
+    }
+    row + "\n"
+}
+
 /// What a proof key is computed from, for one program: the key of a
 /// definition is its bucket (`bucket`), and under it the key with the
 /// fields an encoding read (`with_fields`).
@@ -1060,8 +1086,11 @@ fn nameless_reads(
 /// full key of the current program from the entry's fields, and reuses the
 /// entry when the two are the same. A field that was not read is in neither
 /// key: adding one, or changing its type, reuses the proof. Read whole, as
-/// before: enums, recursive structs, structs with an invariant, and the
-/// types those name (a datatype declares all of its parts).
+/// before: recursive structs, structs with an invariant, and the types
+/// those name. A struct inside an enum is read whole where a query declares
+/// the enum's datatype, which comes with every selector
+/// (`verify::fields_read`), not wherever the program has such an enum: an
+/// enum added elsewhere then changes no other key (ADR-0171).
 pub struct Keyer<'p> {
     t: &'p Tables,
     ids: crate::identity::Ids<'p>,
@@ -1071,6 +1100,11 @@ pub struct Keyer<'p> {
     leaf_reads: BTreeMap<String, String>,
     generic: BTreeSet<String>,
     whole: BTreeSet<String>,
+    /// Of each struct read by fields, the validity of its whole
+    /// declaration (`verify::invariants_reached` of its field types): the
+    /// invariant predicates its fields hold, and whether a type parameter
+    /// is among them (ADR-0172).
+    valid: BTreeMap<String, (Vec<String>, bool)>,
     head: String,
 }
 
@@ -1090,8 +1124,10 @@ impl<'p> Keyer<'p> {
             })
             .map(|(q, _, _)| q.clone())
             .collect();
-        // Whole: an enum, a struct with an invariant, a struct that
-        // reaches itself, and every type one of those names.
+        // Whole: a struct with an invariant, a struct that reaches
+        // itself, and every type one of those names. Not the types an enum
+        // names: those are read whole by the queries that declare the
+        // enum's datatype (ADR-0171).
         let refs: BTreeMap<&str, Vec<String>> = t
             .adts
             .iter()
@@ -1110,14 +1146,30 @@ impl<'p> Keyer<'p> {
         let mut whole = BTreeSet::new();
         for (path, a) in &t.adts {
             let below = reach(path);
-            if matches!(a.kind, crate::check::AdtKind::Enum(_))
-                || a.inv.is_some()
-                || below.contains(path)
-            {
+            if a.inv.is_some() || below.contains(path) {
                 whole.insert(path.clone());
                 whole.extend(below);
             }
         }
+        // A struct read by fields still brings the validity of every field
+        // to each boundary its values cross (a `&mut` parameter at an exit,
+        // a call's argument): the key holds that validity of the whole
+        // declaration, the fields read or not (ADR-0172).
+        let valid = t
+            .adts
+            .iter()
+            .filter(|(p, _)| !whole.contains(*p))
+            .filter_map(|(p, a)| match &a.kind {
+                crate::check::AdtKind::Struct(fs) => Some((
+                    p.clone(),
+                    crate::verify::invariants_reached(
+                        fs.iter().map(|(_, ft)| ft.clone()).collect(),
+                        t,
+                    ),
+                )),
+                crate::check::AdtKind::Enum(_) => None,
+            })
+            .collect();
         let mut head = String::from("proof\n");
         section(&mut head, "z3", crate::toolchain::z3_version());
         // Not in the header's text: the limit a proof was found under.
@@ -1139,6 +1191,7 @@ impl<'p> Keyer<'p> {
             leaf_reads: crate::verify::spec_decl_map(p, t).reads,
             generic,
             whole,
+            valid,
             head,
             defs: defs
                 .into_iter()

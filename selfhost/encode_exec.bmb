@@ -1964,20 +1964,10 @@ mod encode_exec {
                 None => {},
                 Some(at) => { return self.valid_memo.items[at]; },
             }
-            let mut seen: table::Table<bool> = table::new::<bool>();
-            let mut todo: Vec<ast::TypeKind> = Vec::new();
-            todo.push(t.clone());
-            let mut found: bool = false;
-            let mut fuel: usize = 1000000000;
-            while todo.len() > 0 && fuel > 0 && !found
-                decreases fuel,
-            {
-                fuel = fuel - 1;
-                match todo.pop() {
-                    None => {},
-                    Some(u) => { let has_inv: bool = match inv_target(&u, &pg.pr.t) { None => false, Some(iv) => true, }; if encode_decls::shape(&u) == 8 || has_inv { found = true; } else { let k: String = types::text(&u); if !seen.has(k.as_str()) { seen.insert(k.as_str(), true); let more: Vec<ast::TypeKind> = encode_decls::holds(&u, &pg.pr.t); body::push_all(&mut todo, more.as_slice()); } } },
-                }
-            }
+            let mut one: Vec<ast::TypeKind> = Vec::new();
+            one.push(t.clone());
+            let r: encode_decls::Reached = encode_decls::invariants_reached(one, &pg.pr.t);
+            let found: bool = r.param || r.preds.len() > 0;
             self.valid_memo.insert(key.as_str(), found);
             found
         }
