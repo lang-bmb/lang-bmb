@@ -398,7 +398,7 @@
       ],
       "pin": {
         "stage0": "70dd2c83d58b6f295eda533c8a58dc6700696ff14716cc4d8c5e5e8fd739d379",
-        "port": "ff8401a9c7be11a4343f77d947c1f46f10749f111b139179f54e96412bb83096"
+        "port": "ef7aec322e4452cd7d787fa25d97583c0719cb88e9d72a7beb838bfeffb5060e"
       },
       "ledger": {
         "session_tokens": null,
@@ -415,7 +415,16 @@
           "There are no wildcard arms, so the 17 arms of `TypeKind` are written in three more places (`lower_in`·`struct_fields`·`enum_variants`): left as is, the language's choice (ADR-0026)",
           "Within one function one name has one type (E0303): the two arms of a `match` cannot bind the same name with different types, so the names were split (`fs`·`sf`, `vs`·`ev`): left as is"
         ]
-      }
+      },
+      "stage0_only": [
+        {
+          "stage0_before": "70dd2c83d58b6f295eda533c8a58dc6700696ff14716cc4d8c5e5e8fd739d379",
+          "stage0_after": "70dd2c83d58b6f295eda533c8a58dc6700696ff14716cc4d8c5e5e8fd739d379",
+          "port_before": "ff8401a9c7be11a4343f77d947c1f46f10749f111b139179f54e96412bb83096",
+          "port_after": "ef7aec322e4452cd7d787fa25d97583c0719cb88e9d72a7beb838bfeffb5060e",
+          "reason": "pin was stale at ce540df6; port files unchanged"
+        }
+      ]
     },
     {
       "id": "C9",

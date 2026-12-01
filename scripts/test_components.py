@@ -66,7 +66,19 @@ def main():
         (root / "compiler" / "src" / "a.rs").write_text("fn a() { 1; }\n")
         assert any("C0 is pinned" in p for p in components.problems(root))
         assert "the port did not" in expect_exit(lambda: components.pin("C0", True, root))
+        # a stage0 change the port already matches: only with a reason, recorded (ADR-0173)
+        assert "needs a reason" in expect_exit(lambda: components.pin("C0", True, root, port_unchanged=" "))
+        assert "is a repin" in expect_exit(lambda: components.pin("C0", False, root, port_unchanged="why"))
+        before = components.load(root)["components"][0]["pin"]
+        components.pin("C0", True, root, port_unchanged="the port already has this shape")
+        assert components.problems(root) == []
+        rec = components.load(root)["components"][0]["stage0_only"]
+        assert len(rec) == 1 and rec[0]["reason"] == "the port already has this shape"
+        assert rec[0]["stage0_before"] == before["stage0"] and rec[0]["port_after"] == before["port"]
+        (root / "compiler" / "src" / "a.rs").write_text("fn a() { 2; }\n")
         (root / "selfhost" / "a.bmb").write_text("mod a {\n    // changed\n}\n")
+        # the port changed (and this root is no repository, so HEAD cannot vouch): the flag is refused
+        assert "the port files changed" in expect_exit(lambda: components.pin("C0", True, root, port_unchanged="why"))
         components.pin("C0", True, root)
         assert components.problems(root) == []
         # a port-only change (a proof added) is free

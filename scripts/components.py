@@ -13,6 +13,9 @@
                                  components ported so far (ADR-0116, ADR-0122)
   components.py pin ID           pin a component at the current files
   components.py repin ID         accept a change to a pinned component
+  components.py repin ID --port-unchanged REASON
+                                 accept a stage0 change the port already
+                                 matches, recording why (ADR-0173)
 
 tests/port/components.json lists, for each component of the port map,
 its stage0 files (under compiler/src), its port files (under selfhost/) and
@@ -137,7 +140,23 @@ def only_comments(c, root):
                for f, p in stage0_files(c, root))
 
 
-def pin(cid, again, root=ROOT):
+def port_as_committed(c, root):
+    """Whether the component's port files are those of HEAD (no port
+    change in the working tree)."""
+    for f, p in port_files(c, root):
+        r = subprocess.run(["git", "show", f"HEAD:{f}"], cwd=root, capture_output=True)
+        if r.returncode != 0 or r.stdout != p.read_bytes():
+            return False
+    return True
+
+
+def pin(cid, again, root=ROOT, port_unchanged=None):
+    """Pins component `cid` at the current files (`again`: repin). With
+    `port_unchanged` (a reason), a repin of a stage0 change without a port
+    change is accepted when the port is unchanged, that is its digest is
+    the pinned one or its files are those of HEAD (a pin recorded stale),
+    and the change is recorded with the reason under `stage0_only`
+    (ADR-0173)."""
     doc = load(root)
     c = next((x for x in doc["components"] if x["id"] == cid), None)
     if c is None:
@@ -145,11 +164,22 @@ def pin(cid, again, root=ROOT):
     if not c["port"]:
         raise SystemExit(f"{cid} has no port files: a component is pinned when its port passes the differential test")
     now = state(c, root)
-    if again:
+    if port_unchanged is not None:
+        if not again or not c["pin"]:
+            raise SystemExit(f"{cid}: --port-unchanged is a repin of a pinned component")
+        if not port_unchanged.strip():
+            raise SystemExit(f"{cid}: --port-unchanged needs a reason")
+        if now["port"] != c["pin"]["port"] and not port_as_committed(c, root):
+            raise SystemExit(f"{cid}: --port-unchanged, but the port files changed (repin without the flag)")
+        c.setdefault("stage0_only", []).append({
+            "stage0_before": c["pin"]["stage0"], "stage0_after": now["stage0"],
+            "port_before": c["pin"]["port"], "port_after": now["port"], "reason": port_unchanged.strip()})
+    elif again:
         if not c["pin"]:
             raise SystemExit(f"{cid} is not pinned: use `pin`")
         if now["stage0"] != c["pin"]["stage0"] and now["port"] == c["pin"]["port"] and not only_comments(c, root):
-            raise SystemExit(f"{cid}: the stage0 files changed and the port did not (ADR-0113 decision 2)")
+            raise SystemExit(f"{cid}: the stage0 files changed and the port did not (ADR-0113 decision 2; "
+                             f"`--port-unchanged REASON` when the port already matches, ADR-0173)")
     elif c["pin"]:
         raise SystemExit(f"{cid} is already pinned: use `repin`")
     c["pin"] = now
@@ -412,6 +442,9 @@ def main():
         return 0
     if cmd in ("pin", "repin") and len(sys.argv) == 3:
         print(json.dumps(pin(sys.argv[2], cmd == "repin")))
+        return 0
+    if cmd == "repin" and len(sys.argv) == 5 and sys.argv[3] == "--port-unchanged":
+        print(json.dumps(pin(sys.argv[2], True, port_unchanged=sys.argv[4])))
         return 0
     raise SystemExit(__doc__)
 
