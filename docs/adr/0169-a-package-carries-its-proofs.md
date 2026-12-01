@@ -1,6 +1,6 @@
 # ADR-0169: A package carries its proofs
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-30
 - Related: DESIGN.md §8.1 (the proof key), ADR-0032 (incremental proof), ADR-0059 (identity by content), ADR-0159 decision 4 (proof covers the whole set), ADR-0164 and ADR-0165 (what a key reads), ADR-0166 (the key audit)
 

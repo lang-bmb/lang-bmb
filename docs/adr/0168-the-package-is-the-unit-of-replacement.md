@@ -1,6 +1,6 @@
 # ADR-0168: The package is the unit of replacement
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-30
 - Related: DESIGN.md §8.1 (closed-world optimization), §8.3 and §9 R5 (replacement of definitions), ADR-0041 (the trade-off ledger), ADR-0145 (H-LIVE), ADR-0159 (a package calls a package through the package manager)
 

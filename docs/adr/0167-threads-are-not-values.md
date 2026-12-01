@@ -1,6 +1,6 @@
 # ADR-0167: Threads are not values
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-30
 - Related: DESIGN.md §2 (no global mutable state), §4.1 (effects), §9 R5, ADR-0091 (the execution environment is a closed list of builtins), ADR-0094 (`nondet`), ADR-0145 (practices as targets of payback)
 
