@@ -933,6 +933,28 @@ struct ByFields<'a> {
     /// Whether a struct was written as a mark (`struct ?`): with none, the
     /// key is the same text whatever the masks (`Keyer::bucket_of`).
     marked: Cell<bool>,
+    /// Touch audit only (`Keyer::holds`): what the key holds of each item
+    /// it reaches.
+    held: Option<RefCell<Holds>>,
+}
+
+/// The validity of a declaration (`verify::invariants_reached`): the
+/// invariant predicates its fields hold, and whether a type parameter is
+/// among them.
+pub type ValidRow = (Vec<String>, bool);
+
+/// What a definition's full key holds of the items it reaches, by path
+/// (`crate::touch`). Of a type: `whole rule` (`Keyer::whole`), `whole enum`,
+/// `whole read` (a struct read by fields whose every field was read),
+/// `fields` and the positions, with `valid` when the key writes the row of
+/// its validity. Of a definition: `body`, `caller`, `decl`, or `decl reads`
+/// and the leaves its SMT function takes.
+#[derive(Default)]
+pub struct Holds {
+    pub types: BTreeMap<String, String>,
+    pub defs: BTreeMap<String, String>,
+    /// The trait methods it reaches, `trait::name`.
+    pub methods: BTreeSet<String>,
 }
 
 fn nameless_reads(
@@ -970,6 +992,15 @@ fn nameless_reads(
                 let text = ids
                     .read_text(&Key::Def(p.clone()), res, read)
                     .unwrap_or_else(|| format!("? {p}\n"));
+                if let (Some(h), Some(_)) = (&fields.held, at) {
+                    let held = match (read, leaves.reads.get(p)) {
+                        (Read::Body, _) => "body".to_string(),
+                        (Read::Caller, _) => "caller".to_string(),
+                        (Read::Decl, Some(bits)) => format!("decl reads {bits}"),
+                        (Read::Decl, None) => "decl".to_string(),
+                    };
+                    h.borrow_mut().defs.insert(p.clone(), held);
+                }
                 // Seen by name only, its SMT function still takes the
                 // leaves its hidden value reads: a query of `path` passes
                 // exactly those.
@@ -1001,22 +1032,53 @@ fn nameless_reads(
                 if let Some(at) = at {
                     fields.used.borrow_mut().insert(at, mask.clone());
                 }
+                let hold = |held: String| {
+                    if let (Some(h), Some(_)) = (&fields.held, at) {
+                        h.borrow_mut().types.insert(p.clone(), held);
+                    }
+                };
                 match &mask {
-                    None => whole(),
+                    None => {
+                        hold("whole read".to_string());
+                        whole()
+                    }
                     Some(s) => {
                         let text = ids
                             .struct_fields_text(p, res, s)
                             .unwrap_or_else(|| format!("? {p}\n"));
-                        format!("{text}{}", valid_line(k.valid.get(p), res))
+                        let valid = valid_line(k.valid.get(p), res);
+                        let at: Vec<String> = s.iter().map(usize::to_string).collect();
+                        let row = if valid.is_empty() { "" } else { " valid" };
+                        hold(format!("fields {}{row}", at.join(".")));
+                        format!("{text}{valid}")
                     }
                 }
+            }
+            Ref::Item(Key::Type(p)) => {
+                if let (Some(h), Some(_)) = (&fields.held, at) {
+                    let held = if fields.whole.contains(p) {
+                        "whole rule"
+                    } else {
+                        "whole enum"
+                    };
+                    let kind = if ids.is_struct(p) { "struct" } else { "enum" };
+                    h.borrow_mut()
+                        .types
+                        .insert(p.clone(), format!("{held} ({kind})"));
+                }
+                ids.read_text(&Key::Type(p.clone()), res, Read::Body)
+                    .unwrap_or_else(|| format!("? {p}\n"))
             }
             Ref::Item(k) => ids
                 .read_text(k, res, Read::Body)
                 .unwrap_or_else(|| format!("? {}\n", k.path())),
-            Ref::Method(tr, m) => ids
-                .method_read(tr, m, res)
-                .unwrap_or_else(|| format!("? {tr}::{m}\n")),
+            Ref::Method(tr, m) => {
+                if let (Some(h), Some(_)) = (&fields.held, at) {
+                    h.borrow_mut().methods.insert(format!("{tr}::{m}"));
+                }
+                ids.method_read(tr, m, res)
+                    .unwrap_or_else(|| format!("? {tr}::{m}\n"))
+            }
         }
     };
     let n = Numbering::default();
@@ -1270,6 +1332,7 @@ impl<'p> Keyer<'p> {
             masks,
             used: RefCell::default(),
             marked: Cell::new(false),
+            held: None,
         };
         let mut pk = self.head.clone();
         section(
@@ -1282,6 +1345,50 @@ impl<'p> Keyer<'p> {
             fields.used.into_inner(),
             fields.marked.get(),
         )
+    }
+
+    /// Touch audit (`crate::touch`): what the full key of `path`, for the
+    /// fields `reads` of an encoding, holds of each item it reaches.
+    pub fn holds(&self, path: &str, reads: &crate::verify::FieldReads) -> Holds {
+        let fields = ByFields {
+            whole: &self.whole,
+            masks: Masks::Found(reads),
+            used: RefCell::default(),
+            marked: Cell::new(false),
+            held: Some(RefCell::default()),
+        };
+        nameless_reads(self, path, &self.comp(path), &self.uses(path), &fields);
+        fields.held.map(RefCell::into_inner).unwrap_or_default()
+    }
+
+    /// Touch audit: every type the declaration of `ty` reaches through
+    /// fields, payloads and type arguments.
+    pub fn below(&self, ty: &str) -> BTreeSet<String> {
+        let mut seen = BTreeSet::new();
+        let mut todo = vec![ty.to_string()];
+        while let Some(x) = todo.pop() {
+            for n in self.t.adts.get(&x).map(adt_refs).unwrap_or_default() {
+                if self.t.adts.contains_key(&n) && seen.insert(n.clone()) {
+                    todo.push(n);
+                }
+            }
+        }
+        seen
+    }
+
+    /// Touch audit: the validity the key writes for struct `ty` read by
+    /// fields (its `valid` row), and the validity the encoder gives the
+    /// same declaration in its own view of the types `view`
+    /// (`verify::prepare`: a `Vec` is a slice, a `Box` its value).
+    pub fn validity(&self, ty: &str, view: &Tables) -> (ValidRow, ValidRow) {
+        let fields = |t: &Tables| match t.adts.get(ty).map(|a| &a.kind) {
+            Some(crate::check::AdtKind::Struct(fs)) => {
+                fs.iter().map(|(_, ft)| ft.clone()).collect()
+            }
+            _ => Vec::new(),
+        };
+        let key = self.valid.get(ty).cloned().unwrap_or_default();
+        (key, crate::verify::invariants_reached(fields(view), view))
     }
 
     /// The key a definition's entry is stored and found by.

@@ -49,7 +49,9 @@ fn inv_target(t: &TypeKind, tb: &Tables) -> Option<String> {
     let TypeKind::Named { path, args } = value_ty(t) else {
         return None;
     };
-    let p = tb.adts.get(&path.join("::"))?.inv.as_ref()?;
+    let a = tb.adts.get(&path.join("::"))?;
+    crate::touch::named("invariants", &a.path);
+    let p = a.inv.as_ref()?;
     if args.is_empty() {
         Some(p.clone())
     } else {
@@ -64,6 +66,7 @@ pub(super) fn instances(
     tb: &Tables,
     types: &[TypeKind],
 ) -> Vec<(String, String, BTreeMap<String, TypeKind>)> {
+    let _reads = crate::touch::scope("invariants");
     let mut seen = BTreeSet::new();
     let mut todo: Vec<TypeKind> = types.to_vec();
     let mut out = Vec::new();
@@ -103,6 +106,7 @@ pub(super) fn instances(
 /// gives every `&mut` boundary of the struct an obligation (E0823) even
 /// where the field is not read.
 pub(crate) fn invariants_reached(from: Vec<TypeKind>, tb: &Tables) -> (Vec<String>, bool) {
+    let _reads = crate::touch::scope("invariants");
     let mut seen = BTreeSet::new();
     let mut todo = from;
     let (mut preds, mut param) = (Vec::new(), false);
@@ -110,6 +114,12 @@ pub(crate) fn invariants_reached(from: Vec<TypeKind>, tb: &Tables) -> (Vec<Strin
         if matches!(u, TypeKind::Param(_)) {
             param = true;
             continue;
+        }
+        if crate::touch::on()
+            && let TypeKind::Named { path, .. } = value_ty(&u)
+            && let Some(a) = tb.adts.get(&path.join("::"))
+        {
+            crate::touch::named("invariants", &a.path);
         }
         if let TypeKind::Named { path, .. } = value_ty(&u)
             && let Some(p) = tb.adts.get(&path.join("::")).and_then(|a| a.inv.as_ref())
@@ -129,6 +139,17 @@ impl Prog<'_> {
     /// holds, itself included, has an invariant or is a type parameter.
     pub(super) fn needs_valid(&self, t: &TypeKind) -> bool {
         let key = crate::check::ty_str(t);
+        if crate::touch::first(&key) {
+            // The answer is kept: what the walk went through is recorded
+            // for every definition that asks, not only for the first.
+            let mut memo = self.valid_touches.borrow_mut();
+            let rec = memo.entry(key.clone()).or_insert_with(|| {
+                crate::touch::collect(|| {
+                    invariants_reached(vec![t.clone()], self.t);
+                })
+            });
+            crate::touch::replay(rec);
+        }
         if let Some(&b) = self.valid_memo.borrow().get(&key) {
             return b;
         }

@@ -1007,6 +1007,7 @@ pub fn prog_of<'p>(p: &'p Program, t: &'p Tables) -> Prog<'p> {
         struct_ctors,
         struct_sels,
         valid_memo: RefCell::default(),
+        valid_touches: RefCell::default(),
         spec_reads: RefCell::default(),
         param_types: RefCell::default(),
         payloads: RefCell::default(),
@@ -1874,6 +1875,7 @@ impl Leaf {
 /// The fields of the struct `t` denotes (through a reference), in
 /// declaration order.
 /// A generic struct's field types are those of the instance `t`.
+#[track_caller]
 pub(crate) fn struct_fields(t: &TypeKind, tb: &Tables) -> Option<Vec<(String, TypeKind)>> {
     let t = match t {
         TypeKind::Ref { inner, .. } => &inner.kind,
@@ -1889,6 +1891,9 @@ pub(crate) fn struct_fields(t: &TypeKind, tb: &Tables) -> Option<Vec<(String, Ty
                 ..
             },
         ) => {
+            if crate::touch::on() {
+                crate::touch::touch("fields", &a.path, std::panic::Location::caller());
+            }
             let m = crate::check::adt_subst(a, t);
             Some(
                 fs.iter()
@@ -1927,6 +1932,7 @@ pub(crate) fn enum_variants(t: &TypeKind, tb: &Tables) -> Option<Vec<(String, Ve
                     ..
                 },
             ) => {
+                crate::touch::named("variants", p);
                 let m = crate::check::adt_subst(a, t);
                 Some(
                     vs.iter()
@@ -1948,11 +1954,13 @@ pub(crate) fn enum_variants(t: &TypeKind, tb: &Tables) -> Option<Vec<(String, Ve
 /// through structs alone: a datatype of one constructor, not a tuple of
 /// leaves (ADR-0047 §3).
 pub fn dt_struct(t: &TypeKind, tb: &Tables) -> bool {
+    let _reads = crate::touch::force("recursive");
     struct_fields(t, tb).is_some() && crate::check::struct_cycle(t, &tb.adts)
 }
 
 /// The fields of a struct the encoder holds as a tuple of leaves: every
 /// struct but a recursive one (`dt_struct`).
+#[track_caller]
 fn flat_fields(t: &TypeKind, tb: &Tables) -> Option<Vec<(String, TypeKind)>> {
     if dt_struct(t, tb) {
         return None;
@@ -1971,6 +1979,7 @@ fn dt_ctor_name(t: &TypeKind) -> String {
 /// The variants of the datatype of `t`: an enum's, or the one constructor
 /// of a recursive struct with its fields as the payload.
 fn variants(t: &TypeKind, tb: &Tables) -> Option<Vec<(String, Vec<TypeKind>)>> {
+    let _reads = crate::touch::scope("variants");
     if dt_struct(t, tb) {
         let fs = struct_fields(t, tb)?;
         return Some(vec![(
@@ -2342,9 +2351,15 @@ fn spec_key(path: &str, tb: &Tables) -> String {
 }
 
 fn field_index(t: &TypeKind, tb: &Tables, name: &str) -> usize {
-    struct_fields(t, tb)
+    let at = struct_fields(t, tb)
         .and_then(|fs| fs.iter().position(|(n, _)| n == name))
-        .unwrap_or_else(|| panic!("no field `{name}` in {t:?}"))
+        .unwrap_or_else(|| panic!("no field `{name}` in {t:?}"));
+    if crate::touch::on()
+        && let TypeKind::Named { path, .. } = value_ty(t)
+    {
+        crate::touch::field(&path.join("::"), at);
+    }
+    at
 }
 
 /// The leaves of a value of type `t`, named `base` + a suffix, in the order
@@ -2531,6 +2546,9 @@ pub struct Prog<'p> {
     struct_sels: BTreeMap<String, Leaf>,
     /// Whether a type has a validity (`needs_valid`), by its text.
     valid_memo: RefCell<BTreeMap<String, bool>>,
+    /// Touch audit only (`crate::touch`): the types `needs_valid` went
+    /// through for each answer it keeps, recorded again at each question.
+    valid_touches: RefCell<BTreeMap<String, crate::touch::Rec>>,
     /// The parameter leaves each spec fn reads (`Prog::project_specs`): its
     /// SMT function takes those and no others.
     spec_reads: RefCell<BTreeMap<String, Vec<bool>>>,
@@ -7802,6 +7820,7 @@ impl<'p> Prog<'p> {
     fn project<T>(&self, path: &str, xs: Vec<T>) -> Vec<T> {
         match self.spec_reads.borrow().get(path) {
             Some(m) => {
+                crate::touch::named("spec-leaves", path);
                 assert_eq!(m.len(), xs.len(), "parameter leaves of `{path}`");
                 xs.into_iter()
                     .zip(m)
@@ -8007,7 +8026,15 @@ impl<'p> Prog<'p> {
         // too (ADR-0072).
         let leaf = !bodies.iter().any(|b| {
             self.t.fns.iter().any(|(q, sig)| {
-                q != path && sig.kind == FnKind::Spec && b.contains(&spec_key(q, self.t))
+                q != path && sig.kind == FnKind::Spec && {
+                    // Touch audit: a scan of every spec fn of the program
+                    // touches the ones the body names.
+                    let named = b.contains(&crate::touch::muted(|| spec_key(q, self.t)));
+                    if named && crate::touch::on() {
+                        spec_key(q, self.t);
+                    }
+                    named
+                }
             })
         });
         // One definition per SMT function: a struct result has one per leaf.
@@ -8398,7 +8425,12 @@ fn needed_decls(
         .iter()
         // A revealed non-recursive spec fn is defined by its macro instead.
         .filter(|(_, s, _)| !text.contains(&format!("(define-fun {s}")))
-        .filter_map(|(_, s, decl)| text.find(s.as_str()).map(|at| (at, decl)))
+        .filter_map(|(path, s, decl)| {
+            text.find(s.as_str()).map(|at| {
+                crate::touch::named("spec-leaves", path);
+                (at, decl)
+            })
+        })
         .collect();
     used.sort_by_key(|(at, _)| *at);
     for (_, decl) in used {
@@ -8425,8 +8457,13 @@ fn needed_decls(
         }
     }
     let mut head = String::new();
-    for ((_, _, decl), w) in dts.iter().zip(wanted) {
+    for ((_, sort, decl), w) in dts.iter().zip(wanted) {
         if w {
+            if crate::touch::on() {
+                // The declaration holds every variant: `|path<args>|`.
+                let ty = sort.trim_matches('|');
+                crate::touch::named("datatype", ty.split('<').next().unwrap_or(ty));
+            }
             head.push_str(decl);
             head.push('\n');
         }
@@ -9450,7 +9487,9 @@ fn verify_pass(
     mut incr: Option<&mut crate::incremental::Session>,
 ) -> Outcome {
     // The keys are of the program as written (`incremental::Session::keys`).
-    let keyer = incr.as_ref().map(|_| crate::incremental::Keyer::new(p, t));
+    // The touch audit compares each definition's touches with its key.
+    let keyer = (incr.is_some() || crate::touch::file().is_some())
+        .then(|| crate::incremental::Keyer::new(p, t));
     let view = prepare(p, t);
     let t = &view;
     let prog = prog_of(p, t);
@@ -9539,6 +9578,7 @@ fn verify_pass(
             }
             continue;
         }
+        crate::touch::begin();
         let mut enc = Enc::new(&prog, path, &d.mod_path);
         let header = header(seed);
         // Definitional axioms of revealed spec fns, filtered per obligation.
@@ -9553,8 +9593,9 @@ fn verify_pass(
             (Some(None), _) => continue,
             (Some(Some(job)), _) => {
                 for u in prog.revealed(path, d.f, &d.mod_path) {
-                    let (ax, parts) = prog.axiom(&u);
-                    axioms.push((spec_key(&u, t), ax));
+                    let key = spec_key(&u, t);
+                    let (ax, parts) = crate::touch::deferred(&key, || prog.axiom(&u));
+                    axioms.push((key, ax));
                     axiom_parts.extend(parts);
                 }
                 enc.entry_params(d.f);
@@ -9581,16 +9622,18 @@ fn verify_pass(
             // executable function's against its contract.
             (None, FnKind::Proof) => {
                 for u in prog.revealed(path, d.f, &d.mod_path) {
-                    let (ax, parts) = prog.axiom(&u);
-                    axioms.push((spec_key(&u, t), ax));
+                    let key = spec_key(&u, t);
+                    let (ax, parts) = crate::touch::deferred(&key, || prog.axiom(&u));
+                    axioms.push((key, ax));
                     axiom_parts.extend(parts);
                 }
                 enc.proof_body(d.f);
             }
             (None, FnKind::Exec) => {
                 for u in prog.revealed(path, d.f, &d.mod_path) {
-                    let (ax, parts) = prog.axiom(&u);
-                    axioms.push((spec_key(&u, t), ax));
+                    let key = spec_key(&u, t);
+                    let (ax, parts) = crate::touch::deferred(&key, || prog.axiom(&u));
+                    axioms.push((key, ax));
                     axiom_parts.extend(parts);
                 }
                 enc.exec_body(d.f);
@@ -10428,7 +10471,11 @@ fn verify_pass(
             rlimit_max,
             backstop,
         };
+        let touches = crate::touch::end(&script);
         let field_reads = fields_read(&script, &enc.roots, &prog);
+        if let (Some(rec), Some(k)) = (&touches, &keyer) {
+            crate::touch::write(path, rec, k, &field_reads, t);
+        }
         if let Some(s) = incr.as_mut() {
             s.stats.encoded.push(path.clone());
             if let Some(h) = &hit {
