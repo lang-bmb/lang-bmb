@@ -488,6 +488,9 @@ tests/verify/pass/generics.bmb
 tests/verify/pass/index_preds.bmb
 tests/verify/pass/inline_contracts.bmb
 tests/verify/pass/invariants.bmb
+tests/verify/pass/key_field_types.bmb
+tests/verify/pass/key_inferred_elements.bmb
+tests/verify/pass/key_valid_elements.bmb
 tests/verify/pass/loop_exits.bmb
 tests/verify/pass/loops.bmb
 tests/verify/pass/mem_moves.bmb
