@@ -34,13 +34,26 @@ construction):
            `Option<std::collections::BTreeMap<i64, i64>>`), `None` in its
            literals: every `&mut` boundary of the struct gets an obligation,
            read or not
+  held     the same through elements and a `Box`: the field is `Vec<I>`
+           (`Vec::new()` in the literals) or `Box<I>` (of a struct that has
+           no literal), and `Vec<std::collections::BTreeMap<i64, i64>>`
+  shape    a field's type changes where an obligation is decided from the
+           type alone, with no leaf of the field in a query: an array gets
+           half its length (an index against the length), a signed integer
+           becomes `u64` and `i8` and an unsigned one `i8` (a shift against
+           the width, a conversion against the range)
+  elem     a field of a struct that is the element type of another struct's
+           `Vec` field becomes `bool`: the element struct may be named only
+           by the type of that field (a `Vec::new()` whose type is inferred)
 
 An edit that does not check is left out (`bmb check`). The check fails when
 an audited run reports a difference (`audit_mismatches` of `--stats`). The
 programs are the groups of the second-solver check (scripts/cross_solver.py:
 corpus, seeds, lib), each of one file; `--per-file` bounds the edits of one
 file (default 24: up to half of them edits of types and
-contracts, the rest spread over the places inside spec fns). BMB is the compiler under test
+contracts, the rest spread over the places inside spec fns), and up to 12
+more of the kinds `held`, `shape` and `elem`, which are few in a file and
+are not to be crowded out. BMB is the compiler under test
 (default target/release/bmb).
 """
 import argparse
@@ -66,6 +79,12 @@ SPEC = re.compile(r"^( +)spec fn \w+(?:<[^>\n]*>)?\(([^\n]*)\) -> [^\n]*\{\n(.*?
 ENSURES = re.compile(r"^ +ensures [^\n]*(?:\n +[^\n{]*)*", re.M)
 INT = re.compile(r"(?<![\w.])(\d+)(?![\w.])")
 RETYPE = {"i64": "i32", "i32": "i64", "u8": "u16", "u16": "u32", "u32": "u64", "u64": "usize", "usize": "u64"}
+# The other signedness: a shift's width and a conversion's range change.
+RESHAPE = {"i8": "u64", "i16": "u64", "i32": "u64", "i64": "u64",
+           "u8": "i8", "u16": "i8", "u32": "i8", "u64": "i8", "usize": "i8"}
+ARRAY = re.compile(r"^\[(.+); (\d+)\]$")
+# Kept beside the other edits of a file (`chosen`).
+EXTRA = ("held", "shape", "elem")
 
 
 def with_member(text, name, value="0"):
@@ -126,6 +145,22 @@ def edits(text):
                 out.append(("retype", f"{m.group(2)}.{n}", text[:m.start(4)] + to + text[m.end(4):]))
             out.append(("rename", f"{m.group(2)}.{n}",
                         re.sub(rf"(?<=\.){re.escape(n)}\b(?!\()|(?<![\w.]){re.escape(n)}(?=: )", n + "_r", text)))
+            # Decided from the declared type alone (ADR-0174).
+            arr = ARRAY.match(ty)
+            to = None
+            if arr and int(arr.group(2)) >= 2:
+                to = f"[{arr.group(1)}; {int(arr.group(2)) // 2}]"
+            elif ty in RESHAPE:
+                to = RESHAPE[ty]
+            # A signed integer also becomes the narrowest one.
+            for to in [to] + (["i8"] if ty in ("i16", "i32", "i64") else []):
+                if to:
+                    decl = ", ".join(fs[:k] + [f"{n}: {to}"] + fs[k + 1:])
+                    out.append(("shape", f"{m.group(2)}.{n}: {to}", text[:m.start(4)] + decl + text[m.end(4):]))
+            # The element struct of another struct's `Vec` field.
+            if ty in RETYPE and re.search(rf": Vec<{re.escape(m.group(2))}>", text):
+                decl = ", ".join(fs[:k] + [f"{n}: bool"] + fs[k + 1:])
+                out.append(("elem", f"{m.group(2)}.{n}: bool", text[:m.start(4)] + decl + text[m.end(4):]))
     # A field whose type holds an invariant: every `&mut` boundary of the
     # struct gets an obligation, read or not (ADR-0172). Of a struct of the
     # file with an invariant, and of one of the standard library.
@@ -140,6 +175,20 @@ def edits(text):
                                m.group(2), "None")
             if more:
                 out.append(("valid", f"{m.group(2)} holds {i}", more))
+                break
+    # The same through a `Vec`'s elements and a `Box`'s content. A `Box`
+    # has no value that fits every struct: only where no literal is written.
+    through = [(i, f"Vec<{i}>", "Vec::new()") for i in INVARIANT.findall(text)]
+    through += [(i, f"Box<{i}>", "zz_no_value") for i in INVARIANT.findall(text)]
+    through.append(("std", "Vec<std::collections::BTreeMap<i64, i64>>", "Vec::new()"))
+    for i, ty, value in through:
+        for m in plain:
+            if m.group(2) == i:
+                continue
+            more = with_member(text[:m.start(4)] + m.group(4) + f", zz_added: {ty}" + text[m.end(4):],
+                               m.group(2), value)
+            if more:
+                out.append(("held", f"{m.group(2)} holds {ty}", more))
                 break
     sibling = {}
     for names in structs.values():
@@ -188,8 +237,9 @@ def spread(xs, n):
 def chosen(es, n):
     """At most n edits of a file: half for the edits of types and contracts,
     which are few, and the rest for the edits inside spec fns."""
-    few = spread([e for e in es if e[0] != "spec"], n // 2)
-    return few + spread([e for e in es if e[0] == "spec"], n - len(few))
+    few = spread([e for e in es if e[0] != "spec" and e[0] not in EXTRA], n // 2)
+    extra = spread([e for e in es if e[0] in EXTRA], 12)
+    return few + spread([e for e in es if e[0] == "spec"], n - len(few)) + extra
 
 
 def audit_file(bmb, f, per_file, work):

@@ -388,6 +388,13 @@ impl<'p> Ids<'p> {
         })
     }
 
+    /// Whether `path` is a data type of the program: one a key refers to
+    /// by a number and reads the declaration of. A system type
+    /// (`std::io::Error`) is not: its declaration is the compiler's.
+    pub(crate) fn has_type(&self, path: &str) -> bool {
+        self.ents.contains_key(&Key::Type(path.to_string()))
+    }
+
     /// Whether `path` is a struct of the program.
     pub(crate) fn is_struct(&self, path: &str) -> bool {
         matches!(

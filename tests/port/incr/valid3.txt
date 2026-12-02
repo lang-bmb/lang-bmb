@@ -1,0 +1,25 @@
+#[summary("A struct passed by `&mut` whose declaration gains a field that holds a type with an invariant, through a `Vec`'s elements and a `Box`'s content")]
+mod ve {
+    #[invariant(even)]
+    struct Even { n: u32 }
+
+    spec fn even(e: &Even) -> bool {
+        e.n % 2 == 0
+    }
+
+    struct Printer { out: u32, lens: u32, names: Box<Even> }
+
+    #[effects(pure)]
+    fn bump(p: &mut Printer) -> () {
+        if p.out < 100 {
+            p.out = p.out + 1;
+        }
+    }
+
+    #[effects(pure)]
+    fn maybe(p: &mut Printer, b: bool) -> () {
+        if b {
+            bump(p);
+        }
+    }
+}

@@ -261,6 +261,10 @@ fn cached_with(
     ((output, ir, checks, map), stats)
 }
 
+fn set_of(v: &[&str]) -> BTreeSet<String> {
+    v.iter().map(|s| s.to_string()).collect()
+}
+
 fn set(v: &[String]) -> BTreeSet<String> {
     v.iter().cloned().collect()
 }
@@ -1189,6 +1193,186 @@ mod iv {
     assert!(run(BASE).ok);
     let (_, stats) = audited(&files(&held), &dir);
     assert!(stats.audit_mismatches.is_empty(), "{stats:?}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// The encoder decides an obligation from a field's declared type with no
+/// constant of the field in the script: an index against an array's
+/// length, a shift against a width, a conversion against a range. The key
+/// holds the type of every field its texts name (ADR-0174), also of a
+/// struct the definition's text does not name and of a literal's field;
+/// before, the three functions were reused as verified after the edit.
+#[test]
+fn a_field_type_that_decides_an_obligation_is_in_the_key() {
+    const BASE: &str = r#"#[summary("field types")]
+mod u {
+    struct L { n: i64, m: i64 }
+
+    struct S { w: [i64; 4], n: i64, k: i32, z: i64 }
+
+    struct T { a: i64, s: S }
+
+    #[effects(pure)]
+    fn convert(s: &S) -> i64 {
+        s.k as i64
+    }
+
+    #[effects(pure)]
+    fn convert_in(t: &T) -> i64 {
+        t.s.k as i64
+    }
+
+    #[effects(pure)]
+    fn index(s: &S) -> i64 {
+        s.w[3]
+    }
+
+    #[effects(pure)]
+    fn index_in(t: &T) -> i64 {
+        t.s.w[3]
+    }
+
+    #[effects(pure)]
+    fn literal() -> L {
+        L { n: 1 << 40, m: 0 }
+    }
+
+    #[effects(pure)]
+    fn shift(s: &S) -> bool {
+        s.n << 40 == 0
+    }
+
+    #[effects(pure)]
+    fn shift_in(t: &T) -> bool {
+        t.s.n << 40 == 0
+    }
+}
+"#;
+    let dir = tmp("field-types");
+    let run = |text: &str| verify_cached(&files(text), &dir);
+    assert!(run(BASE).ok);
+    // A field no text names: its type changes no key.
+    let out = run(&BASE.replace("z: i64 }", "z: i32 }"));
+    assert!(out.ok, "{}", out.output);
+    assert!(out.incr.encoded.is_empty(), "{:?}", out.incr.encoded);
+    // The three types the obligations are decided from.
+    let edits = [
+        (
+            "w: [i64; 4]",
+            "w: [i64; 2]",
+            vec!["u::index", "u::index_in"],
+        ),
+        ("n: i64, k", "n: i32, k", vec!["u::shift", "u::shift_in"]),
+        ("k: i32", "k: u64", vec!["u::convert", "u::convert_in"]),
+        ("L { n: i64", "L { n: i32", vec!["u::literal"]),
+    ];
+    for (from, to, defs) in edits {
+        assert!(run(BASE).ok);
+        let edited = BASE.replace(from, to);
+        assert_ne!(edited, BASE, "{from}");
+        let out = run(&edited);
+        let fresh = bmb::verify_sources(&files(&edited));
+        assert_eq!(out.output, fresh.output, "{to}");
+        assert_eq!(failed_defs(&out.output), set_of(&defs), "{to}");
+        // Only the definitions that name the field are proved again.
+        assert_eq!(set(&out.incr.encoded), set_of(&defs), "{to}");
+        assert!(run(BASE).ok);
+        let (_, stats) = audited(&files(&edited), &dir);
+        assert!(stats.audit_mismatches.is_empty(), "{to}: {stats:?}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// The validity of a struct's whole declaration goes through the elements
+/// of a `Vec` and the content of a `Box` as the encoder's view of the
+/// types does (a `Vec` is a slice, a `Box` its value): the key's walk over
+/// the declarations as written stopped at both, and a caller of `bump`
+/// was reused with no obligation where a fresh proof has one (ADR-0174).
+#[test]
+fn validity_reaches_the_elements_of_a_vec_and_a_box() {
+    const BASE: &str = r#"#[summary("validity")]
+mod iv {
+    #[invariant(even)]
+    struct Even { n: u32 }
+
+    spec fn even(e: &Even) -> bool {
+        e.n % 2 == 0
+    }
+
+    struct Printer { out: u32, lens: u32 }
+
+    #[effects(pure)]
+    fn bump(p: &mut Printer) -> () {
+        if p.out < 100 {
+            p.out = p.out + 1;
+        }
+    }
+
+    #[effects(pure)]
+    fn maybe(p: &mut Printer, b: bool) -> () {
+        if b {
+            bump(p);
+        }
+    }
+}
+"#;
+    let dir = tmp("valid-elements");
+    let run = |text: &str| verify_cached(&files(text), &dir);
+    for ty in ["Vec<Even>", "Box<Even>", "Vec<Box<Even>>"] {
+        assert!(run(BASE).ok);
+        let held = BASE.replace("lens: u32 }", &format!("lens: u32, names: {ty} }}"));
+        let out = run(&held);
+        let fresh = bmb::verify_sources(&files(&held));
+        assert_eq!(out.output, fresh.output, "{ty}");
+        assert!(
+            set(&out.incr.encoded).contains("iv::maybe"),
+            "{ty}: {:?}",
+            out.incr.encoded
+        );
+        assert!(run(BASE).ok);
+        let (_, stats) = audited(&files(&held), &dir);
+        assert!(stats.audit_mismatches.is_empty(), "{ty}: {stats:?}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// The element struct of a `Vec::new()` whose type comes from a literal's
+/// field: its leaves are in the script (constants rooted at `vec`) though
+/// the definition's text does not name the struct. The key reaches it
+/// through the field the literal names (ADR-0174).
+#[test]
+fn the_element_struct_of_an_inferred_vec_is_in_the_key() {
+    const BASE: &str = r#"#[summary("elements")]
+mod u {
+    struct Job { a: i64, b: i64 }
+
+    struct Opts { jobs: Vec<Job>, n: i64 }
+
+    #[effects(alloc)]
+    fn mk(n: i64) -> (r: i64)
+        ensures r == n,
+    {
+        let o: Opts = Opts { jobs: Vec::new(), n: n };
+        assert(forall|i: usize| i < o.jobs.len() ==> #[trigger] o.jobs[i].a == o.jobs[i].a);
+        o.n
+    }
+}
+"#;
+    let dir = tmp("inferred-elements");
+    let run = |text: &str| verify_cached(&files(text), &dir);
+    assert!(run(BASE).ok);
+    let edited = BASE.replace("a: i64", "a: bool");
+    let out = run(&edited);
+    assert!(out.ok, "{}", out.output);
+    assert_eq!(out.incr.encoded, ["u::mk"]);
+    assert!(run(BASE).ok);
+    let (_, stats) = audited(&files(&edited), &dir);
+    assert!(stats.audit_mismatches.is_empty(), "{stats:?}");
+    // A field of the element no text names: reused.
+    assert!(run(BASE).ok);
+    let out = run(&BASE.replace("b: i64 }", "b: bool }"));
+    assert!(out.ok, "{}", out.output);
+    assert!(out.incr.encoded.is_empty(), "{:?}", out.incr.encoded);
     let _ = fs::remove_dir_all(&dir);
 }
 

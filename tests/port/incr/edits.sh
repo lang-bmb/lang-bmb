@@ -9,7 +9,14 @@
 # the lint's first verification through the same cache; then two programs
 # twice each, where a spec fn the caller sees only by name comes to read
 # another field (plain, then generic: the caller is proved again and
-# fails). After each run the
+# fails); then three programs whose proofs read more of a type than the
+# constants of their queries say (ADR-0174), each first as it is and then
+# edited: the declared types of fields that decide an index, a shift and a
+# conversion (the three change at once and their readers fail; then a
+# field no text names, whose readers are reused), a struct that gains a
+# field whose elements, then whose `Box`, hold a type with an invariant,
+# and the element struct of a `Vec::new()` with an inferred type (a field
+# the queries read, then one they do not). After each run the
 # cache file is copied with its second line, which names the compiler
 # build, as `id -`; the file left in the cache is masked the same way.
 #   edits.sh BMB DIR
@@ -37,6 +44,10 @@ cp "$dir/callee.txt" edit.bmb
 run lint --cache cache --select W0902,W0905 edit.bmb
 run lint --cache cache --select W0902,W0905 edit.bmb
 for step in leaves1 leaves2 leaves3 leaves4; do
+  cp "$dir/$step.txt" edit.bmb
+  run verify --cache cache --stats "$n.$step.stats" edit.bmb
+done
+for step in fields1 fields2 fields1 fields3 valid1 valid2 valid1 valid3 elems1 elems2 elems1 elems3; do
   cp "$dir/$step.txt" edit.bmb
   run verify --cache cache --stats "$n.$step.stats" edit.bmb
 done

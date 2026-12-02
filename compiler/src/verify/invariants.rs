@@ -27,6 +27,13 @@ use super::*;
 /// The types a value of `t` directly holds (fields, payloads, elements,
 /// what a reference points to), in the encoder's view.
 fn holds(t: &TypeKind, tb: &Tables) -> Vec<TypeKind> {
+    // A type as written: the encoder's view has neither (`Tables::
+    // slice_view`: a `Vec` is a slice, a `Box` its value), and a proof key
+    // asks of the declarations as written (`invariants_reached`). The walk
+    // goes through both, so it gives one answer for a type in either form.
+    if let TypeKind::Vec(e) | TypeKind::Box(e) = t {
+        return vec![e.kind.clone()];
+    }
     if is_array(t) {
         return vec![elem_ty(t)];
     }

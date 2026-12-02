@@ -7741,8 +7741,29 @@ impl<'p> Prog<'p> {
         if let Some(m) = self.param_types.borrow().as_ref() {
             return m.clone();
         }
+        let m = self.param_roots_of(|_| true);
+        *self.param_types.borrow_mut() = Some(m.clone());
+        m
+    }
+
+    /// Touch audit: `param_roots` over the spec fns that `script` names
+    /// alone. A bound leaf `x!p.f` is a parameter of a spec fn whose
+    /// definition the script holds, so these are the parameters it can be
+    /// a leaf of; the key keeps the wider answer of `param_roots`.
+    fn param_roots_in(&self, script: &str) -> ParamTypes {
+        self.param_roots_of(|path| {
+            self.defs[path].f.kind == FnKind::Spec
+                && self.t.fns.contains_key(path)
+                && script.contains(&spec_key(path, self.t))
+        })
+    }
+
+    fn param_roots_of(&self, of: impl Fn(&str) -> bool) -> ParamTypes {
         let mut m: ParamTypes = BTreeMap::new();
         for (path, d) in &self.defs {
+            if !of(path) {
+                continue;
+            }
             // An instance's signature is taken both as written and with
             // its type arguments: more candidates only widen what is read.
             let known = self
@@ -7769,7 +7790,6 @@ impl<'p> Prog<'p> {
                 }
             }
         }
-        *self.param_types.borrow_mut() = Some(m.clone());
         m
     }
 
@@ -8739,6 +8759,39 @@ enum Root {
     Elems(TypeKind),
 }
 
+/// The paths of the types that the types of `roots` name (through
+/// references, elements, `Box` contents and type arguments), of the bases
+/// `script` names a constant from (`base@n`, `base.f@n`): the types the
+/// constants of a definition's queries start from. A proof key must reach
+/// each of them that the program declares (`incremental::Keyer::full`). A
+/// base the encoder made constants for that no query reads is left out: a
+/// value's constants are made for every leaf, read or not.
+fn root_types(roots: &BTreeMap<String, Vec<Root>>, script: &str) -> BTreeSet<String> {
+    fn named(t: &TypeKind, out: &mut BTreeSet<String>) {
+        match t {
+            TypeKind::Named { path, args } => {
+                out.insert(path.join("::"));
+                args.iter().for_each(|a| named(&a.kind, out));
+            }
+            TypeKind::Array(e, _) | TypeKind::Slice(e) | TypeKind::Vec(e) | TypeKind::Box(e) => {
+                named(&e.kind, out)
+            }
+            TypeKind::Ref { inner, .. } => named(&inner.kind, out),
+            _ => {}
+        }
+    }
+    let mut out = BTreeSet::new();
+    for (base, rs) in roots {
+        if script.contains(&format!("|{base}.")) || script.contains(&format!("|{base}@")) {
+            for r in rs {
+                let (Root::Val(t) | Root::Elems(t)) = r;
+                named(t, &mut out);
+            }
+        }
+    }
+    out
+}
+
 /// The fields of structs that the queries of a definition read
 /// (ADR-0164 decision 3): by struct path, the declaration positions.
 #[derive(Clone, Debug, PartialEq)]
@@ -8797,6 +8850,16 @@ fn walk_fields(t: &TypeKind, segs: &[&str], tb: &Tables, out: &mut Vec<(String, 
 /// (`T::V.0` and a path) is a leaf of that payload. Symbols of type
 /// parameters (`'K.le`) name no field.
 fn fields_read(script: &str, roots: &BTreeMap<String, Vec<Root>>, prog: &Prog) -> FieldReads {
+    fields_read_by(script, roots, prog, prog.param_roots())
+}
+
+/// `fields_read` with the parameters a bound leaf is tried from.
+fn fields_read_by(
+    script: &str,
+    roots: &BTreeMap<String, Vec<Root>>,
+    prog: &Prog,
+    params: ParamTypes,
+) -> FieldReads {
     let tb = prog.t;
     let mut syms: BTreeSet<&str> = BTreeSet::new();
     let mut rest = script;
@@ -8811,7 +8874,6 @@ fn fields_read(script: &str, roots: &BTreeMap<String, Vec<Root>>, prog: &Prog) -
         rest = &rest[a + b + 2..];
     }
     let mut out: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
-    let params = prog.param_roots();
     let payloads = prog.payload_types();
     for s in syms {
         let s = s.strip_suffix("!ext").unwrap_or(s);
@@ -10473,8 +10535,12 @@ fn verify_pass(
         };
         let touches = crate::touch::end(&script);
         let field_reads = fields_read(&script, &enc.roots, &prog);
+        let root_types = root_types(&enc.roots, &script);
         if let (Some(rec), Some(k)) = (&touches, &keyer) {
-            crate::touch::write(path, rec, k, &field_reads, t);
+            // What the script's symbols can go through, with a bound leaf
+            // tried from the spec fns the script names alone.
+            let named = fields_read_by(&script, &enc.roots, &prog, prog.param_roots_in(&script));
+            crate::touch::write(path, rec, k, &field_reads, &named, &root_types, t);
         }
         if let Some(s) = incr.as_mut() {
             s.stats.encoded.push(path.clone());
@@ -10484,7 +10550,15 @@ fn verify_pass(
             if !t.may_untrusted.contains(path)
                 && let Some(k) = &keyer
             {
-                s.proof_record(&status, d.f, &def_proved, &script, k, &field_reads);
+                s.proof_record(
+                    &status,
+                    d.f,
+                    &def_proved,
+                    &script,
+                    k,
+                    &field_reads,
+                    &root_types,
+                );
             }
         }
         statuses.push(status);

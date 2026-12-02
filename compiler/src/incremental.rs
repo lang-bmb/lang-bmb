@@ -37,8 +37,9 @@
 //! with the parameter leaves its SMT function takes (`verify::SpecDecls`:
 //! a query passes those leaves and no others, ADR-0164, so a hidden body
 //! that comes to read another field changes its callers' keys, ADR-0165), a
-//! type's declaration (of a struct, the fields the queries read: `Keyer`,
-//! ADR-0170), a trait method's declaration and the functions that
+//! type's declaration (of a struct, the fields the queries read and the
+//! fields the key's own texts name: `Keyer`, ADR-0170, ADR-0174), a trait
+//! method's declaration and the functions that
 //! define it. Nameless texts are the identity printer's (`identity::Ids`:
 //! binders by position, fields and variants by declaration position,
 //! built-ins by name), so two versions give `D` the same key exactly when
@@ -839,7 +840,16 @@ enum Ref {
 struct Numbering {
     at: RefCell<BTreeMap<Ref, usize>>,
     order: RefCell<Vec<Ref>>,
+    /// The fields the texts written so far name by position, by struct
+    /// path (`Resolve::field`).
+    named: RefCell<Fields>,
+    /// A text names a field of a struct that is not known
+    /// (`Resolve::field_unknown`).
+    unknown: Cell<bool>,
 }
+
+/// Fields of structs, by struct path: the declaration positions.
+type Fields = BTreeMap<String, BTreeSet<usize>>;
 
 impl Numbering {
     fn number(&self, r: Ref) -> usize {
@@ -866,6 +876,20 @@ impl Resolve for Numbering {
             "@{}",
             self.number(Ref::Method(trait_path.into(), name.into()))
         )
+    }
+    fn field(&self, ty: &str, at: usize) {
+        let mut named = self.named.borrow_mut();
+        match named.get_mut(ty) {
+            Some(s) => {
+                s.insert(at);
+            }
+            None => {
+                named.insert(ty.to_string(), BTreeSet::from([at]));
+            }
+        }
+    }
+    fn field_unknown(&self) {
+        self.unknown.set(true);
     }
 }
 
@@ -936,6 +960,24 @@ struct ByFields<'a> {
     /// Touch audit only (`Keyer::holds`): what the key holds of each item
     /// it reaches.
     held: Option<RefCell<Holds>>,
+    /// With `Masks::Found`: the fields the key's own texts name, found by
+    /// an earlier pass over them (`Keyer::full`); the key holds them with
+    /// the fields the encoding read.
+    named: &'a Fields,
+    /// With `Masks::Found`: every struct whole.
+    all: bool,
+    /// What this pass found (`Pass`).
+    found: RefCell<Pass>,
+}
+
+/// What one writing of a key's texts found: the fields they name, whether
+/// one names a field of a struct that is not known, and the data types the
+/// key reaches.
+#[derive(Default)]
+struct Pass {
+    named: Fields,
+    unknown: bool,
+    reached: BTreeSet<String>,
 }
 
 /// The validity of a declaration (`verify::invariants_reached`): the
@@ -955,6 +997,9 @@ pub struct Holds {
     pub defs: BTreeMap<String, String>,
     /// The trait methods it reaches, `trait::name`.
     pub methods: BTreeSet<String>,
+    /// Every struct is whole because a type the proof read was not among
+    /// the types the key reached by fields (`Keyer::full`).
+    pub widened: bool,
 }
 
 fn nameless_reads(
@@ -1020,11 +1065,20 @@ fn nameless_reads(
                         return "struct ?\n".into();
                     }
                     (Masks::Found(crate::verify::FieldReads::All), _) => None,
-                    (Masks::Found(crate::verify::FieldReads::Fields(m)), _) => match m.get(p) {
-                        Some(s) if s.contains(&crate::verify::WHOLE) => None,
-                        Some(s) => Some(s.clone()),
-                        None => Some(BTreeSet::new()),
-                    },
+                    (Masks::Found(crate::verify::FieldReads::Fields(_)), _) if fields.all => None,
+                    (Masks::Found(crate::verify::FieldReads::Fields(m)), _) => {
+                        // The fields the script reads and the fields the
+                        // key's texts name (ADR-0174). Every field: the
+                        // declaration whole, as where the script reads
+                        // every field (`verify::fields_read`).
+                        let mut s = m.get(p).cloned().unwrap_or_default();
+                        s.extend(fields.named.get(p).into_iter().flatten().copied());
+                        if s.contains(&crate::verify::WHOLE) || k.every_field(p, &s) {
+                            None
+                        } else {
+                            Some(s)
+                        }
+                    }
                     (Masks::Stored(m), Some(at)) => {
                         m.get(&at).cloned().unwrap_or(Some(BTreeSet::new()))
                     }
@@ -1115,6 +1169,19 @@ fn nameless_reads(
     members.sort();
     let members: Vec<String> = members.iter().map(|k| format!("@{k}")).collect();
     out.push_str(&format!("component {}\n", members.join(" ")));
+    *fields.found.borrow_mut() = Pass {
+        named: n.named.take(),
+        unknown: n.unknown.get(),
+        reached: n
+            .order
+            .borrow()
+            .iter()
+            .filter_map(|r| match r {
+                Ref::Item(Key::Type(p)) => Some(p.clone()),
+                _ => None,
+            })
+            .collect(),
+    };
     out
 }
 
@@ -1156,7 +1223,9 @@ fn valid_line(v: Option<&(Vec<String>, bool)>, res: &dyn Resolve) -> String {
 /// place of the mark. A lookup finds the entry by the bucket, computes the
 /// full key of the current program from the entry's fields, and reuses the
 /// entry when the two are the same. A field that was not read is in neither
-/// key: adding one, or changing its type, reuses the proof. Read whole, as
+/// key: adding one, or changing its type, reuses the proof. A field the
+/// key's own texts name is read, in the script or not: an obligation can be
+/// decided from its declared type alone (`Keyer::full`, ADR-0174). Read whole, as
 /// before: recursive structs, structs with an invariant, and the types
 /// those name. A struct inside an enum is read whole where a query declares
 /// the enum's datatype, which comes with every selector
@@ -1327,12 +1396,30 @@ impl<'p> Keyer<'p> {
 
     /// `key`, and whether a struct was written as a mark.
     fn key_marked(&self, path: &str, masks: Masks) -> (String, BTreeMap<usize, Mask>, bool) {
+        let none = Fields::new();
+        let (key, fields) = self.write(path, masks, &none, false, false);
+        (key, fields.used.into_inner(), fields.marked.get())
+    }
+
+    /// The key of `path` written once: its digest and what the writing
+    /// used and found.
+    fn write<'a>(
+        &'a self,
+        path: &str,
+        masks: Masks<'a>,
+        named: &'a Fields,
+        all: bool,
+        held: bool,
+    ) -> (String, ByFields<'a>) {
         let fields = ByFields {
             whole: &self.whole,
             masks,
             used: RefCell::default(),
             marked: Cell::new(false),
-            held: None,
+            held: held.then(RefCell::default),
+            named,
+            all,
+            found: RefCell::default(),
         };
         let mut pk = self.head.clone();
         section(
@@ -1340,25 +1427,114 @@ impl<'p> Keyer<'p> {
             "reads",
             &nameless_reads(self, path, &self.comp(path), &self.uses(path), &fields),
         );
-        (
-            crate::sha256::hex(pk.as_bytes()),
-            fields.used.into_inner(),
-            fields.marked.get(),
-        )
+        (crate::sha256::hex(pk.as_bytes()), fields)
+    }
+
+    /// Whether `s` holds every field of struct `ty` (and the struct has
+    /// one).
+    fn every_field(&self, ty: &str, s: &BTreeSet<usize>) -> bool {
+        match self.t.adts.get(ty).map(|a| &a.kind) {
+            Some(crate::check::AdtKind::Struct(fs)) => {
+                !fs.is_empty() && (0..fs.len()).all(|k| s.contains(&k))
+            }
+            _ => false,
+        }
+    }
+
+    /// The full key of `path` for the fields `reads` of an encoding, with
+    /// the fields read of each struct it reaches (by the key's numbers);
+    /// `held`: also what it holds, by path (the touch audit).
+    ///
+    /// **The fields a key's texts name (ADR-0174).** The key's texts name
+    /// fields by declaration position: the definition's own text, its
+    /// callees' contracts, the bodies of the spec fns revealed to it. The
+    /// encoder decides obligations from the declared type of such a field
+    /// (an index against an array's length, a shift against a width, a
+    /// conversion against a range) without a constant of the field in the
+    /// script, so the script alone does not say the field was read. The
+    /// printer that writes a position reports the struct and the position
+    /// (`fmt::Resolve::field`, from the checker's expression types, which
+    /// the encoder reads too), and the key holds those fields with the
+    /// ones the script names. Naming a field brings its type's text, which
+    /// may reach further types and texts, so the texts are written until
+    /// nothing new is named.
+    ///
+    /// **Where that is not enough, wider.** When a type a constant of the
+    /// script starts from (`roots`, `verify::root_types`) or a struct with a
+    /// named field is a type of the program and not among the types the key
+    /// reaches, every struct is whole. `None` when such a type is not
+    /// reached even then, or when a text names a field of a struct the
+    /// expression types do not give: the definition has no key that holds
+    /// what its proof read, and nothing is stored for it.
+    fn full_held(
+        &self,
+        path: &str,
+        reads: &crate::verify::FieldReads,
+        roots: &BTreeSet<String>,
+        held: bool,
+    ) -> Option<(String, BTreeMap<usize, Mask>, Holds)> {
+        let mut named = Fields::new();
+        let mut all = false;
+        loop {
+            let (key, fields) = self.write(path, Masks::Found(reads), &named, all, held);
+            let found = fields.found.take();
+            let used = fields.used.take();
+            let mut holds = fields.held.as_ref().map(RefCell::take).unwrap_or_default();
+            holds.widened = all;
+            if found.unknown {
+                return None;
+            }
+            let mut grew = false;
+            for (ty, at) in &found.named {
+                let s = named.entry(ty.clone()).or_default();
+                for k in at {
+                    grew |= s.insert(*k);
+                }
+            }
+            if grew && !all {
+                continue;
+            }
+            let reached = |ty: &String| !self.ids.has_type(ty) || found.reached.contains(ty);
+            if roots.iter().all(reached) && named.keys().all(reached) {
+                return Some((key, used, holds));
+            }
+            if all {
+                return None;
+            }
+            all = true;
+        }
+    }
+
+    /// `full_held` without what the key holds by path.
+    pub fn full(
+        &self,
+        path: &str,
+        reads: &crate::verify::FieldReads,
+        roots: &BTreeSet<String>,
+    ) -> Option<(String, BTreeMap<usize, Mask>)> {
+        self.full_held(path, reads, roots, false)
+            .map(|(key, used, _)| (key, used))
     }
 
     /// Touch audit (`crate::touch`): what the full key of `path`, for the
-    /// fields `reads` of an encoding, holds of each item it reaches.
-    pub fn holds(&self, path: &str, reads: &crate::verify::FieldReads) -> Holds {
-        let fields = ByFields {
-            whole: &self.whole,
-            masks: Masks::Found(reads),
-            used: RefCell::default(),
-            marked: Cell::new(false),
-            held: Some(RefCell::default()),
-        };
-        nameless_reads(self, path, &self.comp(path), &self.uses(path), &fields);
-        fields.held.map(RefCell::into_inner).unwrap_or_default()
+    /// fields `reads` of an encoding and the types `roots` its constants
+    /// start from, holds of each item it reaches; `None` when the
+    /// definition has no key (`full`).
+    pub fn holds(
+        &self,
+        path: &str,
+        reads: &crate::verify::FieldReads,
+        roots: &BTreeSet<String>,
+    ) -> Option<Holds> {
+        self.full_held(path, reads, roots, true).map(|x| x.2)
+    }
+
+    /// Touch audit: whether `ty` is a data type of the program, which a key
+    /// reads the declaration of. A system type (`std::io::Error`) is
+    /// declared by the compiler: no program changes it, and a cache file is
+    /// read only by the build that wrote it.
+    pub fn declares(&self, ty: &str) -> bool {
+        self.ids.has_type(ty)
     }
 
     /// Touch audit: every type the declaration of `ty` reaches through
@@ -1874,6 +2050,7 @@ impl Session {
     }
 
     /// Stores the result of a fully proved definition.
+    #[allow(clippy::too_many_arguments)]
     pub fn proof_record(
         &mut self,
         status: &FnStatus,
@@ -1882,6 +2059,7 @@ impl Session {
         script: &str,
         keyer: &Keyer,
         reads: &crate::verify::FieldReads,
+        roots: &BTreeSet<String>,
     ) {
         // A result the backstop shaped is the machine's, not the program's: proved again next time.
         if status.failed != 0 || status.backstop != 0 {
@@ -1891,7 +2069,10 @@ impl Session {
         else {
             return;
         };
-        let (full, masks) = keyer.key(&status.path, Masks::Found(reads));
+        // No key holds what this proof read: proved again next time.
+        let Some((full, masks)) = keyer.full(&status.path, reads, roots) else {
+            return;
+        };
         let payload = format!(
             "{} {} {} {} {} {full} {}",
             status.obligations,

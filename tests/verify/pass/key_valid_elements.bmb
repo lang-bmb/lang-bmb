@@ -1,0 +1,25 @@
+#[summary("The validity of a struct's whole declaration reaches the elements of a `Vec` and the content of a `Box`: a field added that holds a type with an invariant gives every `&mut` boundary an obligation (ADR-0172, ADR-0174)")]
+mod kve {
+    #[invariant(even)]
+    struct Even { n: u32 }
+
+    struct Printer { out: u32, lens: u32 }
+
+    #[effects(pure)]
+    fn bump(p: &mut Printer) -> () {
+        if p.out < 100 {
+            p.out = p.out + 1;
+        }
+    }
+
+    spec fn even(e: &Even) -> bool {
+        e.n % 2 == 0
+    }
+
+    #[effects(pure)]
+    fn maybe(p: &mut Printer, b: bool) -> () {
+        if b {
+            bump(p);
+        }
+    }
+}

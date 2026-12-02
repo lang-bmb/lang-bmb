@@ -11,10 +11,17 @@ read (`variants`, `recursive`, `invariants`, `spec-leaves`, `fields` with
 the function that asked, and `datatype`: a query declares the type's
 datatype), what the definition's full proof key holds of
 each of them, the touches the key does not cover (`uncovered`), the fields
-the encoder found by name that the key does not hold (`fields_unheld`: no
-constant of them is in the script), and the types the key holds whole by
-its static rule of which the encoder asked nothing but fields
-(`whole_untouched`).
+the encoder found by name that the key does not hold (`fields_unheld`), and
+the types the key holds whole by its static rule of which the encoder asked
+nothing but fields (`whole_untouched`). A row also says when the key holds
+every struct whole because a type the proof read was not among the types it
+reached by fields (`widened`), and a definition that has no key at all, so
+that nothing is stored for it, has a row that says only that (`no_key`).
+
+A key holds the type of every field its own texts name (ADR-0174), and the
+encoder finds a field by name only in a text the key holds. So
+`fields_unheld` must be empty: a field in it is one whose declared type
+decided an obligation without being in the key.
 
 The programs, each proved with the variable set:
 
@@ -35,7 +42,8 @@ per program. Printed: the totals per group and overall (definitions,
 touches by kind, `fields` touches by calling function), every `uncovered`
 row, every `fields` touch of a type the key does not reach, and the
 `whole_untouched` counts. The exit code is 1 when a run did not write its
-rows; an `uncovered` row is a finding to read, not a failure.
+rows or a row has a field in `fields_unheld`; an `uncovered` row is a
+finding to read, not a failure.
 BMB is the compiler under test (default target/release/bmb).
 """
 import argparse
@@ -125,10 +133,17 @@ class Totals:
         self.whole_untouched_defs = 0
         self.whole_held = 0                     # (def, type) pairs held whole by the rule
         self.whole_asked = collections.Counter()    # those pairs by the properties asked of the type
+        self.no_key = []                        # definitions nothing is stored for
+        self.widened = []                       # definitions whose key holds every struct whole
 
     def add(self, program, row):
         self.rows += 1
         self.defs.add((program, row["def"]))
+        if row.get("no_key"):
+            self.no_key.append((program, row["def"]))
+            return
+        if row.get("widened"):
+            self.widened.append((program, row["def"]))
         for t in row["touches"]:
             self.kinds[t["kind"]] += 1
             self.calls[t["kind"]] += t["n"]
@@ -174,6 +189,8 @@ class Totals:
         self.unnamed_revealed += o.unnamed_revealed
         self.uncovered += o.uncovered
         self.fields_absent += o.fields_absent
+        self.no_key += o.no_key
+        self.widened += o.widened
         self.whole_untouched_defs += o.whole_untouched_defs
         self.whole_held += o.whole_held
 
@@ -194,6 +211,8 @@ def report(name, t, verbose):
     print(f"fields found by name that the key does not hold: {t.fields_unheld} (definition, struct, field)"
           f" in {t.fields_unheld_defs} definitions, {len(t.unheld_types)} structs")
     print(f"revealed definitions built that no query names (their touches are left out): {t.unnamed_revealed}")
+    print(f"definitions whose key holds every struct whole (a type read was not reached by fields): {len(t.widened)}")
+    print(f"definitions without a key (nothing is stored for them): {len(t.no_key)}")
     structs = sum(n for (_, h), n in t.whole_untouched.items() if "(struct)" in h)
     enums = sum(n for (_, h), n in t.whole_untouched.items() if "(enum)" in h)
     print(f"whole_untouched: {structs + enums} (definition, type) pairs of {t.whole_held} held whole by the rule"
@@ -207,6 +226,9 @@ def report(name, t, verbose):
     print("fields touches by calling function (distinct definition and type; calls):")
     for c, n in sorted(t.callers.items(), key=lambda x: (-x[1], x[0])):
         print(f"  {c:36} {n:8} {t.caller_calls[c]:10}")
+    for what, defs in (("every struct whole", t.widened), ("no key", t.no_key)):
+        for program, d in defs:
+            print(f"  {what}: {program} {d}")
     print("uncovered rows:")
     # Every row is in the files under --out; here, each kind of row once
     # per item, with the definitions that have it.
@@ -277,7 +299,9 @@ def main():
     report("all", all_totals, True)
     for m in missing:
         print(f"touch_audit: {m}")
-    return 1 if missing else 0
+    if all_totals.fields_unheld:
+        print(f"touch_audit: {all_totals.fields_unheld} fields the encoder found by name are in no key")
+    return 1 if missing or all_totals.fields_unheld else 0
 
 
 if __name__ == "__main__":

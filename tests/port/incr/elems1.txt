@@ -1,0 +1,15 @@
+#[summary("The element struct of a `Vec::new()` whose type is inferred from a literal's field")]
+mod el {
+    struct Job { a: i64, b: i64 }
+
+    struct Opts { jobs: Vec<Job>, n: i64 }
+
+    #[effects(alloc)]
+    fn mk(n: i64) -> (r: i64)
+        ensures r == n,
+    {
+        let o: Opts = Opts { jobs: Vec::new(), n: n };
+        assert(forall|i: usize| i < o.jobs.len() ==> #[trigger] o.jobs[i].a == o.jobs[i].a);
+        o.n
+    }
+}

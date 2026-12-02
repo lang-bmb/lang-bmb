@@ -224,3 +224,4 @@ appears as (a), (b), (c), or as (i), (ii), (iii) where the record already used L
 | [0171](0171-a-struct-inside-an-enum-is-whole-where-the-enum-is-read.md) | A struct inside an enum is whole where the enum is read | Accepted |
 | [0172](0172-a-struct-read-by-fields-keeps-the-validity-of-its-whole-declaration.md) | A struct read by fields keeps the validity of its whole declaration | Accepted |
 | [0173](0173-a-stage0-change-the-port-already-matches-carries-its-reason.md) | A stage0 change the port already matches carries its reason | Accepted |
+| [0174](0174-a-proof-key-holds-the-type-of-every-field-its-texts-name.md) | A proof key holds the type of every field its texts name | Accepted |

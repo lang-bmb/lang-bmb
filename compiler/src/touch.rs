@@ -311,9 +311,11 @@ struct Cx<'a> {
     /// The types whose datatype a query declares.
     declared: BTreeSet<&'a str>,
     /// The structs a constant of the script may go through
-    /// (`verify::fields_read`, which takes a bound leaf `x!p.f` for a leaf
-    /// of every parameter named `x` in the program: more than are read);
-    /// `None`: not known, every struct whole.
+    /// (`verify::fields_read_by`, with a bound leaf `x!p.f` tried from the
+    /// parameters named `x` of the spec fns the script names: the key's own
+    /// trace tries every parameter of that name in the program, which is
+    /// wider and would name structs no query reads); `None`: not known,
+    /// every struct whole.
     read: Option<BTreeSet<&'a str>>,
     /// The types below a struct the key holds by fields, with that struct:
     /// its `valid` row stands for the validity of all of them.
@@ -374,25 +376,35 @@ fn covered(kind: &str, path: &str, held: &str, cx: &Cx) -> Result<Option<String>
 }
 
 /// Writes the row of definition `def`: its touches `rec` against `keyer`'s
-/// full key for the fields `reads` (`verify::fields_read`). `unnamed`: the
-/// revealed definitions built that no query names (`end`).
+/// full key for the fields `reads` (`verify::fields_read`) and the types
+/// `roots` its constants start from. `named`: the structs the script's
+/// symbols can go through (`Cx::read`). `unnamed`: the revealed definitions
+/// built that no query names (`end`).
 pub fn write(
     def: &str,
     (rec, unnamed): &(Rec, usize),
     keyer: &crate::incremental::Keyer,
     reads: &crate::verify::FieldReads,
+    named: &crate::verify::FieldReads,
+    roots: &BTreeSet<String>,
     t: &crate::verify::Tables,
 ) {
     let Some(file) = file() else { return };
     let q = crate::diag::json_str;
-    let holds = keyer.holds(def, reads);
+    // No key (`Keyer::full`): nothing is stored for the definition, so
+    // nothing of it can be reused. Its row says so and compares nothing.
+    let Some(holds) = keyer.holds(def, reads, roots) else {
+        let line = format!("{{\"def\":{},\"no_key\":true}}\n", q(def));
+        append(file, &line);
+        return;
+    };
     let mut cx = Cx {
         declared: rec
             .touches
             .get(&("datatype", None))
             .map(|m| m.keys().map(String::as_str).collect())
             .unwrap_or_default(),
-        read: match reads {
+        read: match named {
             crate::verify::FieldReads::All => None,
             crate::verify::FieldReads::Fields(m) => Some(m.keys().map(String::as_str).collect()),
         },
@@ -410,10 +422,8 @@ pub fn write(
         // The `valid` row the key writes for the struct must be the
         // validity the encoder gives its values.
         let (key, enc) = keyer.validity(p, t);
-        let set = |(preds, param): &(Vec<String>, bool)| {
-            (preds.iter().cloned().collect::<BTreeSet<_>>(), *param)
-        };
-        if set(&key) != set(&enc) {
+        // In the same order: the key writes the predicates as first met.
+        if key != enc {
             let show = |(preds, param): &(Vec<String>, bool)| {
                 format!(
                     "[{}]{}",
@@ -444,6 +454,10 @@ pub fn write(
                 let Some((ty, at)) = path.rsplit_once('#') else {
                     continue;
                 };
+                // A system type's declaration is the compiler's.
+                if !keyer.declares(ty) {
+                    continue;
+                }
                 let held = holds.types.get(ty).map_or("absent", String::as_str);
                 let has = held.starts_with("whole")
                     || held
@@ -477,8 +491,11 @@ pub fn write(
                 };
                 ("spec", held)
             } else {
-                // A built-in (`Option`, `Result`) has no declaration.
-                if !t.adts.contains_key(path) {
+                // A built-in (`Option`, `Result`) has no declaration, and
+                // a system type's (`std::io::Error`) is the compiler's: no
+                // program changes it, and a cache file is read only by the
+                // build that wrote it.
+                if !t.adts.contains_key(path) || !keyer.declares(path) {
                     continue;
                 }
                 ("type", holds.types.get(path).map(String::as_str))
@@ -531,15 +548,20 @@ pub fn write(
         .map(|(p, h)| format!("{}:{}", q(p), q(h)))
         .collect();
     let line = format!(
-        "{{\"def\":{},\"touches\":[{}],\"key\":{{{}}},\"uncovered\":[{}],\"fields_absent\":[{}],\"fields_unheld\":[{}],\"whole_untouched\":[{}],\"unnamed_revealed\":{unnamed}}}\n",
+        "{{\"def\":{},\"touches\":[{}],\"key\":{{{}}},\"uncovered\":[{}],\"fields_absent\":[{}],\"fields_unheld\":[{}],\"whole_untouched\":[{}],\"unnamed_revealed\":{unnamed},\"widened\":{}}}\n",
         q(def),
         touches.join(","),
         key.join(","),
         uncovered.join(","),
         fields_absent.join(","),
         fields_unheld.join(","),
-        whole_untouched.join(",")
+        whole_untouched.join(","),
+        holds.widened
     );
+    append(file, &line);
+}
+
+fn append(file: &std::path::Path, line: &str) {
     use std::io::Write;
     let done = std::fs::OpenOptions::new()
         .create(true)

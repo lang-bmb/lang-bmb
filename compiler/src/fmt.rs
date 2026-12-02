@@ -31,6 +31,14 @@ pub(crate) trait Resolve {
     /// Method `name` of trait `trait_path`: the trait's reference and the
     /// method's position in the trait (`identity.rs`).
     fn method(&self, trait_path: &str, name: &str) -> String;
+    /// The text names field `at` of struct `ty` by its position (a read, a
+    /// write, a literal's field): what it means there depends on the
+    /// field's declared type, so a proof key that holds the text holds
+    /// that type too (`incremental::Keyer`, ADR-0174).
+    fn field(&self, _ty: &str, _at: usize) {}
+    /// The text names a field whose struct the checker's expression types
+    /// do not give: which declaration it reads is not known.
+    fn field_unknown(&self) {}
 }
 
 /// The identity printer's state: the checker's tables to resolve names,
@@ -193,6 +201,35 @@ impl IdMode<'_> {
                 fs.iter().position(|(n, _)| n == name).map(|k| (full, k))
             }
             _ => None,
+        }
+    }
+
+    /// `field_at`, reported to the reader of the text (`Resolve::field`):
+    /// the position, or that the struct is not known.
+    fn field_named(&self, span: Span, name: &str) -> Option<usize> {
+        match self.field_at(span, name) {
+            Some((ty, k)) => {
+                self.refs.field(&ty, k);
+                Some(k)
+            }
+            None => {
+                self.refs.field_unknown();
+                None
+            }
+        }
+    }
+
+    /// Every field of the struct the expression at `span` has is named.
+    fn fields_all(&self, span: Span) {
+        match self.adt_at(span) {
+            Some((
+                ty,
+                crate::check::Adt {
+                    kind: crate::check::AdtKind::Struct(fs),
+                    ..
+                },
+            )) => (0..fs.len()).for_each(|k| self.refs.field(&ty, k)),
+            _ => self.refs.field_unknown(),
         }
     }
 
@@ -1405,14 +1442,19 @@ impl<'a> Printer<'a> {
                     .iter()
                     .map(|(n, x)| {
                         // A field by its position (identity printer).
-                        let f = match self.id.as_ref().and_then(|m| m.field_at(e.span, &n.name)) {
-                            Some((_, k)) => k.to_string(),
-                            None => n.name.clone(),
+                        let f = match self.id.as_ref().map(|m| m.field_named(e.span, &n.name)) {
+                            Some(Some(k)) => k.to_string(),
+                            _ => n.name.clone(),
                         };
                         format!("{f}: {}", self.expr(x, 0))
                     })
                     .collect();
                 if let Some(r) = rest {
+                    // The fields not written are taken from the rest: the
+                    // literal names every field.
+                    if let Some(m) = &self.id {
+                        m.fields_all(e.span);
+                    }
                     fs.push(format!("..{}", self.expr(r, 0)));
                 }
                 let head = match self.id.as_ref().and_then(|m| m.adt_at(e.span)) {
@@ -1434,12 +1476,13 @@ impl<'a> Printer<'a> {
             ExprKind::Deref(x) => format!("*{}", self.expr(x, PREFIX)),
             ExprKind::Try(x) => format!("{}?", self.expr(x, POSTFIX)),
             ExprKind::Field { base, name } => {
-                let f = match self
-                    .id
-                    .as_ref()
-                    .and_then(|m| m.field_at(base.span, &name.name))
-                {
-                    Some((_, k)) => k.to_string(),
+                // A capture is a field too, of the closure's own struct.
+                let at = match &self.id {
+                    Some(m) => m.field_named(base.span, &name.name),
+                    None => None,
+                };
+                let f = match at {
+                    Some(k) => k.to_string(),
                     None => name.name.clone(),
                 };
                 if crate::closures::is_capture_base(base) {

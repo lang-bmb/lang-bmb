@@ -177,6 +177,9 @@ The files of `incr/`:
 | --- | --- |
 | `base.txt` | Two units: a spec fn revealed by `#[uses]` and named only, callers of a callee's contract, two definitions equal up to names (one calls `inc` inside its unit, the other `a::inc` from another: one entry serves both), a recursive function, a trait with an impl and a caller with a known `Self`, a type with an invariant, a definition that fails (never stored) |
 | `layout.txt`, `rename.txt`, `moved.txt`, `body.txt`, `contract.txt`, `callee.txt`, `spec.txt`, `type.txt` | `base.txt` with one edit each: comments and lines laid out otherwise inside definitions; a function, a spec fn, a type and a trait renamed; a recursive function and another moved to the other unit; a body changed; a contract changed; a callee's contract changed; a revealed spec fn's body changed; a field added to the type with the invariant |
+| `fields1.txt`, `fields2.txt`, `fields3.txt` | Obligations decided from a field's declared type with no constant of the field in a query (an index, a shift, a conversion; through a struct the text does not name; in a literal), then the types of those fields changed (their readers fail), then the type of a field no text names (its readers are reused) (ADR-0174) |
+| `valid1.txt`, `valid2.txt`, `valid3.txt` | A struct passed by `&mut`, then with a field more whose elements (`Vec`), then whose content (`Box`), hold a type with an invariant: the caller gets an obligation |
+| `elems1.txt`, `elems2.txt`, `elems3.txt` | A `Vec::new()` whose element struct is inferred from a literal's field, then with a field of that struct the queries read retyped, then one they do not |
 | `runs.sh`, `edits.sh`, `damaged.sh`, `cross.sh`, `ends.sh`, `lint.sh` | The runs of the cases `incr`, `incr-edits`, `incr-damaged`, `incr-cross`, `incr-ends` and `incr-lint` (each script's head says what it does) |
 
 The files of `fmt/`:

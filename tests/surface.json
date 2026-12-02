@@ -1125,6 +1125,18 @@
    "out": "434f9a04a805fae7",
    "src": "f186a783dcc0006e"
   },
+  "tests/verify/pass/key_field_types.bmb": {
+   "out": "dbbea4094cf27699",
+   "src": "55e1d3f079ea39fa"
+  },
+  "tests/verify/pass/key_inferred_elements.bmb": {
+   "out": "b37686a62eb3214f",
+   "src": "54ca3550ccafff15"
+  },
+  "tests/verify/pass/key_valid_elements.bmb": {
+   "out": "6b27a3889f5fabb9",
+   "src": "231cc8d6dbfaf406"
+  },
   "tests/verify/pass/loop_exits.bmb": {
    "out": "104c6ce1fe2c4c48",
    "src": "4259f225a18baf57"

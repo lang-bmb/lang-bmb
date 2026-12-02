@@ -1,0 +1,48 @@
+#[summary("Obligations decided from a field's declared type: an index against an array's length, a shift against a width, a conversion against a range; through a struct the text does not name; in a literal")]
+mod ft {
+    struct L { n: i64, m: i64 }
+
+    struct S { w: [i64; 4], n: i64, k: i32, z: i32 }
+
+    struct T { a: i64, s: S }
+
+    #[effects(pure)]
+    fn convert(s: &S) -> i64 {
+        s.k as i64
+    }
+
+    #[effects(pure)]
+    fn convert_in(t: &T) -> i64 {
+        t.s.k as i64
+    }
+
+    #[effects(pure)]
+    fn index(s: &S) -> i64 {
+        s.w[3]
+    }
+
+    #[effects(pure)]
+    fn index_in(t: &T) -> i64 {
+        t.s.w[3]
+    }
+
+    #[effects(pure)]
+    fn literal() -> L {
+        L { n: 1 << 40, m: 0 }
+    }
+
+    #[effects(pure)]
+    fn other(t: &T) -> i64 {
+        t.a
+    }
+
+    #[effects(pure)]
+    fn shift(s: &S) -> bool {
+        s.n << 40 == 0
+    }
+
+    #[effects(pure)]
+    fn shift_in(t: &T) -> bool {
+        t.s.n << 40 == 0
+    }
+}

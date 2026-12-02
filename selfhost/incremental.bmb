@@ -25,7 +25,7 @@ mod incremental {
     struct Keyed { key: String, used: Vec<Mask>, marked: bool }
 
     #[summary("What a proof key is computed from, for one program (stage0 Keyer, ADR-0164 decision 3): the items, the kind of each definition by path (definitions with a body and trait method declarations), the predicates of type invariants, the generic spec fns, the parameter leaves each spec fn reads, the structs every key reads whole (an enum, a struct with an invariant, a struct that reaches itself, and every type one of those names), the head of every key (solver, memory limit, header), and by definition what its key reads of the definitions. The key of a definition is its bucket (every struct read by fields left as a mark), and under it the key with the fields an encoding read")]
-    struct Keyer { ids: identity::Ids, kinds: table::Table<ast::FnKind>, invariants: Vec<String>, generic: table::Table<bool>, leaves: table::Table<Vec<bool>>, whole: table::Table<bool>, valid: table::Table<encode_decls::Reached>, fixed: String, ctxs: table::Table<Reads> }
+    struct Keyer { ids: identity::Ids, kinds: table::Table<ast::FnKind>, invariants: Vec<String>, generic: table::Table<bool>, leaves: table::Table<Vec<bool>>, whole: table::Table<bool>, valid: table::Table<encode_decls::Reached>, shape: table::Table<usize>, fixed: String, ctxs: table::Table<Reads> }
 
     #[summary("What a key computation is made with (keying): the keyer and the printer its texts are written by")]
     struct Keying { k: Keyer, pr: fmt::Printer }
@@ -53,6 +53,21 @@ mod incremental {
 
     #[summary("The cache file (stage0 Store): the entries by slot (slot_of), the lines of a lazy load not checked yet by slot, whether it must be written back, and how many lines were found damaged")]
     struct Store { entries: table::Table<Entry>, pending: table::Table<Lines>, changed: bool, damaged: usize }
+
+    #[summary("Adds to named the fields more holds; whether one was new")]
+    #[effects(alloc)]
+    fn add_named(named: &mut table::Table<Vec<usize>>, more: &table::Table<Vec<usize>>) -> bool {
+        let mut grew: bool = false;
+        for n in 0..more.len()
+            invariant 0 <= n,
+        {
+            match more.nth(n) {
+                None => {},
+                Some(at) => { let ty: String = more.key(n); for j in 0..more.items[at].len() invariant 0 <= j && j <= more.items[at].len(), { let k: usize = more.items[at][j]; if !names_field(named, ty.as_str(), k) { fmt::note_at(named, ty.as_str(), k); grew = true; } } },
+            }
+        }
+        grew
+    }
 
     #[summary("The key line and the named types of every data type of the checked program (stage0 Session.adts)")]
     #[effects(alloc)]
@@ -241,6 +256,34 @@ mod incremental {
         encode_terms::replace(escape(s).as_str(), " ", "\\s")
     }
 
+    #[summary("Whether the positions xs hold every field of struct ty, which has one (stage0 Keyer::every_field; k.shape holds a struct's number of fields and one more)")]
+    #[effects(pure)]
+    fn every_field(k: &Keyer, ty: &str, xs: &[usize]) -> bool {
+        let n: usize = match k.shape.find(ty) {
+            None => { return false; },
+            Some(at) => k.shape.items[at],
+        };
+        if n < 2 {
+            return false;
+        }
+        for want in 0..n - 1
+            invariant 0 <= want,
+        {
+            let mut held: bool = false;
+            for j in 0..xs.len()
+                invariant 0 <= j && j <= xs.len(),
+            {
+                if xs[j] == want {
+                    held = true;
+                }
+            }
+            if !held {
+                return false;
+            }
+        }
+        true
+    }
+
     #[summary("Any entry of kind stored under key, whatever its path (stage0 Store::find): the settled entries in slot order first, then the slots of a lazy load, each by its last line whose digest holds. Proof keys name nothing, so a renamed definition finds the entry its old name stored. A payload is given only when the store keeps an entry or a line whose key is equal to key (stored)")]
     #[effects(alloc)]
     #[uses(kept, settled, waiting)]
@@ -297,6 +340,44 @@ mod incremental {
         Some(out)
     }
 
+    #[summary("The full key of definition path for the fields reads of an encoding (stage0 Keyer::full, ADR-0174), with the fields held of each struct it reaches. The key's texts name fields by declaration position, and the encoder decides obligations from the declared type of such a field without a constant of it in the script: the printer writes down the fields the texts name (names.named), and the key holds them with the fields of reads. Naming a field brings its type's text, which may reach further types and texts, so the key is written until nothing new is named. When a type that a constant of script starts from (the types of the bases of roots that script names a constant from, stage0 verify::root_types) or a struct with a named field is a type of the program and not among the types the key reaches, every struct is whole. None when such a type is not reached even then, or when a text names a field of a struct that is not known: no key holds what the proof read")]
+    #[effects(alloc)]
+    fn full_key(k: &Keyer, pr: &mut fmt::Printer, path: &str, reads: &encode_spec::FieldReads, roots: &[encode_spec::Root], script: &str) -> Option<Keyed> {
+        let none: Vec<Mask> = Vec::new();
+        let mut root_tys: Vec<String> = Vec::new();
+        for i in 0..roots.len()
+            invariant 0 <= i && i <= roots.len(),
+        {
+            if encode_decls::has_text(script, types::cat3("|", roots[i].base.as_str(), ".").as_str()) || encode_decls::has_text(script, types::cat3("|", roots[i].base.as_str(), "@").as_str()) {
+                named_in(&roots[i].ty, &mut root_tys, 1000000);
+            }
+        }
+        let mut named: table::Table<Vec<usize>> = table::new::<Vec<usize>>();
+        let mut all: bool = false;
+        let mut fuel: usize = 1000000;
+        while fuel > 0
+            decreases fuel,
+        {
+            fuel = fuel - 1;
+            let held: encode_spec::FieldReads = held_fields(k, reads, &named, all);
+            let full: Keyed = key_with(k, pr, path, 1, &held, none.as_slice());
+            if pr.names.unknown {
+                return None;
+            }
+            let grew: bool = add_named(&mut named, &pr.names.named);
+            if !grew || all {
+                if reached_all(k, pr, root_tys.as_slice(), &named) {
+                    return Some(full);
+                }
+                if all {
+                    return None;
+                }
+                all = true;
+            }
+        }
+        None
+    }
+
     #[summary("The payload stored in slot (kind, path) when its key is key (stage0 Store::get): the settled entry, or for a lazy load the last line whose digest holds. A payload is given only when the store keeps an entry or a line whose key is equal to key (stored)")]
     #[effects(alloc)]
     #[uses(kept, settled, waiting)]
@@ -326,6 +407,23 @@ mod incremental {
             }
         }
         false
+    }
+
+    #[summary("The fields a full key holds of each struct (stage0 the mask of nameless_reads for the fields an encoding read, ADR-0174): the fields reads found in the script with the fields named that the key's own texts name; a struct all of whose fields are held is whole, and with all every struct is")]
+    #[effects(alloc)]
+    fn held_fields(k: &Keyer, reads: &encode_spec::FieldReads, named: &table::Table<Vec<usize>>, all: bool) -> encode_spec::FieldReads {
+        let mut fields: table::Table<Vec<usize>> = reads.fields.clone();
+        let mut whole: table::Table<bool> = reads.whole.clone();
+        let grew: bool = add_named(&mut fields, named);
+        for n in 0..fields.len()
+            invariant 0 <= n,
+        {
+            match fields.nth(n) {
+                None => {},
+                Some(at) => { let ty: String = fields.key(n); if every_field(k, ty.as_str(), fields.items[at].as_slice()) { whole.insert(ty.as_str(), true); } },
+            }
+        }
+        encode_spec::FieldReads { all: reads.all || all, fields: fields, whole: whole }
     }
 
     #[summary("Whether name is a name the parser takes for a unit or definition (stage0 parser::is_ident): an ASCII letter or `_`, then ASCII letters, digits and `_`, and no reserved word")]
@@ -738,7 +836,8 @@ mod incremental {
         }
         let whole: table::Table<bool> = whole_types(ck);
         let valid: table::Table<encode_decls::Reached> = valid_types(&pr.t, &whole);
-        Keying { k: Keyer { ids: ids, kinds: kinds, invariants: invariants, generic: generic, leaves: leaves.clone(), whole: whole, valid: valid, fixed: fixed, ctxs: ctxs }, pr: printer }
+        let shape: table::Table<usize> = shapes(&pr.t);
+        Keying { k: Keyer { ids: ids, kinds: kinds, invariants: invariants, generic: generic, leaves: leaves.clone(), whole: whole, valid: valid, shape: shape, fixed: fixed, ctxs: ctxs }, pr: printer }
     }
 
     #[summary("The keys of the definitions the keyer holds (stage0 Session::keys, the proof keys): the bucket of each, or with all the key that reads every struct whole (the key `bmb reads` reports, whose rows hold each type whole)")]
@@ -965,6 +1064,8 @@ mod incremental {
         pr.names.mode = fmt::Mode::Number;
         pr.names.refs = table::new::<fmt::RefRow>();
         pr.names.seen = Vec::new();
+        pr.names.named = table::new::<Vec<usize>>();
+        pr.names.unknown = false;
         let first: String = pr.number(types::cat2("0:", path).as_str());
         let mut out: String = String::new();
         let mut i: usize = 0;
@@ -1067,6 +1168,15 @@ mod incremental {
             }
         }
         out.push_str("]");
+    }
+
+    #[summary("Whether named holds position k of struct ty")]
+    #[effects(pure)]
+    fn names_field(named: &table::Table<Vec<usize>>, ty: &str, k: usize) -> bool {
+        match named.find(ty) {
+            None => false,
+            Some(i) => { for j in 0..named.items[i].len() invariant 0 <= j && j <= named.items[i].len(), { if named.items[i][j] == k { return true; } } false },
+        }
     }
 
     #[summary("A session over the cache in dir (stage0 Session::new, and with only Session::new_for: a lazy load, and the keys of the named definitions alone). id is this build's identity; bounded is whether the search within small bounds is on, which every query's head says")]
@@ -1477,6 +1587,33 @@ mod incremental {
         }
     }
 
+    #[summary("Whether the key pr wrote last reaches data type ty, or ty is no data type of the program (stage0 Ids::has_type): a built-in or a system type, whose declaration is the compiler's")]
+    #[effects(alloc)]
+    fn reached(k: &Keyer, pr: &fmt::Printer, ty: &str) -> bool {
+        let r: String = types::cat2("1:", ty);
+        !k.ids.ents.has(r.as_str()) || pr.names.refs.has(r.as_str())
+    }
+
+    #[summary("Whether the key pr wrote last reaches every type of roots and every struct with a field in named (reached)")]
+    #[effects(alloc)]
+    fn reached_all(k: &Keyer, pr: &fmt::Printer, roots: &[String], named: &table::Table<Vec<usize>>) -> bool {
+        for i in 0..roots.len()
+            invariant 0 <= i && i <= roots.len(),
+        {
+            if !reached(k, pr, roots[i].as_str()) {
+                return false;
+            }
+        }
+        for n in 0..named.len()
+            invariant 0 <= n,
+        {
+            if !reached(k, pr, named.key(n).as_str()) {
+                return false;
+            }
+        }
+        true
+    }
+
     #[summary("The text a key reads of reference r (the read_of of stage0 nameless_reads), references written by pr's mode: a definition path itself by its whole text, other definitions as rd says, a type or trait as read_text gives it, except a struct the key reads by fields (ADR-0170: not one of k.whole): a mark in mode 0 and where it has no number, else the fields found or stored for its number num, written down in used, a trait method by method_read; `? PATH` and a line feed for what the program does not hold")]
     #[effects(alloc)]
     fn read_of(k: &Keyer, pr: &mut fmt::Printer, r: &str, path: &str, rd: &Reads, mode: u8, found: &encode_spec::FieldReads, stored: &[Mask], used: &mut Vec<Mask>, num: usize, numbered: bool) -> String {
@@ -1849,9 +1986,9 @@ mod incremental {
         out
     }
 
-    #[summary("Stores the result of a fully proved definition (stage0 proof_record): none with a failure or with a query the backstop ended (the machine's result, not the program's), and none when a proved obligation is no node of d")]
+    #[summary("Stores the result of a fully proved definition (stage0 proof_record): none with a failure or with a query the backstop ended (the machine's result, not the program's), none when a proved obligation is no node of d, and none when no key holds what the proof read (full_key)")]
     #[effects(alloc)]
-    fn record(s: &mut Session, path: &str, d: &ast::FnDef, obligations: usize, failed: usize, total: u64, max: u64, backstop: u64, proved: &[encode_spec::Trivial], script: &str, reads: &encode_spec::FieldReads) -> () {
+    fn record(s: &mut Session, path: &str, d: &ast::FnDef, obligations: usize, failed: usize, total: u64, max: u64, backstop: u64, proved: &[encode_spec::Trivial], script: &str, reads: &encode_spec::FieldReads, roots: &[encode_spec::Root]) -> () {
         if failed != 0 || backstop != 0 {
             return;
         }
@@ -1874,14 +2011,17 @@ mod incremental {
         payload.push_str(script_digest(script).as_str());
         payload.push_str(" ");
         payload.push_str(nodes_text(nodes.as_slice()).as_str());
-        let none: Vec<Mask> = Vec::new();
         let slot: Option<fmt::Printer> = std::mem::replace(&mut s.printer, None);
         let mut kp: fmt::Printer = match slot {
             None => { return; },
             Some(p0) => p0,
         };
-        let full: Keyed = key_with(&s.keyer, &mut kp, path, 1, reads, none.as_slice());
+        let found: Option<Keyed> = full_key(&s.keyer, &mut kp, path, reads, roots, script);
         s.printer = Some(kp);
+        let full: Keyed = match found {
+            None => { return; },
+            Some(fk) => fk,
+        };
         payload.push_str(" ");
         payload.push_str(full.key.as_str());
         payload.push_str(" ");
@@ -2092,6 +2232,21 @@ mod incremental {
     #[summary("Whether an entry of st has a key equal to key")]
     spec fn settled(st: &Store, key: &str) -> bool {
         exists|i: usize| i < st.entries.items.len() && #[trigger] st.entries.items[i].key == key
+    }
+
+    #[summary("Of each data type the tables hold, the shape a full key asks of (stage0 Keyer::every_field): the number of a struct's fields and one more, 0 for an enum")]
+    #[effects(alloc)]
+    fn shapes(tb: &lowered::Tables) -> table::Table<usize> {
+        let mut out: table::Table<usize> = table::new::<usize>();
+        for n in 0..tb.adts.len()
+            invariant 0 <= n,
+        {
+            match tb.adts.nth(n) {
+                None => {},
+                Some(at) => { let path: String = tb.adts.key(n); match &tb.adts.items[at].kind { types::AdtKind::Struct(fs) => { out.insert(path.as_str(), fs.len().saturating_add(1)); }, types::AdtKind::Enum(vs) => { out.insert(path.as_str(), 0); }, } },
+            }
+        }
+        out
     }
 
     #[summary("The key of slot (kind, path) in the tables of a store, ordered as stage0 orders the pair: kind with each NUL byte as NUL and 1, then NUL NUL, then path")]
