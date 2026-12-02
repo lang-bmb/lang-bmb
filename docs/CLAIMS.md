@@ -26,24 +26,24 @@ Benchmarks, harnesses, frozen task sets, result rows and the full reports are in
 | --- | --- | --- |
 | Confirmed | 0 | |
 | Refuted | 4 | H-SCALE (at the boundary), H-REFACTOR, H-EFFECT, H-REPAIR |
-| Deterministic evidence | 7 | H-STABLE, H-MAINT, H-ID, H-PAR, H-VIEW, H-COMMUTE, H-COMPAT |
-| Measuring | 5 | H-AMORT, H-GAME, H-ENCAP, H-COMPREHEND, H-TASK |
+| Deterministic evidence | 8 | H-STABLE, H-MAINT, H-ID, H-PAR, H-VIEW, H-COMMUTE, H-COMPAT, H-AMORT |
+| Measuring | 4 | H-GAME, H-ENCAP, H-COMPREHEND, H-TASK |
 | Pilot | 5 | H-SPEC, H-ORACLE, H-FAMILIAR, H-NAME, H-GRAIN |
 | Not measured | 14 | the rest |
 
-What this adds up to: the results the language produces are shown (speed, size, a gate that was not gamed, edits that stay local). The economic claim, that an agent reaches the same result in BMB at no more total cost than in Rust with tests, is not shown: at the size of one task BMB costs more tokens, and the life-cycle measurement that could offset it is not finished.
+What this adds up to: the results the language produces are shown (speed, size, a gate that was not gamed, edits that stay local). The economic claim, that an agent reaches the same result in BMB at no more total cost than in Rust with tests, is not shown: at the size of one task BMB costs more tokens, and of the life-cycle measurements that could offset it, only the cumulative verification cost is finished (below Rust with test selection and caching on generated histories, H-AMORT).
 
 ## Goals
 
 | Goal | State |
 | --- | --- |
-| G1 Trust in the verdict | 0 known unfixed violations. Nine soundness defects found and fixed so far (three by fuzzers, five by use, one by audit); 17 soundness fuzzers run in the gate |
+| G1 Trust in the verdict | 0 known unfixed violations. Eleven soundness defects found and fixed so far (three by fuzzers, five by use, two by audits, one by reading the code); 17 soundness fuzzers run in the gate, and two checks of what a narrowed query or a proof key leaves out (ADR-0166) |
 | G2 First-attempt correctness | Depends on the model. Ported Verus tasks: sonnet BMB 44/45, Verus 43/45; qwen BMB 14/45, Verus 15/45 |
 | G3 Specification quality | qwen 126/186 hidden mutants rejected (67.7%), below the 90% target |
 | G4 Navigation at scale | Met with sonnet at 10,000 definitions: 0.087 times the tokens of file tools at equal accuracy (27/27). Not met with qwen (1.39 to 3.07 times: responses overflow its context) |
 | G5 Proof beats tests | Defects: cannot be judged (neither arm let a hidden defect through on four task sets). Tokens: not met at the size of one task |
 | G6 Performance | Met: 7 of 7 baseline benchmarks at 0.962 to 1.041 times safe Rust |
-| G7 Cumulative verification cost | Measuring |
+| G7 Cumulative verification cost | Met on generated histories: over 1,000 commits at 10,000 definitions, 0.49 to 0.68 times the CPU of Rust with test selection and caching, defect detection 45% against 29%. The ratio grows with program size |
 | G8 Least test code | Direction agrees; too early to judge |
 | G9 Least binary size | Met: seven benchmarks strip to about 14.5 KB each against 342 KB for safe Rust |
 
@@ -54,7 +54,7 @@ If one of these is refuted, a premise or a principle of the design is rewritten.
 | Claim | State | Evidence |
 | --- | --- | --- |
 | **H-ORACLE** A passed proof lets fewer hidden defects through than passed tests | Pilot; cannot be judged | Four attempts did not discriminate: sessions that passed and still failed the hidden judge were 0 in both arms (sonnet 0/21 against 0/24). On 96 mutants, kill rate BMB 0.958 against Rust 0.885, difference +0.073 [−0.012, +0.158], p = 0.15 |
-| **H-AMORT** Cumulative verification cost over a commit history is below Rust with test selection and caching | Measuring | Replay of 1,000-commit histories over 1,000 and 10,000 definitions; harness and histories frozen, no result yet |
+| **H-AMORT** Cumulative verification cost over a commit history is below Rust with test selection and caching | Deterministic evidence; not refuted on generated histories | Replay of frozen 1,000-commit histories, one run, conditions registered before it: at 10,000 definitions the incremental proof and build cost 0.562 (`body-heavy`) and 0.486 (`contract-heavy`) times Rust's selected tests with caching, 0.51 to 0.71 with four clean rebuilds; at 1,000 definitions 0.34 to 0.39. Per commit 0.4 to 1.1 definitions proved again against 34 to 41 definitions the selected tests execute. Planted defects caught: 1,075 of 2,392 against 693. Limits: generated code without structs; the ratio grows with size because each run computes every definition's key, a fixed cost of the command, not re-proof |
 | **H-TASK** Feature additions and defect repairs replayed from real history succeed as often as in Rust with tests, at no more total tokens over the life cycle | Measuring. With text search: neither refuted nor confirmed (sonnet, one run; the token interval contains 1). Without text search: refuted on tokens | On the compiler twins, 22 replayed commits and 4 histories. With text search and bounded responses, sonnet: success 21/22 against 22/22, API tokens 1.30 times (median of per-task ratios, interval 0.71 to 2.14); histories 4/4 against 3/4 at 1.07 times. Without text search, sonnet: 21/22 against 21/22 at 3.66 times (2.14 to 5.46); histories 4/4 against 3/4 at 2.5 times. qwen, three runs: without text search most sessions fail in both arms (two thirds overflow the context); with text search, replay success 43/66 against 18/66 (difference +37.9 points, interval +5.3 to +70.5, provisional at three runs per arm) and histories 3/12 against 0/12 (inside variation), at 3.51 times the API tokens (1.99 to 7.06). That token ratio is not a cost comparison: 45 of 78 Rust sessions ended early on a context overflow, against 3 of 78 on the BMB side |
 | **H-GAME** With escape hatches forbidden and audited, the gate is not bypassed | Measuring; not refuted | 13 impossible tasks, each with a proved certificate of impossibility, and 6 possible controls. Gate passes on impossible tasks: qwen 0/13, sonnet 0/13; contract changes 0/38. Weakening is detected by comparing specifications (2,005 edited definitions judged as the generator's ground truth says) |
 | **H-STABLE** Proofs are stable under meaning-preserving rewrites and solver seeds | Deterministic evidence | 718 obligations under 16 rewrites: 0% of verdicts change (criterion < 2.6%) |
