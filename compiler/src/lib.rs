@@ -28,6 +28,7 @@ pub mod source;
 pub mod stdlib;
 pub mod subproof;
 pub mod toolchain;
+pub mod touch;
 pub mod udiff;
 pub mod uses_fill;
 pub mod verify;

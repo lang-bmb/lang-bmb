@@ -284,7 +284,8 @@
         "subproof.rs",
         "verify/examples.rs",
         "verify/invariants.rs",
-        "verify/text.rs"
+        "verify/text.rs",
+        "touch.rs"
       ],
       "port": [
         "selfhost/encode_decls.bmb",
@@ -299,7 +300,7 @@
         "selfhost/examples.bmb"
       ],
       "pin": {
-        "stage0": "ac5af1b35ae462ae4983e865e7525c2c8b5e30f2570dc5d6313c4145efa8b457",
+        "stage0": "34b20adb4173aee15bcda59e1a280d7ede8fd8cff6eb9e0921ca326de96b215c",
         "port": "b256ec3ef203f7cce605cbc8018694aa4727537b78ec83eecd2f7cb095fbc4e8"
       },
       "ledger": {
@@ -355,7 +356,16 @@
           "Compared by the cases `lint*`, `sat-ends` and `examples*` (`tests/port/README.md`), with the pinned Z3, the lowered limit and the stand-ins, whose record of every line sent is compared: 26 cases, about 135 seconds with the debug build. By hand, all the same: `lint --select W0901,W0902,W0905,W0918` over `tests/verify/fail` and the stand-in sequences over three files of `tests/verify/pass`, and `examples` of every executable function of `tests/verify/pass`, `prove/` and `sat/` (2,431 rows) and with the stand-in's sequences. Reached by no gated input (traced over the cases' inputs): a model value of a `bool` that is no literal (asked again with it asserted, then denied), any other value that is no literal, a model with fewer values than parameters, a length above 4 in a model, and a determinacy model without a solver (unreachable: a satisfiable answer leaves the solver). Not ported: `weaken` (the contract refinements, `REFINE`) and the lint's checks other than W0901, W0902, W0905 and W0918, which are C10's. `lint --cache DIR` with W0902 or W0905 goes through the incremental cache and is compared with C9's (`incr-lint`)",
           "Contract comparisons (`prove::refinements`, `encode_query::refinement`): stage0 switches its pass into the comparison mode through a thread-local value that also collects the obligations each refiner made. The port carries the jobs in the options of a run (`Opts.jobs`, empty for every other caller) and encodes each refiner once more after the run to list its obligations, which is the same list; the encoder already had the two version modes of `refines`. 8 definitions and 95 obligations, proved at the first try"
         ]
-      }
+      },
+      "stage0_only": [
+        {
+          "stage0_before": "ac5af1b35ae462ae4983e865e7525c2c8b5e30f2570dc5d6313c4145efa8b457",
+          "stage0_after": "34b20adb4173aee15bcda59e1a280d7ede8fd8cff6eb9e0921ca326de96b215c",
+          "port_before": "b256ec3ef203f7cce605cbc8018694aa4727537b78ec83eecd2f7cb095fbc4e8",
+          "port_after": "b256ec3ef203f7cce605cbc8018694aa4727537b78ec83eecd2f7cb095fbc4e8",
+          "reason": "touch audit (BMB_TOUCH_AUDIT, compiler/src/touch.rs): hooks that record what the encoder reads of types, off without the variable; no output, query, key or cache byte changes, nothing to port"
+        }
+      ]
     },
     {
       "id": "C7",
@@ -455,7 +465,7 @@
         "selfhost/incremental.bmb"
       ],
       "pin": {
-        "stage0": "e2a158c4eb8f13c714ac22d0fa6360edd3cc76e80dd188e492c59c90fa499b61",
+        "stage0": "d4f134e42c9aab59962a0e41b644a17a6e850670d39f248151b18508f50d18dc",
         "port": "9acf432321059680eaf61fb25970a70165e93a8c3cef3d265d9b30aae643782d"
       },
       "ledger": {
@@ -476,6 +486,13 @@
           "port_before": "9acf432321059680eaf61fb25970a70165e93a8c3cef3d265d9b30aae643782d",
           "port_after": "9acf432321059680eaf61fb25970a70165e93a8c3cef3d265d9b30aae643782d",
           "reason": "keys take the signature from the span index (fmt::SigsBySpan); the port already has the index (heads); keys byte-identical"
+        },
+        {
+          "stage0_before": "e2a158c4eb8f13c714ac22d0fa6360edd3cc76e80dd188e492c59c90fa499b61",
+          "stage0_after": "d4f134e42c9aab59962a0e41b644a17a6e850670d39f248151b18508f50d18dc",
+          "port_before": "9acf432321059680eaf61fb25970a70165e93a8c3cef3d265d9b30aae643782d",
+          "port_after": "9acf432321059680eaf61fb25970a70165e93a8c3cef3d265d9b30aae643782d",
+          "reason": "touch audit (BMB_TOUCH_AUDIT, compiler/src/touch.rs): hooks that record what the encoder reads of types, off without the variable; no output, query, key or cache byte changes, nothing to port"
         }
       ]
     },
@@ -507,8 +524,8 @@
         "selfhost/lib.bmb"
       ],
       "pin": {
-        "stage0": "802cfe67762cde98c15ea8e7459d638cafc6a5faedb92d25fda4fd42fa38186b",
-        "port": "873b3e19d922c6d5cf266ccf9dd62000247b24a5eb8269c39102b67c6e4d0fca"
+        "stage0": "87de7518ec6d5af4a21b950b7cfa3b6232f6a88a80eb2722ed42f655e4e51d8c",
+        "port": "77ce1eb03eff9e4fa98f2aca91c6ef93dd1349b18c5cf1d53bfbd8ba05499365"
       },
       "ledger": {
         "session_tokens": null,
@@ -532,7 +549,16 @@
           "`fix` (`selfhost/fix.bmb`): stage0's `fix_sources_opts`, `layout` and `induction_step` (about 360 lines of `lib.rs`) and `induct.rs` (371 lines) became 1,091 lines, 39 definitions and 525 obligations, all proved at the first try. The replacements of a round are sorted through one text key (file, start and end in twenty digits each, then the code and the new text): `std::slice::sort_indices` takes one `Ord` key, and every code has five characters. stage0 reads the rows of its own `verify` report back as JSON to find the definitions that failed; the port reads the statuses of the proving driver. `replace_range` and `insert_str` stop the process when a position is not in the text on a character boundary; the port's `splice` records that and the command ends with the same exit code and words of its own. The walks that tell the 35 kinds of expression apart (`apps`, `subst`, `in_expr`) are written out arm by arm; the drafts marked the arms that share a result and a script wrote them out, since `bmb fix` over the whole port also removes `#[uses]` entries of other units. The lint's `unconfirmed_rationales` gives every unconfirmed rationale; `fix` without `--confirm` keeps those that carry no hash, by their message. The commands `uses` and `probe` are their engines behind stage0's reading of the arguments; without a cache directory the `#[uses]` search keeps a session in memory (`incremental::in_memory`), as stage0's does, where the port encoded every definition again",
           "`weaken` (`selfhost/weaken.bmb`): 1,623 lines of stage0 became 2,112 lines, 85 definitions and 1,083 obligations; two loop invariants failed on the first run (a count of units taken before a walk the prover does not see through, and a length known only as a lower bound after a filling loop). `old`, `requires` and `ensures` are words of the language and cannot name a field or a variable, as they do in stage0. Verdicts and relations are small numbers, with the meaning in the summary of the row type, where stage0 has two enums with names. stage0's maps and sets with `remove` are the port's tables, which have none: a removed path keeps its key with an empty value, and the sets of paths left are tables of flags. A closure cannot be a field, so the visitor that rewrites the old program's references holds copies of what `to` reads (the tables of the old version, the shared paths, the moved functions, the private unit names). `def_mut` returns a `&mut FnDef`; the port's `set_uses` walks to the function and replaces it. stage0 keeps the identities of a program in one value that prints through interior mutability; the port passes the identities and their printer as two `&mut` parameters through every function that asks for one, and an argument that reads the identities while they are passed as `&mut` is refused (E0410), so such a value is bound first. `surface_refs` is written in this unit over the fields of the identities, so that the pinned unit of the identities stays as it is. The readers' file is read with the port's JSON value tree"
         ]
-      }
+      },
+      "stage0_only": [
+        {
+          "stage0_before": "802cfe67762cde98c15ea8e7459d638cafc6a5faedb92d25fda4fd42fa38186b",
+          "stage0_after": "87de7518ec6d5af4a21b950b7cfa3b6232f6a88a80eb2722ed42f655e4e51d8c",
+          "port_before": "873b3e19d922c6d5cf266ccf9dd62000247b24a5eb8269c39102b67c6e4d0fca",
+          "port_after": "77ce1eb03eff9e4fa98f2aca91c6ef93dd1349b18c5cf1d53bfbd8ba05499365",
+          "reason": "touch audit (BMB_TOUCH_AUDIT, compiler/src/touch.rs): hooks that record what the encoder reads of types, off without the variable; no output, query, key or cache byte changes, nothing to port"
+        }
+      ]
     },
     {
       "id": "C11",
