@@ -9,6 +9,7 @@ one function per text.
     codegen_text.py write     regenerate the file (in normal form: `bmb fmt`)
     codegen_text.py check     fail if the file is stale (the gate)
 """
+import os
 import json
 import subprocess
 import sys
@@ -50,7 +51,8 @@ def generate(bmb: str) -> str:
 
 def main() -> int:
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-    bmb = str(ROOT / "target" / "debug" / "bmb")
+    # BMB names another compiler to ask (scripts/stage2_gate.sh).
+    bmb = os.environ.get("BMB", str(ROOT / "target" / "debug" / "bmb"))
     if cmd == "write":
         OUT.write_text(generate(bmb), encoding="utf-8")
         return 0

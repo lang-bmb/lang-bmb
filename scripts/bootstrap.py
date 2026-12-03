@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The bootstrap chain of the port, in all-checks mode (E1).
+"""The bootstrap chains of the port: the early one, in all-checks mode, and
+the full one, through the proof gate.
 
 stage1 is the compiler written in BMB (`selfhost/*.bmb`) built by stage0
 (`bmb emit-llvm --all-checks` and clang), stage2 the same source built by
@@ -13,6 +14,25 @@ the compiler reproduces itself.
         `--difftest`, stage2 then stands in for stage1 in the port's
         differential cases (`tests/port/cases.json`): exit 1 when a case
         differs. `--json` prints the measurements as one JSON object.
+
+    bootstrap.py full [--bmb BMB] [--proof DIR] [--stage1 EXE] [--keep DIR] [--json]
+        the chain through the whole compiler: every stage is made by
+        `bmb build`, which proves the program, drops the runtime checks
+        whose proofs are usable, lowers through the incremental cache and
+        runs clang itself. stage1 is EXE when given (the gate's
+        `target/port-build/stage1`, which stage0 built this way), otherwise
+        stage0 builds it here; stage1 builds stage2 and stage2 builds
+        stage3. Each build starts from a cache directory that holds the
+        proof file of DIR alone (default `target/port-proof`, the gate's
+        proof of the port; proved here by BMB when DIR does not exist), so
+        every proof is found and every definition is lowered. The IR of a
+        stage is the module its builder hands to clang, kept by a `clang`
+        placed first on PATH that copies it and runs the real one. Exit 1
+        unless stage2 and stage3 are the same bytes, IR and executable, and
+        stage1's executable is stage2's: what a check ran through stage1
+        it then ran through stage2. Each stage is written as
+        `N/stage1` under its own directory, since clang records the name of
+        the module's file in the executable.
 
 Standard library only.
 """
@@ -83,6 +103,119 @@ def chain(bmb, out):
     return m, None
 
 
+CLANG_SHIM = """#!/bin/sh
+# Keeps the module `bmb build` hands to clang, then runs the real clang.
+for a in "$@"; do
+  case "$a" in *.ll) cp "$a" "$BMB_BOOTSTRAP_IR" ;; esac
+done
+exec "$BMB_BOOTSTRAP_CLANG" "$@"
+"""
+
+
+def measured(cmd, env, cwd):
+    """Runs `cmd`: (seconds, peak resident MB of the largest process under
+    it, error text or None)."""
+    with tempfile.TemporaryFile() as log:
+        t = time.monotonic()
+        p = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, cwd=cwd)
+        _, status, usage = os.wait4(p.pid, 0)
+        dt = time.monotonic() - t
+        code = os.waitstatus_to_exitcode(status)
+        p.returncode = code
+        peak = usage.ru_maxrss // 1024
+        if code != 0:
+            log.seek(0)
+            text = log.read().decode("utf-8", "replace")
+            rows = [l for l in text.splitlines() if '"status":"verified"' not in l]
+            return dt, peak, f"{' '.join(cmd[:2])} ..: exit {code}\n" + "\n".join(rows[-20:])
+    return dt, peak, None
+
+
+def full_chain(bmb, out, proof, stage1):
+    """Builds the stages of the full chain under `out`: the measurements, or
+    an error text."""
+    files = sources()
+    m = {"sources": len(files), "source_bytes": sum(os.path.getsize(f) for f in files)}
+    real = shutil.which("clang")
+    if not real:
+        return None, "no clang on PATH"
+    shim = os.path.join(out, "bin")
+    os.makedirs(shim, exist_ok=True)
+    with open(os.path.join(shim, "clang"), "w", encoding="utf-8") as f:
+        f.write(CLANG_SHIM)
+    os.chmod(os.path.join(shim, "clang"), 0o755)
+    if not os.path.isfile(os.path.join(proof, "proofs")):
+        proof = os.path.join(out, "proof")
+        cmd = [sys.executable, os.path.join(ROOT, "scripts", "port_proof.py"), "--bmb", bmb, proof, *files]
+        dt, _, err = measured(cmd, None, ROOT)
+        if err:
+            return None, err
+        m["proof_s"] = round(dt, 2)
+    compiler = bmb
+    for n in (1, 2, 3):
+        where = os.path.join(out, str(n))
+        shutil.rmtree(where, ignore_errors=True)
+        os.makedirs(where)
+        exe = os.path.join(where, "stage1")
+        ll = os.path.join(out, f"stage{n}.ll")
+        if n == 1 and stage1:
+            shutil.copy2(stage1, exe)
+        else:
+            cache = os.path.join(out, f"cache{n}")
+            shutil.rmtree(cache, ignore_errors=True)
+            os.makedirs(cache)
+            shutil.copy2(os.path.join(proof, "proofs"), cache)
+            env = dict(os.environ, BMB_BOOTSTRAP_IR=ll, BMB_BOOTSTRAP_CLANG=real)
+            env["PATH"] = shim + os.pathsep + env.get("PATH", "")
+            # The relative name: clang records the module's file as given.
+            dt, peak, err = measured([compiler, "build", "--cache", cache, *files, "-o", "stage1"], env, where)
+            shutil.rmtree(cache, ignore_errors=True)
+            if err:
+                return None, f"stage{n}: {err}"
+            if not os.path.isfile(exe) or not os.path.isfile(ll):
+                return None, f"stage{n}: the build left no executable or no module"
+            m[f"stage{n}_build_s"] = round(dt, 2)
+            m[f"stage{n}_build_peak_mb"] = peak
+            m[f"stage{n}_ir_bytes"] = os.path.getsize(ll)
+            m[f"stage{n}_ir_sha256"] = sha(ll)
+        m[f"stage{n}_bytes"] = os.path.getsize(exe)
+        m[f"stage{n}_sha256"] = sha(exe)
+        compiler = exe
+    m["stage1_is_stage2"] = m["stage1_sha256"] == m["stage2_sha256"]
+    m["ir_fixed_point"] = m["stage2_ir_sha256"] == m["stage3_ir_sha256"]
+    m["fixed_point"] = m["ir_fixed_point"] and m["stage2_sha256"] == m["stage3_sha256"]
+    return m, None
+
+
+def full(args):
+    bmb = os.path.abspath(args.bmb)
+    out = os.path.abspath(args.keep) if args.keep else tempfile.mkdtemp(prefix="bootstrap-")
+    os.makedirs(out, exist_ok=True)
+    try:
+        m, err = full_chain(bmb, out, os.path.abspath(args.proof), args.stage1 and os.path.abspath(args.stage1))
+        if err:
+            print(f"bootstrap: {err}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(m, ensure_ascii=False, indent=2))
+        else:
+            print(
+                f"bootstrap: full chain: stage1 {'=' if m['stage1_is_stage2'] else '!='} stage2 "
+                f"{'=' if m['stage2_sha256'] == m['stage3_sha256'] else '!='} stage3 ({m['stage2_bytes']} bytes), "
+                f"stage2 IR {'=' if m['ir_fixed_point'] else '!='} stage3 IR ({m['stage2_ir_bytes']} bytes)"
+            )
+        if not m["ir_fixed_point"]:
+            print("bootstrap: no fixed point: stage2 and stage3 hand clang different IR", file=sys.stderr)
+        elif not m["fixed_point"]:
+            print("bootstrap: stage2 and stage3 have the same IR and differ as executables", file=sys.stderr)
+        if not m["stage1_is_stage2"]:
+            print("bootstrap: stage1 and stage2 differ as executables", file=sys.stderr)
+        return 0 if m["fixed_point"] and m["stage1_is_stage2"] else 1
+    finally:
+        if not args.keep:
+            shutil.rmtree(out, ignore_errors=True)
+
+
 def run(args):
     bmb = os.path.abspath(args.bmb)
     out = args.keep or tempfile.mkdtemp(prefix="bootstrap-")
@@ -128,7 +261,14 @@ def main():
     r.add_argument("--keep", help="keep the stages in DIR")
     r.add_argument("--difftest", action="store_true")
     r.add_argument("--json", action="store_true")
-    return run(ap.parse_args())
+    f = sub.add_parser("full")
+    f.add_argument("--bmb", default=os.path.join(ROOT, "target", "debug", "bmb"))
+    f.add_argument("--proof", default=os.path.join(ROOT, "target", "port-proof"))
+    f.add_argument("--stage1", help="stage1 as stage0 built it with `bmb build`")
+    f.add_argument("--keep", help="keep the stages in DIR")
+    f.add_argument("--json", action="store_true")
+    args = ap.parse_args()
+    return full(args) if args.cmd == "full" else run(args)
 
 
 if __name__ == "__main__":
