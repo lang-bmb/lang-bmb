@@ -15,8 +15,7 @@
 #   port proof         stage2 proves the port from empty caches, in as many
 #                      processes as there are cores, gives the verdict from
 #                      the merged cache, and the rows are within the bounds
-#                      of the self-proof; the touch audit then reads that
-#                      cache
+#                      of the self-proof
 #   port difftest I/N  the port's differential cases: side a is the Rust
 #                      compiler, side b stage2 and the BMB programs stage2
 #                      built (target/stage2-build)
@@ -24,7 +23,10 @@
 #   key audit, conformance suite
 #                      as in scripts/check.sh, asking stage2
 #
-# What the gate runs that no compiler binary answers stays with
+# One job of the gate that asks a compiler cannot run through stage2: the
+# touch audit reads the rows `BMB_TOUCH_AUDIT` makes the Rust compiler's
+# encoder write (compiler/src/touch.rs), an instrument the port does not
+# have. What the gate runs that no compiler binary answers stays with
 # scripts/check.sh alone: formatting and lints of the Rust source, the
 # generated documents, the self-tests of the gate's scripts, the components
 # ledger and the documentation tests.
@@ -65,7 +67,7 @@ done
 step "jobs through stage2 (concurrent)"
 export BMB_UNDER_TEST="$stage2" BMB="$stage2"
 python3 scripts/gate_jobs.py --prefix "stage2 " --cargo-json "$built" "${port_jobs[@]}" \
-  --job "port proof and touch audit=python3 scripts/port_proof.py --bmb $stage2 target/stage2-self selfhost/*.bmb > /dev/null && $stage2 verify --cache target/stage2-self selfhost/*.bmb > $built.port && python3 scripts/trusted_steps.py rows $built.port && python3 scripts/touch_audit.py --jobs 2 --bmb $stage2 --port-cache target/stage2-self --out target/stage2-touch-audit" \
+  --job "port proof=python3 scripts/port_proof.py --bmb $stage2 target/stage2-self selfhost/*.bmb > /dev/null && $stage2 verify --cache target/stage2-self selfhost/*.bmb > $built.port && python3 scripts/trusted_steps.py rows $built.port" \
   --job "port checks=python3 scripts/std_units.py check > /dev/null && python3 scripts/codegen_text.py check > /dev/null && python3 scripts/builtins.py check > /dev/null && $stage2 fmt --check selfhost/*.bmb && $stage2 fmt --check lib/std/*.bmb" \
   --job "surface fingerprint=python3 scripts/surface.py check --bmb $stage2" \
   --job "early fixed point=python3 scripts/bootstrap.py run --bmb $stage2 > /dev/null" \

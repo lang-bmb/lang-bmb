@@ -158,11 +158,13 @@ def test_the_full_chain_is_a_gate_job_and_stage2_runs_the_gate_every_night():
     # Every job of the gate that names a compiler has its twin there.
     gate = set(re.findall(r'--job "([^"=]*)=[^"]*(?:\$BMB_PROOF_BMB|target/debug/bmb|bootstrap\.py|conformance\.py run|std_units\.py)', sh))
     twins = set(re.findall(r'--job "([^"=]*)=', s2))
-    renamed = {"bootstrap fixed point": "early fixed point", "touch audit": "port proof and touch audit",
-               "full fixed point": None}
+    # The touch audit reads rows only the Rust compiler writes
+    # (BMB_TOUCH_AUDIT); the full chain is that script's own step.
+    renamed = {"bootstrap fixed point": "early fixed point", "touch audit": None, "full fixed point": None}
     missing = sorted(g for g in gate if renamed.get(g, g) is not None and renamed.get(g, g) not in twins)
     assert missing == [], f"stage2_gate.sh has no job for: {missing}"
     assert "--cargo-json" in s2 and "port difftest $i/$port_shards" in s2
+    assert re.search(r'--job "port proof=[^"]*port_proof\.py --bmb \$stage2 ', s2), "stage2 proves the port"
 
 
 if __name__ == "__main__":
