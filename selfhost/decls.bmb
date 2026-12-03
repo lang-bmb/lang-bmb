@@ -2188,6 +2188,7 @@ mod decls {
                 {
                     if s.as_bytes()[i + j] != pat.as_bytes()[j] {
                         same = false;
+                        break;
                     }
                 }
                 if same {
