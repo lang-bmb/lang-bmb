@@ -90,6 +90,22 @@
 //! its type arguments name. A stored fragment carries the instances it calls
 //! and the instance types it uses, so a hit still lowers those.
 //!
+//! **Rows (ADR-0175, in its shadow stage).** Writing a key gives, for each
+//! text written, a *row*: the item, the branch taken for it (`Keyer::take`)
+//! and a digest of the branch, of the text with each reference by kind and
+//! full path (`ByPath`), and of what the printer asked for. Before them
+//! comes the *context row* (`Keyer::context_row`: the key's head, what the
+//! definition's context reveals, its recursive component). An entry holds
+//! the rows of the last writing of its full key in a line of kind `R`
+//! beside its `P` line: the rows digest and each row's item and branch. A
+//! lookup compares them first (`Session::entry_keys`): a definition whose
+//! rows are unchanged is *clean*, and the key of a clean definition is the
+//! one its entry holds. In this stage that is only compared: every key is
+//! written as before and the entry is found by it, and a clean definition
+//! whose key written now is another one is counted
+//! (`Stats::key_mismatches`, `--recompute-keys`). The IR key has no rows
+//! yet.
+//!
 //! **File.** `DIR/defs` next to the proof cache, one entry per (kind,
 //! definition): the newest. Every line carries a SHA-256 of its fields; a
 //! line that does not parse or whose digest does not match is ignored, as is
@@ -108,7 +124,7 @@ use crate::source::{SourceMap, Span};
 use crate::verify::{FnStatus, ObKey, Tables};
 
 pub const FILE: &str = "defs";
-const MAGIC: &str = "bmb incremental cache v4";
+const MAGIC: &str = "bmb incremental cache v5";
 
 thread_local! {
     static ID_OVERRIDE: RefCell<Option<String>> = const { RefCell::new(None) };
@@ -164,6 +180,18 @@ pub struct Stats {
     pub damaged: usize,
     /// Audit only: definitions whose stored result differs from the recomputed one.
     pub audit_mismatches: Vec<String>,
+    /// Definitions looked up whose rows are those of their entry (ADR-0175
+    /// decision 3): *clean*. Their keys are still written (the shadow
+    /// stage of the record), and compared.
+    pub clean: usize,
+    /// Definitions judged dirty whose entry was found under their own path
+    /// by the keys written now: the rows changed and the key did not (a
+    /// renamed item it reads; an entry that has no rows yet).
+    pub dirty_unchanged: usize,
+    /// Clean definitions whose key written now is not the one of their
+    /// entry (`--recompute-keys` lists them and fails): equal rows did not
+    /// give the equal key.
+    pub key_mismatches: Vec<String>,
 }
 
 /// One row of a definition's proof key that is not the same for every
@@ -378,6 +406,22 @@ impl Store {
         (k == key).then_some(p)
     }
 
+    /// The key and payload of slot (`kind`, `path`), whatever its key: the
+    /// rows of an entry are compared before any key is written (`get`
+    /// answers under a key).
+    fn slot(&self, kind: &str, path: &str) -> Option<(String, String)> {
+        let slot = (kind.to_string(), path.to_string());
+        match self.entries.get(&slot) {
+            Some(v) => Some(v.clone()),
+            None => self
+                .pending
+                .get(&slot)?
+                .iter()
+                .rev()
+                .find_map(|raw| check_line(kind, path, raw)),
+        }
+    }
+
     /// Any entry of `kind` stored under `key`, whatever its path: proof
     /// keys name nothing, so a renamed definition finds the
     /// entry its old name stored. Of several, the first by path among the
@@ -453,6 +497,36 @@ impl Store {
         let tmp = dir.join(format!("{FILE}.tmp"));
         crate::workspace::write_new(&tmp, &out)?;
         std::fs::rename(tmp, dir.join(FILE))
+    }
+}
+
+/// The payload of a line of kind `P`: the obligations, the resource units
+/// in all and at most, the digest of the script, the proved obligations as
+/// node positions, the full key and the fields read of each struct
+/// (`masks_text`), split at single spaces.
+struct ProofEntry<'a> {
+    obligations: usize,
+    rlimit_total: u64,
+    rlimit_max: u64,
+    script_sha: &'a str,
+    nodes: &'a str,
+    full: &'a str,
+    masks: BTreeMap<usize, Mask>,
+}
+
+impl<'a> ProofEntry<'a> {
+    fn parse(payload: &'a str) -> Option<ProofEntry<'a>> {
+        let mut it = payload.split(' ');
+        let entry = ProofEntry {
+            obligations: it.next()?.parse().ok()?,
+            rlimit_total: it.next()?.parse().ok()?,
+            rlimit_max: it.next()?.parse().ok()?,
+            script_sha: it.next()?,
+            nodes: it.next()?,
+            full: it.next()?,
+            masks: parse_masks(it.next()?)?,
+        };
+        it.next().is_none().then_some(entry)
     }
 }
 
@@ -896,6 +970,35 @@ enum Ref {
     Method(String, String),
 }
 
+impl Ref {
+    /// The item as a row names it (ADR-0175 decision 1): its kind (`0` a
+    /// definition, `1` a type, `2` a trait, `m` a trait method) and its
+    /// full path, a method by its trait's path, a space and its name.
+    fn item(&self) -> String {
+        match self {
+            Ref::Item(Key::Def(p)) => format!("0:{p}"),
+            Ref::Item(Key::Type(p)) => format!("1:{p}"),
+            Ref::Item(Key::Trait(p)) => format!("2:{p}"),
+            Ref::Method(tr, m) => format!("m:{tr} {m}"),
+        }
+    }
+
+    /// The inverse of `item`.
+    fn of_item(text: &str) -> Option<Ref> {
+        let (kind, path) = text.split_once(':')?;
+        Some(match kind {
+            "0" => Ref::Item(Key::Def(path.to_string())),
+            "1" => Ref::Item(Key::Type(path.to_string())),
+            "2" => Ref::Item(Key::Trait(path.to_string())),
+            "m" => {
+                let (tr, m) = path.split_once(' ')?;
+                Ref::Method(tr.to_string(), m.to_string())
+            }
+            _ => return None,
+        })
+    }
+}
+
 /// Numbers what a proof key reads, `@0`, `@1`, .., in order of first
 /// reference: the key's own positions, so no name is written.
 #[derive(Default)]
@@ -968,9 +1071,125 @@ impl Resolve for Erased {
     }
 }
 
+/// References by kind and full path (`Ref::item`): the text a row's
+/// digest is of (ADR-0175 decision 1). It is the third way of writing the
+/// one text, beside the key's numbers (`Numbering`) and the erased form
+/// (`Erased`): no number of any key is in it, so the digest is the same in
+/// every key that takes this branch for the item. `asked` holds what the
+/// printer asked for, each once, in the order asked: `r` and a reference,
+/// `f`, a struct's path and a field's position, `u` for a field of a
+/// struct that is not known.
+#[derive(Default)]
+struct ByPath {
+    seen: RefCell<BTreeSet<String>>,
+    asked: RefCell<String>,
+}
+
+impl ByPath {
+    fn ask(&self, what: String) {
+        if !self.seen.borrow().contains(&what) {
+            let mut asked = self.asked.borrow_mut();
+            asked.push_str(&what);
+            asked.push('\n');
+            self.seen.borrow_mut().insert(what);
+        }
+    }
+}
+
+impl Resolve for ByPath {
+    fn entity(&self, key: &Key) -> String {
+        let item = Ref::Item(key.clone()).item();
+        self.ask(format!("r {item}"));
+        format!("@{item}")
+    }
+    fn method(&self, trait_path: &str, name: &str) -> String {
+        let item = Ref::Method(trait_path.into(), name.into()).item();
+        self.ask(format!("r {item}"));
+        format!("@{item}")
+    }
+    fn field(&self, ty: &str, at: usize) {
+        self.ask(format!("f {ty} {at}"));
+    }
+    fn field_unknown(&self) {
+        self.ask("u".to_string());
+    }
+}
+
 /// A struct's fields that a definition's queries read, by declaration
 /// position; `None`: the declaration whole.
 type Mask = Option<BTreeSet<usize>>;
+
+/// The definition a key is written for, as the reads of its key depend on
+/// it: its path, its recursive component and what its context reveals.
+struct Context<'a> {
+    path: &'a str,
+    comp: &'a [&'a str],
+    uses: &'a BTreeSet<String>,
+}
+
+/// How a key reads one item it reaches (`Keyer::take`).
+enum How {
+    /// A definition: its whole text, its caller surface or its
+    /// declaration.
+    Def(crate::identity::Read),
+    /// A struct read by fields, left as a mark (the bucket).
+    Mark,
+    /// A struct read by fields: those fields, or whole (`None`).
+    Struct(Mask),
+    /// A type every key reads whole, or a trait.
+    Whole,
+    /// A trait method.
+    Method,
+}
+
+/// The branch a key takes for one item, by the name a row holds
+/// (ADR-0175 decision 1), and how the item is read there.
+struct Taken {
+    branch: String,
+    how: How,
+}
+
+/// One row of a key (ADR-0175 decision 1): the item, the branch taken for
+/// it, and the digest of what was read of it.
+struct Row {
+    item: Ref,
+    branch: String,
+    digest: String,
+}
+
+/// The rows digest of an entry (ADR-0175 decision 2): over the context
+/// row's digest and the digests of the rows in the key's order.
+fn rows_digest(context: &str, rows: &[String]) -> String {
+    let mut text = format!("rows\n{context}\n");
+    for d in rows {
+        text.push_str(d);
+        text.push('\n');
+    }
+    crate::sha256::hex(text.as_bytes())
+}
+
+/// The payload of a line of kind `R`: the rows digest, then one line per
+/// row with its item and its branch, split by the unit separator.
+fn rows_text(context: &str, rows: &[Row]) -> String {
+    let digests: Vec<String> = rows.iter().map(|r| r.digest.clone()).collect();
+    let mut out = rows_digest(context, &digests);
+    for r in rows {
+        out.push_str(&format!("\n{}\x1f{}", r.item.item(), r.branch));
+    }
+    out
+}
+
+/// The rows digest and the rows (item, branch) of an `R` payload.
+fn parse_rows(payload: &str) -> Option<(&str, Vec<(Ref, &str)>)> {
+    let mut lines = payload.split('\n');
+    let digest = lines.next()?;
+    let mut rows = Vec::new();
+    for l in lines {
+        let (item, branch) = l.split_once('\x1f')?;
+        rows.push((Ref::of_item(item)?, branch));
+    }
+    Some((digest, rows))
+}
 
 /// How a key reads the structs it may read by fields (ADR-0164 decision 3).
 enum Masks<'a> {
@@ -1004,6 +1223,9 @@ struct ByFields<'a> {
     all: bool,
     /// What this pass found (`Pass`).
     found: RefCell<Pass>,
+    /// The rows of the key, when they are asked for (`Keyer::write`): one
+    /// for each text written, in the key's order.
+    rows: Option<RefCell<Vec<Row>>>,
 }
 
 /// What one writing of a key's texts found: the fields they name, whether
@@ -1058,148 +1280,52 @@ pub struct Holds {
 /// (`Keyer::unreached_order`). Two programs give a definition the
 /// same text exactly when its read set is the same up to a renaming, and a
 /// renaming changes no query (canonical symbols, ADR-0063 §1, §2).
-fn nameless_reads(
-    k: &Keyer,
-    path: &str,
-    comp: &[&str],
-    uses: &BTreeSet<String>,
-    fields: &ByFields,
-) -> String {
-    use crate::identity::Read;
-    let ids = &k.ids;
-    // What a query reads of a spec fn it sees only by name, beyond the
-    // declaration (ADR-0164, `verify::SpecDecls::reads`).
-    let leaf_reads = &k.leaf_reads;
-    let read_of = |r: &Ref, res: &dyn Resolve, at: Option<usize>| -> String {
-        match r {
-            Ref::Item(Key::Def(p)) => {
-                let read = if p == path {
-                    Read::Body
-                } else {
-                    k.read_of_def(p, uses.contains(p) || comp.contains(&p.as_str()))
-                };
-                let text = k.def_text(p, res, read);
-                if let (Some(h), Some(_)) = (&fields.held, at) {
-                    let held = match (read, leaf_reads.get(p)) {
-                        (Read::Body, _) => "body".to_string(),
-                        (Read::Caller, _) => "caller".to_string(),
-                        (Read::Decl, Some(bits)) => format!("decl reads {bits}"),
-                        (Read::Decl, None) => "decl".to_string(),
-                    };
-                    h.borrow_mut().defs.insert(p.clone(), held);
-                }
-                // Seen by name only, its SMT function still takes the
-                // leaves its hidden value reads: a query of `path` passes
-                // exactly those.
-                match (read, leaf_reads.get(p)) {
-                    (Read::Decl, Some(bits)) => format!("{text}reads {bits}\n"),
-                    _ => text,
-                }
-            }
-            Ref::Item(Key::Type(p)) if ids.is_struct(p) && !fields.whole.contains(p) => {
-                let whole = || {
-                    ids.read_text(&Key::Type(p.clone()), res, Read::Body)
-                        .unwrap_or_else(|| format!("? {p}\n"))
-                };
-                let mask: Mask = match (&fields.masks, at) {
-                    (Masks::Bucket, _) | (_, None) => {
-                        fields.marked.set(true);
-                        return "struct ?\n".into();
-                    }
-                    (Masks::Found(crate::verify::FieldReads::All), _) => None,
-                    (Masks::Found(crate::verify::FieldReads::Fields(_)), _) if fields.all => None,
-                    (Masks::Found(crate::verify::FieldReads::Fields(m)), _) => {
-                        // The fields the script reads and the fields the
-                        // key's texts name (ADR-0174). Every field: the
-                        // declaration whole, as where the script reads
-                        // every field (`verify::fields_read`).
-                        let mut s = m.get(p).cloned().unwrap_or_default();
-                        s.extend(fields.named.get(p).into_iter().flatten().copied());
-                        if s.contains(&crate::verify::WHOLE) || k.every_field(p, &s) {
-                            None
-                        } else {
-                            Some(s)
-                        }
-                    }
-                    (Masks::Stored(m), Some(at)) => {
-                        m.get(&at).cloned().unwrap_or(Some(BTreeSet::new()))
-                    }
-                };
-                if let Some(at) = at {
-                    fields.used.borrow_mut().insert(at, mask.clone());
-                }
-                let hold = |held: String| {
-                    if let (Some(h), Some(_)) = (&fields.held, at) {
-                        h.borrow_mut().types.insert(p.clone(), held);
-                    }
-                };
-                match &mask {
-                    None => {
-                        hold("whole read".to_string());
-                        whole()
-                    }
-                    Some(s) => {
-                        let text = ids
-                            .struct_fields_text(p, res, s)
-                            .unwrap_or_else(|| format!("? {p}\n"));
-                        let valid = valid_line(k.valid.get(p), res);
-                        let at: Vec<String> = s.iter().map(usize::to_string).collect();
-                        let row = if valid.is_empty() { "" } else { " valid" };
-                        hold(format!("fields {}{row}", at.join(".")));
-                        format!("{text}{valid}")
-                    }
-                }
-            }
-            Ref::Item(Key::Type(p)) => {
-                if let (Some(h), Some(_)) = (&fields.held, at) {
-                    let held = if fields.whole.contains(p) {
-                        "whole rule"
-                    } else {
-                        "whole enum"
-                    };
-                    let kind = if ids.is_struct(p) { "struct" } else { "enum" };
-                    h.borrow_mut()
-                        .types
-                        .insert(p.clone(), format!("{held} ({kind})"));
-                }
-                ids.read_text(&Key::Type(p.clone()), res, Read::Body)
-                    .unwrap_or_else(|| format!("? {p}\n"))
-            }
-            Ref::Item(k) => ids
-                .read_text(k, res, Read::Body)
-                .unwrap_or_else(|| format!("? {}\n", k.path())),
-            Ref::Method(tr, m) => {
-                if let (Some(h), Some(_)) = (&fields.held, at) {
-                    h.borrow_mut().methods.insert(format!("{tr}::{m}"));
-                }
-                ids.method_read(tr, m, res)
-                    .unwrap_or_else(|| format!("? {tr}::{m}\n"))
-            }
-        }
-    };
+fn nameless_reads(k: &Keyer, cx: &Context, fields: &ByFields) -> String {
     let n = Numbering::default();
-    n.number(Ref::Item(Key::Def(path.to_string())));
+    n.number(Ref::Item(Key::Def(cx.path.to_string())));
+    // The numbers given to members that nothing reached: their rows say so.
+    let mut unreached: BTreeSet<usize> = BTreeSet::new();
     let mut out = String::new();
     let mut i = 0;
     loop {
         while i < n.order.borrow().len() {
             let r = n.order.borrow()[i].clone();
-            let text = read_of(&r, &n, Some(i));
+            let taken = k.take(cx, fields, &r, Some(i), unreached.contains(&i));
+            match &taken.how {
+                How::Mark => fields.marked.set(true),
+                How::Struct(mask) => {
+                    fields.used.borrow_mut().insert(i, mask.clone());
+                }
+                _ => {}
+            }
+            if let Some(h) = &fields.held {
+                k.hold(&mut h.borrow_mut(), fields, &r, &taken.how);
+            }
+            let text = k.text(&r, &taken.how, &n);
             out.push_str(&format!("@{i}\n{text}"));
+            if let Some(rows) = &fields.rows {
+                let digest = k.row(&r, &taken);
+                rows.borrow_mut().push(Row {
+                    item: r,
+                    branch: taken.branch,
+                    digest,
+                });
+            }
             i += 1;
         }
         // The first member nothing has reached, in the component's order
         // (`Keyer::unreached_order`), which no key changes.
         let reached = |q: &&str| n.has(&Ref::Item(Key::Def(q.to_string())));
-        if comp.iter().all(&reached) {
+        if cx.comp.iter().all(&reached) {
             break;
         }
-        match k.unreached_order(path).iter().find(|q| !reached(q)) {
-            Some(q) => n.number(Ref::Item(Key::Def(q.to_string()))),
+        match k.unreached_order(cx.path).iter().find(|q| !reached(q)) {
+            Some(q) => unreached.insert(n.number(Ref::Item(Key::Def(q.to_string())))),
             None => break,
         };
     }
-    let mut members: Vec<usize> = comp
+    let mut members: Vec<usize> = cx
+        .comp
         .iter()
         .map(|q| n.number(Ref::Item(Key::Def(q.to_string()))))
         .collect();
@@ -1299,6 +1425,9 @@ pub struct Keyer<'p> {
     /// The bucket of each definition asked for and whether it is its full
     /// key (`bucket_of`).
     buckets: RefCell<BTreeMap<String, (String, bool)>>,
+    /// The digest of each row asked for, by item and branch (`row`): a
+    /// row's text is written once in a run (ADR-0175 decision 3).
+    rows: RefCell<BTreeMap<(Ref, String), String>>,
 }
 
 impl<'p> Keyer<'p> {
@@ -1413,6 +1542,7 @@ impl<'p> Keyer<'p> {
             members,
             erased: RefCell::default(),
             buckets: RefCell::default(),
+            rows: RefCell::default(),
             defs: defs
                 .into_iter()
                 .chain(decls_of_traits)
@@ -1435,6 +1565,272 @@ impl<'p> Keyer<'p> {
             Some(FnKind::Spec) => Read::Decl,
             _ => Read::Caller,
         }
+    }
+
+    /// The branch a key of the definition `cx` takes for item `r`
+    /// (ADR-0175 decision 1), and how it reads the item there; `at` is the
+    /// key's number of the item (`None`: it has none, a struct read by
+    /// fields is a mark), `unreached` whether it got its number as a member
+    /// of the component that nothing had reached. Nothing is written here:
+    /// `text` writes what is read. A writing of a key and the comparison of
+    /// an entry's rows (`rows_now`) both ask this one function.
+    ///
+    /// What the queries read of the item:
+    ///
+    /// - a definition: `body` (the definition itself; a `spec fn` revealed
+    ///   by `#[uses]`, in the recursive component, a type's invariant, or
+    ///   generic), `caller` (an executable or proof function), `decl` (any
+    ///   other `spec fn`), `decl reads` (one whose SMT function takes
+    ///   leaves of its parameters, `leaf_reads`), `member` (numbered as an
+    ///   unreached member, read as one of the above);
+    /// - a struct read by fields: `mark` (the bucket), `whole read`, or
+    ///   `fields` and the positions joined by `.` (`-` for none);
+    /// - any other type: `whole rule` (`Keyer::whole`) or `whole enum`;
+    /// - a trait: `trait`; a trait method: `method`.
+    fn take(
+        &self,
+        cx: &Context,
+        fields: &ByFields,
+        r: &Ref,
+        at: Option<usize>,
+        unreached: bool,
+    ) -> Taken {
+        use crate::identity::Read;
+        let taken = |branch: &str, how: How| Taken {
+            branch: branch.to_string(),
+            how,
+        };
+        match r {
+            Ref::Item(Key::Def(p)) => {
+                let read = if p == cx.path {
+                    Read::Body
+                } else {
+                    self.read_of_def(p, cx.uses.contains(p) || cx.comp.contains(&p.as_str()))
+                };
+                let branch = match (read, self.leaf_reads.get(p)) {
+                    _ if unreached => "member",
+                    (Read::Body, _) => "body",
+                    (Read::Caller, _) => "caller",
+                    (Read::Decl, Some(_)) => "decl reads",
+                    (Read::Decl, None) => "decl",
+                };
+                taken(branch, How::Def(read))
+            }
+            Ref::Item(Key::Type(p)) if self.ids.is_struct(p) && !fields.whole.contains(p) => {
+                let mask: Mask = match (&fields.masks, at) {
+                    (Masks::Bucket, _) | (_, None) => return taken("mark", How::Mark),
+                    (Masks::Found(crate::verify::FieldReads::All), _) => None,
+                    (Masks::Found(crate::verify::FieldReads::Fields(_)), _) if fields.all => None,
+                    (Masks::Found(crate::verify::FieldReads::Fields(m)), _) => {
+                        // The fields the script reads and the fields the
+                        // key's texts name (ADR-0174). Every field: the
+                        // declaration whole, as where the script reads
+                        // every field (`verify::fields_read`).
+                        let mut s = m.get(p).cloned().unwrap_or_default();
+                        s.extend(fields.named.get(p).into_iter().flatten().copied());
+                        if s.contains(&crate::verify::WHOLE) || self.every_field(p, &s) {
+                            None
+                        } else {
+                            Some(s)
+                        }
+                    }
+                    (Masks::Stored(m), Some(at)) => {
+                        m.get(&at).cloned().unwrap_or(Some(BTreeSet::new()))
+                    }
+                };
+                let branch = match &mask {
+                    None => "whole read".to_string(),
+                    Some(s) if s.is_empty() => "fields -".to_string(),
+                    Some(s) => {
+                        let at: Vec<String> = s.iter().map(usize::to_string).collect();
+                        format!("fields {}", at.join("."))
+                    }
+                };
+                Taken {
+                    branch,
+                    how: How::Struct(mask),
+                }
+            }
+            Ref::Item(Key::Type(p)) if fields.whole.contains(p) => taken("whole rule", How::Whole),
+            Ref::Item(Key::Type(_)) => taken("whole enum", How::Whole),
+            Ref::Item(Key::Trait(_)) => taken("trait", How::Whole),
+            Ref::Method(..) => taken("method", How::Method),
+        }
+    }
+
+    /// The text a key reads of item `r` read as `how` (`take`), references
+    /// written by `res`: by the key's numbers in a key, by path in a row.
+    fn text(&self, r: &Ref, how: &How, res: &dyn Resolve) -> String {
+        use crate::identity::Read;
+        match (r, how) {
+            (Ref::Item(Key::Def(p)), How::Def(read)) => {
+                let text = self.def_text(p, res, *read);
+                // Seen by name only, its SMT function still takes the
+                // leaves its hidden value reads: a query of the definition
+                // passes exactly those.
+                match (read, self.leaf_reads.get(p)) {
+                    (Read::Decl, Some(bits)) => format!("{text}reads {bits}\n"),
+                    _ => text,
+                }
+            }
+            (Ref::Item(Key::Type(_)), How::Mark) => "struct ?\n".into(),
+            (Ref::Item(Key::Type(p)), How::Struct(Some(s))) => {
+                let text = self
+                    .ids
+                    .struct_fields_text(p, res, s)
+                    .unwrap_or_else(|| format!("? {p}\n"));
+                format!("{text}{}", valid_line(self.valid.get(p), res))
+            }
+            (Ref::Item(k), _) => self
+                .ids
+                .read_text(k, res, Read::Body)
+                .unwrap_or_else(|| format!("? {}\n", k.path())),
+            (Ref::Method(tr, m), _) => self
+                .ids
+                .method_read(tr, m, res)
+                .unwrap_or_else(|| format!("? {tr}::{m}\n")),
+        }
+    }
+
+    /// Touch audit (`holds`): writes down what a key holds of item `r` read
+    /// as `how`.
+    fn hold(&self, h: &mut Holds, fields: &ByFields, r: &Ref, how: &How) {
+        use crate::identity::Read;
+        match (r, how) {
+            (Ref::Item(Key::Def(p)), How::Def(read)) => {
+                let held = match (read, self.leaf_reads.get(p)) {
+                    (Read::Body, _) => "body".to_string(),
+                    (Read::Caller, _) => "caller".to_string(),
+                    (Read::Decl, Some(bits)) => format!("decl reads {bits}"),
+                    (Read::Decl, None) => "decl".to_string(),
+                };
+                h.defs.insert(p.clone(), held);
+            }
+            (Ref::Item(Key::Type(p)), How::Struct(None)) => {
+                h.types.insert(p.clone(), "whole read".to_string());
+            }
+            (Ref::Item(Key::Type(p)), How::Struct(Some(s))) => {
+                let valid = valid_line(self.valid.get(p), &Erased);
+                let at: Vec<String> = s.iter().map(usize::to_string).collect();
+                let row = if valid.is_empty() { "" } else { " valid" };
+                h.types
+                    .insert(p.clone(), format!("fields {}{row}", at.join(".")));
+            }
+            (Ref::Item(Key::Type(p)), How::Whole) => {
+                let held = if fields.whole.contains(p) {
+                    "whole rule"
+                } else {
+                    "whole enum"
+                };
+                let kind = if self.ids.is_struct(p) {
+                    "struct"
+                } else {
+                    "enum"
+                };
+                h.types.insert(p.clone(), format!("{held} ({kind})"));
+            }
+            (Ref::Method(tr, m), _) => {
+                h.methods.insert(format!("{tr}::{m}"));
+            }
+            _ => {}
+        }
+    }
+
+    /// The digest of the row of item `r` on the branch `taken` (ADR-0175
+    /// decision 1), computed at its first use in the run and kept by item
+    /// and branch (decision 3): the positions of a struct read by fields
+    /// are in the branch, and nothing else of a key is in the text.
+    fn row(&self, r: &Ref, taken: &Taken) -> String {
+        let at = (r.clone(), taken.branch.clone());
+        if let Some(d) = self.rows.borrow().get(&at) {
+            return d.clone();
+        }
+        let d = self.row_written(r, taken);
+        self.rows.borrow_mut().insert(at, d.clone());
+        d
+    }
+
+    /// A row's digest, written: SHA-256 over the branch, the text `text`
+    /// writes with each reference by kind and full path, and the
+    /// references and fields the printer asked for, in the order asked
+    /// (`ByPath`).
+    #[inline(never)]
+    fn row_written(&self, r: &Ref, taken: &Taken) -> String {
+        let res = ByPath::default();
+        let text = self.text(r, &taken.how, &res);
+        let mut row = String::from("row\n");
+        section(&mut row, "branch", &taken.branch);
+        section(&mut row, "text", &text);
+        section(&mut row, "asked", &res.asked.borrow());
+        crate::sha256::hex(row.as_bytes())
+    }
+
+    /// The context row of a definition (ADR-0175 decision 1): a digest of
+    /// what its key holds that is no text of an item: the key's head
+    /// (solver version, memory limit, query header), the paths its context
+    /// reveals, and the member paths of its recursive component. A body
+    /// edit elsewhere can bring a definition into a component while no
+    /// text its key reads changes: an executable member is read by its
+    /// caller surface.
+    fn context_row(&self, cx: &Context) -> String {
+        let mut row = String::from("context\n");
+        section(&mut row, "head", &self.head);
+        let uses: Vec<&str> = cx.uses.iter().map(String::as_str).collect();
+        section(&mut row, "uses", &uses.join("\n"));
+        section(&mut row, "component", &cx.comp.join("\n"));
+        crate::sha256::hex(row.as_bytes())
+    }
+
+    /// The rows digest the stored rows `rows` (item and branch, in the
+    /// key's order) of an entry of `path` give in this program, read with
+    /// the entry's fields `masks` (ADR-0175 decision 3): for each row,
+    /// `take` is asked for its item in this definition's context. `None`
+    /// when a branch is not the stored one.
+    #[inline(never)]
+    fn rows_now(
+        &self,
+        path: &str,
+        rows: &[(Ref, &str)],
+        masks: &BTreeMap<usize, Mask>,
+    ) -> Option<String> {
+        let uses = self.uses(path);
+        let cx = Context {
+            path,
+            comp: self.comp(path),
+            uses: &uses,
+        };
+        let none = Fields::new();
+        let fields = self.by_fields(Masks::Stored(masks), &none, false, false, false);
+        let mut digests = Vec::with_capacity(rows.len());
+        for (i, (r, branch)) in rows.iter().enumerate() {
+            let taken = self.take(&cx, &fields, r, Some(i), *branch == "member");
+            if taken.branch != *branch {
+                return None;
+            }
+            digests.push(self.row(r, &taken));
+        }
+        Some(rows_digest(&self.context_row(&cx), &digests))
+    }
+
+    /// The payload of the `R` line of `path` (`rows_text`): the rows of
+    /// its full key written with the fields `masks` of its entry.
+    fn rows_of(&self, path: &str, masks: &BTreeMap<usize, Mask>) -> String {
+        let none = Fields::new();
+        let (_, fields) = self.write(path, Masks::Stored(masks), &none, false, false, true);
+        let rows = fields.rows.as_ref().map(RefCell::take).unwrap_or_default();
+        self.rows_payload(path, &rows)
+    }
+
+    /// The `R` payload of the rows `rows` a writing of `path`'s key
+    /// collected.
+    fn rows_payload(&self, path: &str, rows: &[Row]) -> String {
+        let uses = self.uses(path);
+        let cx = Context {
+            path,
+            comp: self.comp(path),
+            uses: &uses,
+        };
+        rows_text(&self.context_row(&cx), rows)
     }
 
     /// The text a key reads of definition `p`, references written by `res`.
@@ -1515,12 +1911,16 @@ impl<'p> Keyer<'p> {
     /// `key`, and whether a struct was written as a mark.
     fn key_marked(&self, path: &str, masks: Masks) -> (String, BTreeMap<usize, Mask>, bool) {
         let none = Fields::new();
-        let (key, fields) = self.write(path, masks, &none, false, false);
+        let (key, fields) = self.write(path, masks, &none, false, false, false);
         (key, fields.used.into_inner(), fields.marked.get())
     }
 
     /// The key of `path` written once: its digest and what the writing
-    /// used and found.
+    /// used and found; with `rows`, also the rows of the key
+    /// (`ByFields::rows`). Not inlined, as `rows_now` and `row_written`
+    /// are not: a profile then tells writing keys, comparing rows and
+    /// writing rows apart.
+    #[inline(never)]
     fn write<'a>(
         &'a self,
         path: &str,
@@ -1528,8 +1928,31 @@ impl<'p> Keyer<'p> {
         named: &'a Fields,
         all: bool,
         held: bool,
+        rows: bool,
     ) -> (String, ByFields<'a>) {
-        let fields = ByFields {
+        let fields = self.by_fields(masks, named, all, held, rows);
+        let uses = self.uses(path);
+        let cx = Context {
+            path,
+            comp: self.comp(path),
+            uses: &uses,
+        };
+        let mut pk = self.head.clone();
+        section(&mut pk, "reads", &nameless_reads(self, &cx, &fields));
+        (crate::sha256::hex(pk.as_bytes()), fields)
+    }
+
+    /// How one writing of a key, or one comparison of rows, reads the
+    /// structs it may read by fields.
+    fn by_fields<'a>(
+        &'a self,
+        masks: Masks<'a>,
+        named: &'a Fields,
+        all: bool,
+        held: bool,
+        rows: bool,
+    ) -> ByFields<'a> {
+        ByFields {
             whole: &self.whole,
             masks,
             used: RefCell::default(),
@@ -1538,14 +1961,8 @@ impl<'p> Keyer<'p> {
             named,
             all,
             found: RefCell::default(),
-        };
-        let mut pk = self.head.clone();
-        section(
-            &mut pk,
-            "reads",
-            &nameless_reads(self, path, self.comp(path), &self.uses(path), &fields),
-        );
-        (crate::sha256::hex(pk.as_bytes()), fields)
+            rows: rows.then(RefCell::default),
+        }
     }
 
     /// Whether `s` holds every field of struct `ty` (and the struct has
@@ -1590,13 +2007,14 @@ impl<'p> Keyer<'p> {
         reads: &crate::verify::FieldReads,
         roots: &BTreeSet<String>,
         held: bool,
-    ) -> Option<(String, BTreeMap<usize, Mask>, Holds)> {
+    ) -> Option<(String, BTreeMap<usize, Mask>, Holds, String)> {
         let mut named = Fields::new();
         let mut all = false;
         loop {
-            let (key, fields) = self.write(path, Masks::Found(reads), &named, all, held);
+            let (key, fields) = self.write(path, Masks::Found(reads), &named, all, held, true);
             let found = fields.found.take();
             let used = fields.used.take();
+            let rows = fields.rows.as_ref().map(RefCell::take).unwrap_or_default();
             let mut holds = fields.held.as_ref().map(RefCell::take).unwrap_or_default();
             holds.widened = all;
             if found.unknown {
@@ -1614,7 +2032,9 @@ impl<'p> Keyer<'p> {
             }
             let reached = |ty: &String| !self.ids.has_type(ty) || found.reached.contains(ty);
             if roots.iter().all(reached) && named.keys().all(reached) {
-                return Some((key, used, holds));
+                // The rows of the last writing (ADR-0175 decision 2).
+                let rows = self.rows_payload(path, &rows);
+                return Some((key, used, holds, rows));
             }
             if all {
                 return None;
@@ -1623,15 +2043,17 @@ impl<'p> Keyer<'p> {
         }
     }
 
-    /// `full_held` without what the key holds by path.
+    /// `full_held` without what the key holds by path: the key, the
+    /// fields read of each struct, and the payload of the `R` line (the
+    /// rows of the last writing, `rows_text`).
     pub fn full(
         &self,
         path: &str,
         reads: &crate::verify::FieldReads,
         roots: &BTreeSet<String>,
-    ) -> Option<(String, BTreeMap<usize, Mask>)> {
+    ) -> Option<(String, BTreeMap<usize, Mask>, String)> {
         self.full_held(path, reads, roots, false)
-            .map(|(key, used, _)| (key, used))
+            .map(|(key, used, _, rows)| (key, used, rows))
     }
 
     /// Touch audit (`crate::touch`): what the full key of `path`, for the
@@ -2129,51 +2551,96 @@ impl Session {
         self.audit
     }
 
+    /// The keys of the entry of `path` when its rows are unchanged
+    /// (ADR-0175 decision 3): the definition is *clean*. Its `R` line
+    /// holds the rows its full key was last written from; under the same
+    /// bucket its `P` line holds the fields and the full key. For each
+    /// stored row the keyer is asked for that item in this definition's
+    /// context with the entry's fields (`Keyer::rows_now`); the branches
+    /// are the stored ones and the digests give the stored rows digest.
+    /// The bucket is then the key of the lines and the full key the one in
+    /// the `P` line. `None`: *dirty* (no `R` line, another bucket in the
+    /// two lines, a payload that does not read, a row that differs).
+    fn entry_keys(&self, path: &str, keyer: &Keyer) -> Option<(String, String)> {
+        let (bucket, rows) = self.store.slot("R", path)?;
+        let (stored, payload) = self.store.slot("P", path)?;
+        if stored != bucket {
+            return None;
+        }
+        let entry = ProofEntry::parse(&payload)?;
+        let (digest, rows) = parse_rows(&rows)?;
+        (keyer.rows_now(path, &rows, &entry.masks)? == digest)
+            .then(|| (bucket, entry.full.to_string()))
+    }
+
     /// The stored proof result of `path`, relocated into `span`.
+    ///
+    /// **The shadow stage of ADR-0175 (decision 7, step 3).** Whether the
+    /// definition is clean is decided first (`entry_keys`), and is used
+    /// for nothing but a comparison: every key is written as before, and
+    /// the entry is found by the keys written. A clean definition whose
+    /// key written now is not its entry's is counted
+    /// (`Stats::key_mismatches`): there, equal rows did not give the equal
+    /// key. A dirty definition whose entry is found gets its `R` line
+    /// written again from the program as it is.
     pub fn proof_lookup(&mut self, path: &str, f: &FnDef, keyer: &Keyer) -> Option<ProofHit> {
         let (key, plain) = self.proof_key(path, keyer)?;
-        let payload = match self.store.get("P", path, &key) {
-            Some(p) => p,
+        let clean = self.entry_keys(path, keyer);
+        if clean.is_some() {
+            self.stats.clean += 1;
+        }
+        if clean.as_ref().is_some_and(|(bucket, _)| *bucket != key) {
+            self.stats.key_mismatches.push(path.to_string());
+        }
+        let (payload, own) = match self.store.get("P", path, &key) {
+            Some(p) => (p, true),
             // Another definition's entry with the same key (a rename, or a
             // definition equal up to names): kept under this path too, so
             // it stays when the other one changes.
             None => {
                 let p = self.store.find("P", &key)?;
                 self.store.put("P", path, key.clone(), p.clone());
-                p
+                (p, false)
             }
         };
-        let mut it = payload.split(' ');
-        let obligations: usize = it.next()?.parse().ok()?;
-        let rlimit_total: u64 = it.next()?.parse().ok()?;
-        let rlimit_max: u64 = it.next()?.parse().ok()?;
-        let script_sha = it.next()?.to_string();
-        let proved = from_nodes(it.next()?, f)?;
+        let entry = ProofEntry::parse(&payload)?;
         // The entry's fields, read of this program, must give its key.
-        let full = it.next()?;
-        let masks = parse_masks(it.next()?)?;
         // A key that reaches no struct read by fields is its bucket, whatever
         // the entry's fields (`Keyer::bucket_of`).
         let now = if plain {
             key.clone()
         } else {
-            keyer.key(path, Masks::Stored(&masks)).0
+            keyer.key(path, Masks::Stored(&entry.masks)).0
         };
-        if it.next().is_some() || now != full {
+        if now != entry.full {
+            // Its bucket is the entry's (compared above): the full key is
+            // the other one.
+            if clean.is_some_and(|(bucket, _)| bucket == key) {
+                self.stats.key_mismatches.push(path.to_string());
+            }
             return None;
         }
+        if clean.is_none() {
+            if own {
+                self.stats.dirty_unchanged += 1;
+            }
+            // The rows of the entry that is used, as the program is now.
+            let rows = keyer.rows_of(path, &entry.masks);
+            self.store.put("R", path, key.clone(), rows);
+        }
+        let proved = from_nodes(entry.nodes, f)?;
         Some(ProofHit {
             status: FnStatus {
                 path: path.to_string(),
-                obligations,
+                obligations: entry.obligations,
                 failed: 0,
                 trust: crate::verify::Trust::Proved,
-                rlimit_total,
-                rlimit_max,
+                rlimit_total: entry.rlimit_total,
+                rlimit_max: entry.rlimit_max,
                 backstop: 0,
             },
             proved,
-            script_sha,
+            script_sha: entry.script_sha.to_string(),
         })
     }
 
@@ -2199,7 +2666,7 @@ impl Session {
             return;
         };
         // No key holds what this proof read: proved again next time.
-        let Some((full, masks)) = keyer.full(&status.path, reads, roots) else {
+        let Some((full, masks, rows)) = keyer.full(&status.path, reads, roots) else {
             return;
         };
         let payload = format!(
@@ -2211,7 +2678,9 @@ impl Session {
             nodes_text(&rel),
             masks_text(&masks)
         );
-        self.store.put("P", &status.path, key, payload);
+        self.store.put("P", &status.path, key.clone(), payload);
+        // The rows the full key was written from (ADR-0175 decision 2).
+        self.store.put("R", &status.path, key, rows);
     }
 
     /// Audit: compares a hit with the recomputed result.
@@ -2470,7 +2939,8 @@ mod tests {
         let (a, b) = (read(&one), read(&two));
         let lines = |s: &str| s.lines().map(String::from).collect::<Vec<_>>();
         let (a, b) = (lines(&a), lines(&b));
-        assert_eq!(a.len(), 3, "{a:?}");
+        // The header, and the definition's lines of kind `P` and `R`.
+        assert_eq!(a.len(), 4, "{a:?}");
         assert_eq!((a[1].as_str(), b[1].as_str()), ("id first", "id second"));
         assert_eq!((&a[0], &a[2..]), (&b[0], &b[2..]));
         // The second build over the first one's file: nothing is reused.

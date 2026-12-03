@@ -6,7 +6,9 @@
 # moved to another unit, the base again, a body changed, a contract changed,
 # a callee's contract changed, a revealed spec fn changed, a field added to a
 # type, the base with --audit (every reused proof and fragment computed
-# again and compared), then `build` of the base over the same cache. Each
+# again and compared), then `build` of the base over the same cache; every
+# run with --recompute-keys (its stats count the definitions whose rows were
+# those of their entry and name those whose key written is another one). Each
 # run leaves its IR and its stats; after each run the cache file is copied
 # with its second line, which names the compiler build, as `id -`, and the
 # file left in the cache is masked the same way.
@@ -23,9 +25,9 @@ run() {
 }
 for step in base base layout rename moved base body contract callee spec type; do
   cp "$dir/$step.txt" edit.bmb
-  run emit-llvm --cache cache --stats "$n.$step.stats" edit.bmb -o "$n.$step.ll"
+  run emit-llvm --recompute-keys --cache cache --stats "$n.$step.stats" edit.bmb -o "$n.$step.ll"
 done
 cp "$dir/base.txt" edit.bmb
-run emit-llvm --audit --cache cache --stats audit.stats edit.bmb -o audit.ll
-run build --cache cache --stats build.stats edit.bmb -o prog
+run emit-llvm --audit --cache cache --stats audit.stats edit.bmb --recompute-keys -o audit.ll
+run build --recompute-keys --cache cache --stats build.stats edit.bmb -o prog
 sed -i '2s/.*/id -/' cache/defs

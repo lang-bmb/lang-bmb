@@ -23,7 +23,7 @@ fn write_stdout(args: std::fmt::Arguments) {
 
 const USAGE: &str = "usage:
   bmb check <file.bmb>...   check sources; diagnostics as JSONL on stdout
-  bmb verify [--emit-smt DIR] [--cache DIR] [--stats FILE] [--audit] [--bounded-search] [--whole-queries] [--def PATH]... <file.bmb>...
+  bmb verify [--emit-smt DIR] [--cache DIR] [--stats FILE] [--audit] [--recompute-keys] [--bounded-search] [--whole-queries] [--def PATH]... <file.bmb>...
                             check and prove; diagnostics and per-definition status as JSONL;
                             --def proves only the named definitions (the whole program is
                             still checked; each gets its whole-program status);
@@ -36,6 +36,12 @@ const USAGE: &str = "usage:
                             --audit proves each definition the cache would reuse anyway and
                             compares (script as the solver receives it, status, proved
                             obligations); --stats then lists the differences (audit_mismatches);
+                            --recompute-keys compares the key written for each definition whose
+                            cache entry has unchanged rows with the key of that entry: --stats
+                            then lists the differences (key_mismatches) with the counts of such
+                            definitions (keys_clean) and of the others whose entry was found by
+                            its keys all the same (keys_dirty_unchanged), and a difference fails
+                            the command; emit-llvm and build take it too;
                             --bounded-search asks each undecided obligation once more with the
                             inputs bounded (|integers| <= 8, lengths <= 4, ADR-0108): a model is
                             a counterexample, none is the E0811 field `bounded`;
@@ -45,11 +51,11 @@ const USAGE: &str = "usage:
   bmb stability [--seeds N] <file.bmb>...
                             prove under solver seeds 0..N (default 5); per-definition verdicts
                             and rlimit as JSONL; fails if a verdict depends on the seed
-  bmb emit-llvm [--cache DIR] [--stats FILE] [--audit] [--all-checks] <file.bmb>... -o OUT.ll
+  bmb emit-llvm [--cache DIR] [--stats FILE] [--audit] [--recompute-keys] [--all-checks] <file.bmb>... -o OUT.ll
                             LLVM IR; unproved obligations keep runtime checks;
                             --all-checks skips the proof and keeps every check;
                             --audit as for verify, also for the IR the cache would reuse
-  bmb build [--cache DIR] [--stats FILE] [--audit] <file.bmb>... -o OUT
+  bmb build [--cache DIR] [--stats FILE] [--audit] [--recompute-keys] <file.bmb>... -o OUT
                             check, prove (all obligations) and build an executable
   bmb fmt [--check] <file.bmb>...
                             print the normal form (ADR-0019); --check fails unless each file
@@ -357,11 +363,17 @@ fn run() -> ExitCode {
             let mut cache = None;
             let mut stats = None;
             let mut audit = false;
+            let mut recompute = false;
             let mut defs = std::collections::BTreeSet::new();
             loop {
                 match rest.first().map(String::as_str) {
                     Some("--audit") if rest.len() > 1 => {
                         audit = true;
+                        rest = &rest[1..];
+                        continue;
+                    }
+                    Some("--recompute-keys") if rest.len() > 1 => {
+                        recompute = true;
                         rest = &rest[1..];
                         continue;
                     }
@@ -429,12 +441,15 @@ fn run() -> ExitCode {
                 }
             }
             if let Some(file) = stats
-                && let Err(e) = std::fs::write(&file, verify_stats(&out, None))
+                && let Err(e) = std::fs::write(&file, verify_stats(&out, None, recompute))
             {
                 eprintln!("bmb: cannot write {file}: {e}");
                 return ExitCode::from(2);
             }
             print!("{}", out.output);
+            if recompute && key_mismatch(&out) {
+                return ExitCode::from(1);
+            }
             if out.ok {
                 ExitCode::SUCCESS
             } else {
@@ -485,6 +500,12 @@ fn run() -> ExitCode {
                 inputs.remove(c);
                 audit = true;
             }
+            // --recompute-keys: as for verify.
+            let mut recompute = false;
+            if let Some(c) = inputs.iter().position(|a| a == "--recompute-keys") {
+                inputs.remove(c);
+                recompute = true;
+            }
             let files = match read_files(&inputs) {
                 Ok(f) => f,
                 Err(code) => return code,
@@ -500,12 +521,18 @@ fn run() -> ExitCode {
                 cached()
             };
             if let Some(file) = stats
-                && let Err(e) = std::fs::write(&file, verify_stats(&out.verify, Some(out.checks)))
+                && let Err(e) = std::fs::write(
+                    &file,
+                    verify_stats(&out.verify, Some(out.checks), recompute),
+                )
             {
                 eprintln!("bmb: cannot write {file}: {e}");
                 return ExitCode::from(2);
             }
             print!("{}", out.verify.output);
+            if recompute && key_mismatch(&out.verify) {
+                return ExitCode::from(1);
+            }
             let Some(ir) = out.ir else {
                 return ExitCode::from(1);
             };
@@ -1197,14 +1224,30 @@ fn respond(r: Result<String, String>) -> ExitCode {
 /// definitions were encoded and lowered, which were reused by the incremental
 /// cache, and the proof cache counts; for `emit-llvm` and `build` also the
 /// runtime checks the IR keeps because their obligations are unproved.
-fn verify_stats(out: &bmb::VerifyOutput, checks: Option<u32>) -> String {
+///
+/// With `--recompute-keys` (`recompute`, ADR-0175 decision 5) also the
+/// definitions whose rows were those of their entry and whose key written
+/// now is another one (`key_mismatches`), how many had such rows
+/// (`keys_clean`), and how many of the others found their entry under
+/// their own path by the keys written (`keys_dirty_unchanged`).
+fn verify_stats(out: &bmb::VerifyOutput, checks: Option<u32>, recompute: bool) -> String {
     let names = |xs: &[String]| {
         let mut xs: Vec<String> = xs.iter().map(|x| bmb::diag::json_str(x)).collect();
         xs.sort();
         format!("[{}]", xs.join(","))
     };
+    let keys = if recompute {
+        format!(
+            ",\"key_mismatches\":{},\"keys_clean\":{},\"keys_dirty_unchanged\":{}",
+            names(&out.incr.key_mismatches),
+            out.incr.clean,
+            out.incr.dirty_unchanged
+        )
+    } else {
+        String::new()
+    };
     format!(
-        "{{\"encoded\":{},\"reused\":{},\"lowered\":{},\"ir_reused\":{},\"proof_cache_hits\":{},\"proof_cache_misses\":{},\"audit_mismatches\":{},\"damaged\":{}{}}}\n",
+        "{{\"encoded\":{},\"reused\":{},\"lowered\":{},\"ir_reused\":{},\"proof_cache_hits\":{},\"proof_cache_misses\":{},\"audit_mismatches\":{},\"damaged\":{}{keys}{}}}\n",
         names(&out.incr.encoded),
         names(&out.incr.reused),
         names(&out.incr.lowered),
@@ -1215,4 +1258,17 @@ fn verify_stats(out: &bmb::VerifyOutput, checks: Option<u32>) -> String {
         out.incr.damaged,
         checks.map_or(String::new(), |n| format!(",\"runtime_checks\":{n}"))
     )
+}
+
+/// `--recompute-keys`: whether a definition with unchanged rows got another
+/// key than its entry's; they are named on standard error, and the command
+/// fails.
+fn key_mismatch(out: &bmb::VerifyOutput) -> bool {
+    if out.incr.key_mismatches.is_empty() {
+        return false;
+    }
+    let mut paths = out.incr.key_mismatches.clone();
+    paths.sort();
+    eprintln!("bmb: unchanged rows and another key: {}", paths.join(", "));
+    true
 }

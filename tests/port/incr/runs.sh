@@ -1,6 +1,7 @@
 #!/bin/sh
 # Proves each file over a cache directory of its own: cold, warm, warm with
-# --audit, with the search within small bounds (other keys), and with --def
+# --audit (both with --recompute-keys: the stats count the definitions whose
+# rows were those of their entry), with the search within small bounds (other keys), and with --def
 # of the first definition the cold run gave a status (a lazy load). The
 # stats of each run are left behind; the cache file is masked on its second
 # line, which names the compiler build, as `id -`.
@@ -10,9 +11,9 @@ shift
 "$bmb" verify --cache cache --stats cold.stats "$@" > cold.out
 echo "exit $?"
 cat cold.out
-"$bmb" verify --cache cache --stats warm.stats "$@"
+"$bmb" verify --recompute-keys --cache cache --stats warm.stats "$@"
 echo "exit $?"
-"$bmb" verify --audit --cache cache --stats audit.stats "$@"
+"$bmb" verify --audit --recompute-keys --cache cache --stats audit.stats "$@"
 echo "exit $?"
 "$bmb" verify --bounded-search --cache cache --stats bounded.stats "$@" > /dev/null
 echo "exit $?"

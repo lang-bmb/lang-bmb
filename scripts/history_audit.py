@@ -6,11 +6,17 @@
 `scripts/key_audit.py` makes its own edits of small programs. Here the edits
 are the ones that were made: for each of the last N pairs of consecutive
 commits that changed DIR (first parent), the older version is proved into
-an empty cache, and the newer one is proved with `--audit` over that cache:
-every definition the cache would reuse is encoded anyway, and the script
-the solver receives, the status and the proved obligations are compared
-(ADR-0164 decision 5, ADR-0170). A difference fails the check. A version the
-compiler under test does not check is left out with its pairs.
+an empty cache, and the newer one is proved with `--audit --recompute-keys`
+over that cache: every definition the cache would reuse is encoded anyway,
+and the script the solver receives, the status and the proved obligations
+are compared (ADR-0164 decision 5, ADR-0170); and for every definition whose
+cache entry has unchanged rows, the key written for the newer version is
+compared with the key of the entry (ADR-0175 decision 5). A difference of
+either kind fails the check. Each pair's line counts the definitions with
+unchanged rows (`keys_clean`) and the others whose entry was found under
+their own path by the keys written (`keys_dirty_unchanged`: the rows are
+wider than the key by the names). A version the compiler under test does
+not check is left out with its pairs.
 
 BMB is the compiler under test (default target/release/bmb).
 """
@@ -60,7 +66,8 @@ def main():
             subprocess.run([sys.executable, str(ROOT / "scripts" / "port_proof.py"), "--jobs", str(a.jobs),
                             "--bmb", bmb, str(cache), *ofiles], cwd=od, capture_output=True)
             stats = nd / "stats.json"
-            r = subprocess.run([bmb, "verify", "--audit", "--cache", str(cache), "--stats", str(stats), *nfiles],
+            r = subprocess.run([bmb, "verify", "--audit", "--recompute-keys", "--cache", str(cache),
+                                "--stats", str(stats), *nfiles],
                                cwd=nd, capture_output=True, text=True)
             try:
                 s = json.loads(stats.read_text())
@@ -68,12 +75,15 @@ def main():
                 print(json.dumps(dict(row, error=f"exit {r.returncode}: {r.stderr[:200]}")), flush=True)
                 bad += 1
                 continue
-            row.update(definitions=len(s["encoded"]), differences=s["audit_mismatches"])
+            row.update(definitions=len(s["encoded"]), differences=s["audit_mismatches"],
+                       keys_clean=s["keys_clean"], keys_dirty_unchanged=s["keys_dirty_unchanged"],
+                       key_mismatches=s["key_mismatches"])
             print(json.dumps(row), flush=True)
-            bad += len(s["audit_mismatches"])
+            bad += len(s["audit_mismatches"]) + len(s["key_mismatches"])
     if bad:
         sys.exit(1)
-    print("history_audit: every reused proof is the one a run without the cache gives")
+    print("history_audit: every reused proof is the one a run without the cache gives, "
+          "and every definition with unchanged rows has the key of its entry")
 
 
 if __name__ == "__main__":

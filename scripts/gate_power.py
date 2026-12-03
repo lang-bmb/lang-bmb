@@ -8,7 +8,7 @@
   gate_power.py table FILE.jsonl       Markdown table and the catch rate
 
 Each mutant is one plausible defect in `compiler/src/verify.rs`,
-`compiler/src/codegen.rs`, `compiler/src/check.rs`, `compiler/src/subproof.rs`, `compiler/src/weaken.rs` or `compiler/src/map.rs`: an encoding with the wrong sign or bound, an
+`compiler/src/codegen.rs`, `compiler/src/check.rs`, `compiler/src/subproof.rs`, `compiler/src/weaken.rs`, `compiler/src/map.rs` or `compiler/src/incremental.rs`: an encoding with the wrong sign or bound, an
 obligation that is never sent, a havoc that forgets a variable, a code
 generator that emits the wrong instruction or drops a check it may not drop,
 a checker that lets ghost code run executable code.
@@ -42,6 +42,7 @@ VI = "compiler/src/verify/invariants.rs"
 W = "compiler/src/weaken.rs"
 VT, CT = "compiler/src/verify/text.rs", "compiler/src/codegen/text.rs"
 M = "compiler/src/map.rs"
+I = "compiler/src/incremental.rs"
 
 # (id, class, file, old, new, what)
 MUTANTS = [
@@ -667,6 +668,12 @@ MUTANTS = [
      '''                self.t.fns[base].trait_of.is_none() || self.t.fns.contains_key(base)
             })''',
      "a trait's spec method loses the parameters no body reads: it has one value for every `Self`"),
+    # The rows a key is taken from its entry by (ADR-0175): the recursive
+    # component is no text of any item, so it is in the context row.
+    ("i-context-row-without-component", "unsound", I,
+     '''        section(&mut row, "component", &cx.comp.join("\\n"));''',
+     '''        section(&mut row, "component", "");''',
+     "the context row of a proof key leaves out the recursive component: a definition that another body's edit brings into a component keeps its rows and has another key (the key audit's `cycle` edits report it as `key_mismatches`)"),
 ]
 
 

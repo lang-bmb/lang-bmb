@@ -383,10 +383,14 @@ fn surface_proves_one_definition_with_the_same_row() {
         let cached = || run(&["query", "--cache", d, "surface", path, "--", ws]);
         assert_eq!(cached(), want, "{path} cold");
         // Only `path` was proved: the incremental cache (`defs`) holds at
-        // most its entry.
+        // most its entry (the proof and the rows its key was written
+        // from, ADR-0175).
         if let Ok(t) = std::fs::read_to_string(dir.join("defs")) {
             for l in t.lines().skip(2) {
-                assert!(l.starts_with(&format!("P {path} ")), "{path}: {l}");
+                assert!(
+                    l.starts_with(&format!("P {path} ")) || l.starts_with(&format!("R {path} ")),
+                    "{path}: {l}"
+                );
             }
         }
         assert_eq!(cached(), want, "{path} warm");
