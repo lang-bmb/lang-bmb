@@ -16,7 +16,7 @@ BMB is at version 0.x and is not ready for use outside its own development. This
 | Language surface | Frozen at `0.1.0`. One exception since the freeze: `clone` for values that own memory |
 | Proof gate | No unproved definition in the corpus, the standard library or the port |
 | Standard library | 11 units, all proved: `base64`, `bytes`, `collections`, `crc32`, `intern`, `json`, `num`, `sha256`, `slice`, `str`, `utf8` |
-| Self-hosting | Every command of the compiler is ported to BMB (`selfhost/`), every definition proved, output byte-identical to the Rust compiler. The front half, built by itself, reaches a fixed point (stage 1 IR = stage 2 IR = stage 3 IR), checked on every commit; the fixed point of the whole compiler is the next gate |
+| Self-hosting | Every command of the compiler is ported to BMB (`selfhost/`), every definition proved, output byte-identical to the Rust compiler. Built by itself through its own proof gate, the whole compiler reaches a fixed point: stage 1, stage 2 and stage 3 are the same executable byte for byte, checked on every commit. The jobs of the gate that ask a compiler pass through stage 2, run every night (one job, the touch audit, needs an instrument only the Rust compiler has) |
 | Performance | 7 of 7 baseline benchmarks within ±5% of safe Rust; stripped binaries about 1/20 the size |
 | Claims about agents | Measured, with what was refuted: see [`docs/CLAIMS.md`](docs/CLAIMS.md) |
 | Ecosystem | Not open. A package manager ([`gotgan`](https://github.com/lang-bmb/gotgan)) and official packages ([`bmb-packages`](https://github.com/lang-bmb/bmb-packages)) are built as working material for development and measurement, and are not declared usable by others until the claims they rest on are measured |

@@ -164,7 +164,7 @@ struct Server {
 
 impl Server {
     fn start(root: &Path) -> Server {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_bmb"))
+        let mut child = Command::new(common::bmb())
             .args(["mcp", "--rename-ops", root.to_str().unwrap()])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -268,7 +268,7 @@ fn check_workspace(snap: &BTreeMap<String, String>, ctx: &str) {
     }
     let names: Vec<&String> = snap.keys().collect();
     let bmb = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_bmb"))
+        Command::new(common::bmb())
             .current_dir(&dir)
             .args(args)
             .args(&names)

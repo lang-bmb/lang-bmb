@@ -67,7 +67,7 @@ pub fn check(files: &[(String, String)], cache: &Path, exe: &Path) -> Option<Str
     let result = (|| {
         for all_checks in [false, true] {
             let ll = exe.with_extension("ll");
-            let mut cmd = Command::new(env!("CARGO_BIN_EXE_bmb"));
+            let mut cmd = Command::new(super::bmb());
             cmd.arg("emit-llvm");
             if all_checks {
                 cmd.arg("--all-checks");

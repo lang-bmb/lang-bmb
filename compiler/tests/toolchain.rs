@@ -2,13 +2,12 @@
 //! (run scripts/setup.sh). These tests fail rather than skip when it is not.
 //! Through the CLI (`bmb doctor`), so they test whichever compiler is built.
 
+mod common;
+
 use std::process::Command;
 
 fn doctor() -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
-        .arg("doctor")
-        .output()
-        .unwrap();
+    let out = Command::new(common::bmb()).arg("doctor").output().unwrap();
     assert!(
         out.status.success(),
         "{}",

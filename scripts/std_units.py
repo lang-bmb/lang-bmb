@@ -9,6 +9,7 @@ by stem in byte order, each text as one string literal.
     std_units.py write     regenerate the file (in normal form: `bmb fmt`)
     std_units.py check     fail if the file is stale (the gate)
 """
+import os
 import subprocess
 import sys
 import tempfile
@@ -76,7 +77,8 @@ def generate(root: Path, bmb: str) -> str:
 
 def main() -> int:
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-    bmb = str(ROOT / "target" / "debug" / "bmb")
+    # BMB names another compiler to ask (scripts/stage2_gate.sh).
+    bmb = os.environ.get("BMB", str(ROOT / "target" / "debug" / "bmb"))
     if cmd == "write":
         OUT.write_text(generate(ROOT, bmb), encoding="utf-8")
         return 0

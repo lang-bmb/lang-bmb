@@ -9,7 +9,7 @@ mod common;
 /// panicking with a backtrace.
 #[test]
 fn a_closed_stdout_ends_quietly() {
-    let bmb = env!("CARGO_BIN_EXE_bmb");
+    let bmb = common::bmb();
     for args in [&["codes"][..], &["codes", "--md"]] {
         let (reader, writer) = std::io::pipe().unwrap();
         drop(reader);
@@ -34,7 +34,7 @@ fn a_closed_stdout_ends_quietly() {
 #[cfg(target_os = "linux")]
 #[test]
 fn an_unwritable_stdout_ends_with_one_line() {
-    let bmb = env!("CARGO_BIN_EXE_bmb");
+    let bmb = common::bmb();
     let dir = std::env::temp_dir().join(format!("bmb-cli-full-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let ws = dir.to_str().unwrap();
@@ -90,7 +90,7 @@ fn an_unknown_local_suggests_the_nearest_one() {
             format!("#[summary(\"t\")]\nmod a {{\n    #[effects(pure)]\n    fn f(count: i64, other: i64) -> i64 {{\n        {body}\n    }}\n}}\n"),
         )
         .unwrap();
-        let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+        let out = Command::new(common::bmb())
             .arg("check")
             .arg(&f)
             .output()
@@ -156,7 +156,7 @@ mod user {
     std::fs::create_dir_all(&dir).unwrap();
     let f = dir.join("t.bmb");
     std::fs::write(&f, SRC).unwrap();
-    let bmb = env!("CARGO_BIN_EXE_bmb");
+    let bmb = common::bmb();
     let check = Command::new(bmb).arg("check").arg(&f).output().unwrap();
     assert!(
         check.status.success(),
@@ -218,7 +218,7 @@ mod p {
     std::fs::create_dir_all(&dir).unwrap();
     let f = dir.join("t.bmb");
     std::fs::write(&f, SRC).unwrap();
-    let bmb = env!("CARGO_BIN_EXE_bmb");
+    let bmb = common::bmb();
     let check = Command::new(bmb).arg("check").arg(&f).output().unwrap();
     assert!(
         check.status.success(),
@@ -326,7 +326,7 @@ mod geo {
     std::fs::create_dir_all(&dir).unwrap();
     let f = dir.join("t.bmb");
     std::fs::write(&f, SRC).unwrap();
-    let check = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let check = Command::new(common::bmb())
         .arg("check")
         .arg(&f)
         .output()
@@ -364,7 +364,7 @@ fn verify_def_proves_only_the_named_definitions() {
     let cache = dir.join("cache");
     let cache = cache.to_str().unwrap();
     let run = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+        let out = Command::new(common::bmb())
             .arg("verify")
             .args(args)
             .arg(f)
@@ -455,7 +455,7 @@ mod s {
     let f = dir.join("s.bmb");
     std::fs::write(&f, SRC).unwrap();
     let lint = |select: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+        let out = Command::new(common::bmb())
             .arg("lint")
             .args(select)
             .arg(&f)
@@ -542,7 +542,7 @@ fn an_early_retry_prints_the_same_script_from_the_proof_cache() {
         "/../tests/verify/pass/const_division.bmb"
     );
     let run = |smt: &str| {
-        let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+        let out = Command::new(common::bmb())
             .args(["verify", "--emit-smt"])
             .arg(dir.join(smt))
             .arg("--cache")
@@ -582,7 +582,7 @@ fn an_early_retry_prints_the_same_script_from_the_proof_cache() {
 /// left out: its trusted pass follows the answers of the first.
 #[test]
 fn the_query_dump_is_what_emit_smt_writes_before_the_first_answer() {
-    let bmb = env!("CARGO_BIN_EXE_bmb");
+    let bmb = common::bmb();
     let dir = std::env::temp_dir().join(format!("bmb-cli-queries-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let corpus = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/verify/pass");

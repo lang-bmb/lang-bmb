@@ -140,6 +140,33 @@ def test_the_nightly_workflow_runs_every_nightly_case():
     assert "nightly" not in (ROOT / "scripts" / "check.sh").read_text()
 
 
+def test_the_full_chain_is_a_gate_job_and_stage2_runs_the_gate_every_night():
+    """scripts/check.sh runs the full chain from the stage1 its cases run,
+    and the nightly workflow runs scripts/stage2_gate.sh, which builds the
+    chain and gives stage2 to every job of the gate that asks a compiler:
+    neither can drop out by an edit of one file."""
+    sh = (ROOT / "scripts" / "check.sh").read_text().replace("\\\n", " ")
+    job = re.search(r'--job "full fixed point=([^"]*)"', sh)
+    assert job, "check.sh has the job"
+    assert "scripts/bootstrap.py full " in job.group(1)
+    assert "--stage1 target/port-build/stage1" in job.group(1), "the chain starts from the stage1 the cases run"
+    text = (ROOT / ".github" / "workflows" / "nightly.yml").read_text()
+    assert len(re.findall(r"(?m)^        run: scripts/stage2_gate\.sh$", text)) == 1
+    s2 = (ROOT / "scripts" / "stage2_gate.sh").read_text().replace("\\\n", " ")
+    assert "scripts/bootstrap.py full " in s2
+    assert 'export BMB_UNDER_TEST="$stage2" BMB="$stage2"' in s2
+    # Every job of the gate that names a compiler has its twin there.
+    gate = set(re.findall(r'--job "([^"=]*)=[^"]*(?:\$BMB_PROOF_BMB|target/debug/bmb|bootstrap\.py|conformance\.py run|std_units\.py)', sh))
+    twins = set(re.findall(r'--job "([^"=]*)=', s2))
+    # The touch audit reads rows only the Rust compiler writes
+    # (BMB_TOUCH_AUDIT); the full chain is that script's own step.
+    renamed = {"bootstrap fixed point": "early fixed point", "touch audit": None, "full fixed point": None}
+    missing = sorted(g for g in gate if renamed.get(g, g) is not None and renamed.get(g, g) not in twins)
+    assert missing == [], f"stage2_gate.sh has no job for: {missing}"
+    assert "--cargo-json" in s2 and "port difftest $i/$port_shards" in s2
+    assert re.search(r'--job "port proof=[^"]*port_proof\.py --bmb \$stage2 ', s2), "stage2 proves the port"
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

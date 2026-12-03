@@ -2,6 +2,8 @@
 //! corpus, written as its tree by `edit_ast` into an empty workspace, is the
 //! same normal form, and `bmb ast` of the result is the same tree.
 
+mod common;
+
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -38,10 +40,7 @@ fn corpus() -> Vec<(String, Vec<PathBuf>)> {
 }
 
 fn bmb(args: &[&str]) -> (bool, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
-        .args(args)
-        .output()
-        .unwrap();
+    let out = Command::new(common::bmb()).args(args).output().unwrap();
     (out.status.success(), String::from_utf8(out.stdout).unwrap())
 }
 
@@ -62,7 +61,7 @@ fn sources(ws: &Path) -> Vec<(String, String)> {
 
 /// One `edit_ast` call on a fresh `bmb mcp --ast-tools`; the result text.
 fn edit_ast(ws: &Path, patch: &str) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let mut child = Command::new(common::bmb())
         .args(["mcp", "--ast-tools", ws.to_str().unwrap()])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

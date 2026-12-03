@@ -12,7 +12,7 @@ and the case fails, whether one side or both ran out.
     difftest.py run CASES.json [--case NAME].. [--shard I/N] [--built DIR]
                                [--keep DIR] [--prebuilt NAME=PATH]..
                                [--excerpts DIR]
-    difftest.py build CASES.json DIR [--jobs N] [--proof DIR]
+    difftest.py build CASES.json DIR [--jobs N] [--proof DIR] [--port EXE]
     difftest.py shards CASES.json N
     difftest.py costs CASES.json RESULTS..
 
@@ -37,7 +37,9 @@ lines of runs over every case.
 `build` makes every build into DIR once, `DIR/NAME`, as many at once as
 the machine has cores (`--jobs`), each BMB build from a copy of the proof
 cache `--proof` (the gate's `target/port-proof` by default); a build that fails leaves its error in
-`DIR/NAME.error` and the exit code is 1. `run --built
+`DIR/NAME.error` and the exit code is 1. With `--port EXE` the BMB programs
+and proof caches are made by EXE in place of the compiler under test (the
+port built by itself builds what its cases run). `run --built
 DIR` takes the programs from there instead of building: a build that failed
 or is missing fails the run that needs it, as a failed build does in `run`
 alone (the gate builds once and runs the parts as concurrent jobs, so a
@@ -375,8 +377,10 @@ def program_files(spec, key):
     return globs, [p for p in files if not any(fnmatch.fnmatch(p, g) for g in left)]
 
 
-def build(spec, out, bmb, cache=PORT_PROOF):
-    """Builds one program; the error text when it cannot be built."""
+def build(spec, out, bmb, cache=PORT_PROOF, port=None):
+    """Builds one program; the error text when it cannot be built. BMB
+    programs are built by `port` when given, the others beside `bmb`."""
+    by = port or bmb
     if "bmb" in spec or "proved" in spec:
         globs, files = program_files(spec, "bmb" if "bmb" in spec else "proved")
         if not files:
@@ -384,13 +388,13 @@ def build(spec, out, bmb, cache=PORT_PROOF):
         if "bmb" in spec:
             # The gate proves the port once (check.sh "port proof"): a
             # build finds the proofs of the files it shares with it in this cache.
-            cmd = [bmb, "build", "--cache", cache, *files, "-o", out]
+            cmd = [by, "build", "--cache", cache, *files, "-o", out]
         else:
             # A cache directory of the program proved: the given cache
             # (the gate's port proof, when there is one) and what is left.
             if os.path.isdir(cache):
                 shutil.copytree(cache, out)
-            cmd = [bmb, "verify", "--cache", out, *files]
+            cmd = [by, "verify", "--cache", out, *files]
     elif "rustc" in spec:
         cmd = ["rustc", "--edition", "2021", "-O", "--cap-lints", "allow"]
         cmd += [os.path.join(ROOT, spec["rustc"]), "-o", out]
@@ -541,7 +545,7 @@ def wanted_builds(cases):
     return {w[7:-1] for w in words if w.startswith("{build:")}
 
 
-def build_all(spec, names, out_dir, bmb, jobs=1, proof=PORT_PROOF):
+def build_all(spec, names, out_dir, bmb, jobs=1, proof=PORT_PROOF, port=None):
     """Builds `names` into `out_dir`; prints a line for each that fails and
     leaves its error in `NAME.error`. Whether all were built.
 
@@ -565,7 +569,7 @@ def build_all(spec, names, out_dir, bmb, jobs=1, proof=PORT_PROOF):
             if os.path.isdir(proof):
                 shutil.copytree(proof, cache)
         try:
-            err = build(b, out, bmb, cache)
+            err = build(b, out, bmb, cache, port)
         finally:
             if cache != proof:
                 shutil.rmtree(cache, ignore_errors=True)
@@ -655,13 +659,13 @@ def run(path, only, bmb, keep, prebuilt=None, shard=None, built_dir=None, excerp
     return 1 if failed else 0
 
 
-def build_cmd(path, out_dir, bmb, jobs, proof=PORT_PROOF):
+def build_cmd(path, out_dir, bmb, jobs, proof=PORT_PROOF, port=None):
     spec = load(path)
     wanted = wanted_builds(spec["cases"])
     if unknown_builds(spec, wanted):
         return 2
     os.makedirs(out_dir, exist_ok=True)
-    return 0 if build_all(spec, wanted, out_dir, bmb, jobs, os.path.abspath(proof)) else 1
+    return 0 if build_all(spec, wanted, out_dir, bmb, jobs, os.path.abspath(proof), port) else 1
 
 
 def shards_cmd(path, n):
@@ -718,6 +722,7 @@ def main():
     b.add_argument("--bmb", default=default_bmb)
     b.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="builds at once (default: the cores)")
     b.add_argument("--proof", default=PORT_PROOF, metavar="DIR", help="the proof cache builds start from (default: the gate's)")
+    b.add_argument("--port", metavar="EXE", help="build the BMB programs with EXE instead of --bmb")
     s = sub.add_parser("shards")
     s.add_argument("cases")
     s.add_argument("n", type=int)
@@ -726,7 +731,8 @@ def main():
     c.add_argument("results", nargs="+")
     args = ap.parse_args()
     if args.cmd == "build":
-        return build_cmd(args.cases, args.dir, os.path.abspath(args.bmb), args.jobs, args.proof)
+        return build_cmd(args.cases, args.dir, os.path.abspath(args.bmb), args.jobs, args.proof,
+                         args.port and os.path.abspath(args.port))
     if args.cmd == "shards":
         return shards_cmd(args.cases, args.n)
     if args.cmd == "costs":

@@ -81,6 +81,13 @@ step "port build"
 rm -rf target/port-build
 python3 scripts/difftest.py build tests/port/cases.json target/port-build > /dev/null || true
 
+# The stage1 built here starts the full chain (the job "full fixed point",
+# scripts/bootstrap.py full): stage1 builds the port with `bmb build`, that
+# stage2 builds it again, and the job fails unless stage1, stage2 and stage3
+# are the same executable. The cases below run stage1, so they run the port
+# built by itself. The other jobs are run through stage2 by
+# scripts/stage2_gate.sh, outside this gate: it takes as long again.
+
 # The cases run as port_shards jobs, each a part balanced by the cases'
 # recorded seconds (tests/port/costs.json); every case is in exactly one
 # (scripts/test_difftest.py).
@@ -90,12 +97,13 @@ for i in $(seq 1 "$port_shards"); do
   port_jobs+=(--job "port difftest $i/$port_shards=python3 scripts/difftest.py run tests/port/cases.json --built target/port-build --shard $i/$port_shards")
 done
 
-step "test, surface, port checks, port difftest 1..$port_shards, bootstrap fixed point, gate scripts, gate power rules, solver stability rules, query equivalence, key audit, touch audit, conformance suite, components and port ledger (concurrent)"
+step "test, surface, port checks, port difftest 1..$port_shards, bootstrap fixed point, full fixed point, gate scripts, gate power rules, solver stability rules, query equivalence, key audit, touch audit, conformance suite, components and port ledger (concurrent)"
 python3 scripts/gate_jobs.py --cargo-json "$built" "${power_jobs[@]}" "${port_jobs[@]}" \
   --job "test doc=cargo test --doc --quiet" \
   --job "surface=python3 scripts/test_surface.py" \
   --job "port checks=python3 scripts/test_difftest.py && python3 scripts/test_port_proof.py > /dev/null && python3 scripts/test_trusted_steps.py 2> /dev/null && python3 scripts/std_units.py check > /dev/null && python3 scripts/codegen_text.py check > /dev/null && python3 scripts/builtins.py check > /dev/null && target/debug/bmb fmt --check selfhost/*.bmb && target/debug/bmb fmt --check lib/std/*.bmb" \
   --job "bootstrap fixed point=python3 scripts/bootstrap.py run > /dev/null" \
+  --job "full fixed point=python3 scripts/bootstrap.py full --stage1 target/port-build/stage1 --proof target/port-proof > /dev/null" \
   --job "gate scripts=python3 scripts/test_gate_scripts.py" \
   --job "gate power rules=python3 scripts/test_gate_power.py" \
   --job "solver stability rules=python3 scripts/test_solver_stability.py" \

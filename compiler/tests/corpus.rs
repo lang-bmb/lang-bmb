@@ -8,12 +8,14 @@
 //! Through the CLI (`bmb check`, `bmb codes`), so the corpus tests whichever
 //! compiler is built.
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn bmb(args: &[&str]) -> (bool, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .args(args)
         .current_dir(root())
         .output()

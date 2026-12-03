@@ -19,7 +19,7 @@ pub fn run(args: &[&str], files: &[(String, String)]) -> (bool, String) {
     if args.first() == Some(&"verify") {
         keep(files);
     }
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(super::bmb())
         .current_dir(&dir)
         .args(args)
         .args(files.iter().map(|(n, _)| n))
@@ -116,7 +116,7 @@ pub fn emit_llvm(
     let stats = dir.join("stats.json");
     let _ = fs::remove_file(&ll);
     let _ = fs::remove_file(&stats);
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_bmb"));
+    let mut cmd = Command::new(super::bmb());
     cmd.current_dir(dir)
         .arg("emit-llvm")
         .arg("--stats")

@@ -190,7 +190,7 @@ fn run(args: &[&str], files: &[(String, String)], env: &[(&str, &str)]) -> (i32,
     for (name, text) in files {
         fs::write(dir.join(name), text).unwrap();
     }
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .current_dir(&dir)
         .arg("examples")
         .args(args)
@@ -742,7 +742,7 @@ fn errors() {
     assert_eq!((code, out.as_str()), (2, ""));
     assert!(err.contains("bmb examples [--count N] DEF.."), "{err}");
     // No `--`.
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .args(["examples", "d::twice", "d.bmb"])
         .output()
         .unwrap();

@@ -20,7 +20,7 @@ impl Client {
     }
 
     fn start_with(root: &std::path::Path, flags: &[&str]) -> Client {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_bmb"))
+        let mut child = Command::new(common::bmb())
             .arg("mcp")
             .args(flags)
             .arg(root.to_str().unwrap())

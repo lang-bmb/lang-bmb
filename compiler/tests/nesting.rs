@@ -2,6 +2,8 @@
 //! programs just inside the limit go through the whole pipeline on the stack
 //! the CLI uses. Through the CLI.
 
+mod common;
+
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -25,7 +27,7 @@ fn bmb(tag: &str, files: &[(String, String)], args: &[&str]) -> Output {
     for (name, text) in files {
         fs::write(dir.join(name), text).unwrap();
     }
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .current_dir(&dir)
         .args(args)
         .args(files.iter().map(|(n, _)| n))

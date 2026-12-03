@@ -2,6 +2,8 @@
 //! `z3` first on `PATH` that records every start, a request without proof
 //! status leaves the record empty and answers as with the real solver.
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -23,7 +25,7 @@ fn args(r: &[String]) -> Vec<String> {
 /// Exit status, stdout and stderr of `bmb` on request `r`, with `path` as
 /// `PATH` when given.
 fn run(r: &[String], path: Option<&Path>) -> (Option<i32>, String, String) {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_bmb"));
+    let mut cmd = Command::new(common::bmb());
     cmd.args(args(r))
         .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/run"));
     if let Some(p) = path {

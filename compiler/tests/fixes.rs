@@ -22,7 +22,7 @@ fn check(text: &str) -> Checked {
     ));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("t.bmb"), text).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .args(["check", "t.bmb"])
         .current_dir(&dir)
         .output()

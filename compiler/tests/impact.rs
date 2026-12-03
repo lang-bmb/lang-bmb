@@ -24,7 +24,7 @@ fn scratch(tag: &str) -> PathBuf {
 /// `bmb args.. c.bmb` on `text`, written as `c.bmb` in `dir`.
 fn bmb(dir: &Path, text: &str, args: &[&str]) -> Output {
     fs::write(dir.join("c.bmb"), text).unwrap();
-    Command::new(env!("CARGO_BIN_EXE_bmb"))
+    Command::new(common::bmb())
         .current_dir(dir)
         .args(args)
         .arg("c.bmb")

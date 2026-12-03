@@ -42,7 +42,7 @@ fn fix_with(flags: &[&str], files: &[(String, String)]) -> Fixed {
     for (name, text) in files {
         fs::write(dir.join(name), text).unwrap();
     }
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .current_dir(&dir)
         .args(["fix", "--write"])
         .args(flags)
@@ -228,7 +228,7 @@ fn cli_reports_by_default_and_writes_only_with_write() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("h.bmb");
     std::fs::write(&path, HABITS).unwrap();
-    let bmb = env!("CARGO_BIN_EXE_bmb");
+    let bmb = common::bmb();
 
     let report = Command::new(bmb).arg("fix").arg(&path).output().unwrap();
     assert!(report.status.success());

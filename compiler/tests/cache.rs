@@ -35,7 +35,7 @@ fn verify(text: &str, cache: Option<&Path>) -> Run {
     fs::create_dir_all(&work).unwrap();
     fs::write(work.join("c.bmb"), text).unwrap();
     let stats = work.join("stats.json");
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_bmb"));
+    let mut cmd = Command::new(common::bmb());
     cmd.current_dir(&work).arg("verify");
     if let Some(c) = cache {
         cmd.arg("--cache").arg(c).arg("--stats").arg(&stats);
@@ -60,7 +60,7 @@ fn verify(text: &str, cache: Option<&Path>) -> Run {
 
 /// Runs `bmb args..` in `dir` and returns (status, stdout).
 fn bmb_in(dir: &Path, args: &[&str]) -> (Option<i32>, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .current_dir(dir)
         .args(args)
         .output()
@@ -258,7 +258,7 @@ fn query_and_map_cli_take_the_cache() {
     let src = src.to_str().unwrap();
     let cache = dir.to_str().unwrap();
     let bmb = |args: &[&str]| {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_bmb"))
+        let out = std::process::Command::new(common::bmb())
             .args(args)
             .output()
             .unwrap();

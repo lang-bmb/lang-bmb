@@ -230,6 +230,12 @@ The files of `emit/` (the head of a name is the stage of the code generator port
 | `h1-sys.txt` | The system interface: command line arguments, environment variables (a missing name, a name containing NUL), the monotonic clock, standard error, failure of reading a file (`std::io::Error`), running a process, `std::process::exit` in the middle |
 | `*.out` | The expected output of inputs that have a `main` (`c2-calls`, `c3-floats`, `c4-loops`, `d1-*`, `d2-*`, `d3-*`, `e1-*`, `e2-*`, `f1-*`, `g1-*`, `g2-*`, `h1-*`): compared by the case `emit-run` |
 
+## The chain and stage 2
+
+The gate's job "full fixed point" (`scripts/bootstrap.py full --stage1 target/port-build/stage1 --proof target/port-proof`) starts from the `stage1` the cases above run: stage 1 builds `selfhost/*.bmb` with `bmb build` from the proof file of the gate's port proof (stage 2), stage 2 builds it again (stage 3), and the job fails unless stage 2 and stage 3 are the same IR and the three stages the same executable. The IR is the module a stage hands to clang, kept by a `clang` placed first on `PATH`. So the cases of the gate run the port built by itself.
+
+`scripts/stage2_gate.sh` runs the cases once more with every BMB program built by stage 2 (`difftest.py build --port EXE` builds them with EXE; the references are still built beside `--bmb`), together with the gate's other jobs that ask a compiler. CI runs it every night (`.github/workflows/nightly.yml`, job `stage2`).
+
 ## The nightly set
 
 `nightly/cases.json` holds the comparisons too long for the per-push gate, in the same format and run by the same `scripts/difftest.py`. CI runs them every night (`.github/workflows/nightly.yml`, job `port`) as three jobs on runners of their own, each a part `--shard I/3` balanced by the seconds in `nightly/costs.json`; `scripts/test_gate_scripts.py` fails when the workflow no longer runs every case of the set in exactly one part. Locally one command runs them all, or the parts and cases its arguments name: `scripts/port_nightly.sh [--shard I/N] [--case NAME]..`. It builds the optimized compiler, which is the compiler under test here, proves the port into a cache of its own (`target/nightly-proof`, as the gate's port proof does), builds what the cases compare (`target/nightly-build`) and runs the cases; the lines of the run are left in `target/nightly.jsonl` and, for a case that differs, the difference and the bytes around it in `target/nightly-excerpts/CASE` (CI keeps both when a part fails).

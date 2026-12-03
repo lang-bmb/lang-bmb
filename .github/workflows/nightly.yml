@@ -129,3 +129,25 @@ jobs:
           python3 scripts/query_equiv.py --groups fuzz,mutants,port
           python3 scripts/key_audit.py --per-file 200
           python3 scripts/history_audit.py --pairs 2
+
+  # The gate's jobs that ask a compiler, with the port built by itself in the
+  # Rust compiler's place (scripts/stage2_gate.sh): the full chain, then the
+  # tests, the port's proof, its differential cases, the audits and the
+  # conformance suite through stage2.
+  stage2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (pinned by rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Pinned tools (z3, LLVM)
+        run: sudo ./scripts/setup.sh
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: cargo-release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: Gate jobs through stage2
+        run: scripts/stage2_gate.sh

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Runs the gate's independent checks concurrently.
 
-  gate_jobs.py [--slots N] [--timeout S] [--cargo-json FILE] [--job NAME=CMD]...
+  gate_jobs.py [--slots N] [--timeout S] [--prefix TEXT] [--cargo-json FILE] [--job NAME=CMD]...
 
 --cargo-json reads `cargo test --no-run --message-format=json` output and adds
 one job per test executable (integration tests, unit tests of the lib and the
 bin), run from the package directory the way `cargo test` runs them.
 --job adds a shell command (bash, `set -euo pipefail`) run from the repository
-root.
+root. --prefix is put before every job's name (a second run of the same jobs
+under other conditions keeps its own durations).
 
 Every job runs to the end; output goes to a log that is printed only when the
 job fails. The exit code is non-zero when any job fails or times out, and the
@@ -54,6 +55,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--slots", type=int, default=os.cpu_count() or 2)
     ap.add_argument("--timeout", type=float, default=1800)
+    ap.add_argument("--prefix", default="")
     ap.add_argument("--cargo-json")
     ap.add_argument("--job", action="append", default=[])
     args = ap.parse_args()
@@ -62,6 +64,7 @@ def main():
     for spec in args.job:
         name, cmd = spec.split("=", 1)
         jobs.append((name, ["bash", "-c", "set -euo pipefail\n" + cmd], ROOT))
+    jobs = [(args.prefix + name, cmd, cwd) for name, cmd, cwd in jobs]
     try:
         last = json.load(open(TIMES))
     except (OSError, ValueError):

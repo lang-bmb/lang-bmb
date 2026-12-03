@@ -40,7 +40,7 @@ flowchart LR
     L3["3 Runtime and system interface<br/>done"] --> L6
     L4["4 Standard library<br/>done"] --> L6
     L5["5 Surface decisions, freeze<br/>done"] --> L6["6 Port, front half<br/>done"]
-    L6 --> L7["7 Early fixed point<br/>done"] --> L8["8 Port, back half<br/>full fixed point"]
+    L6 --> L7["7 Early fixed point<br/>done"] --> L8["8 Port, back half<br/>full fixed point<br/>done"]
     L8 --> L9["9 Self-proof<br/>Rust compiler retired"] --> L10["10 Maturity, ecosystem"]
 ```
 
@@ -53,7 +53,7 @@ flowchart LR
 | 5 Surface decisions and freeze | The surface is settled before the port; the Rust compiler stops gaining features | Done (`0.1.0`) |
 | 6 Port, front half | Lexer, parser, checker, normal form, identity hash, code generation in BMB. Each component closes when its command output is byte-identical to the Rust compiler's | Done: about 41,000 lines, every definition proved |
 | 7 Early fixed point | The Rust compiler builds the port (stage 1); stage 1 builds it again (stage 2); stage 2 builds it again (stage 3); stage 2 IR = stage 3 IR | Done, checked on every commit |
-| 8 Port, back half; full fixed point | Proof encoding and the solver connection, map, caches, tools, workspace, MCP, command line. Then the whole chain again with the whole compiler | In progress. Ported and byte-identical to the Rust compiler: proof encoding, the solver connection, the proving driver, the satisfiability tools, the stability check, the incremental cache, code generation that drops proved checks, map and queries, the write tools, workspace, the MCP server, the contract lint, `weaken`, `fix`, `uses`, `probe`, `reads` and the command line's usage text and argument errors: every command of the Rust compiler. Left: the whole chain |
+| 8 Port, back half; full fixed point | Proof encoding and the solver connection, map, caches, tools, workspace, MCP, command line. Then the whole chain again with the whole compiler | Done. Every command of the Rust compiler is ported and byte-identical to it. The full chain holds and is checked on every commit: each stage is made by `bmb build` (proof, dropped checks, incremental cache, clang), and stage 1, stage 2 and stage 3 are the same executable, byte for byte (`scripts/bootstrap.py full`). Every job of the gate that asks a compiler passes through stage 2 except the touch audit, whose instrument only the Rust compiler has; that run takes as long as the gate again and is made every night (`scripts/stage2_gate.sh`) |
 | 9 Self-proof; retirement | The BMB compiler passes its own proof gate under a bound on unproved area; the Rust compiler is frozen and kept as the seed | Not started |
 | 10 Maturity and ecosystem | Specification and conformance tests, stability policy, reproducible builds, more targets, debug information, tools; packages and bindings | Reference and conformance tests exist; the rest waits |
 
@@ -66,7 +66,7 @@ flowchart LR
     P3 --> C{{"C Early fixed point<br/>passed"}}
     B --> P5["Port: back half"]
     C --> P5
-    P5 --> D{{"D Full fixed point"}} --> SP["Self-proof, retirement"] --> E{{"E Ecosystem"}}
+    P5 --> D{{"D Full fixed point<br/>open"}} --> SP["Self-proof, retirement"] --> E{{"E Ecosystem"}}
 ```
 
 | Gate | Question | State |
@@ -75,7 +75,7 @@ flowchart LR
 | B0 Port cost | Does the measured cost of the first components keep the whole port within the estimate? | Passed. The lexer and parser came to 1.00 times the Rust lines; the whole port was estimated at 66,000 to 75,000 lines. With every command ported it is about 85,000 lines, 1.2 times the Rust compiler's 70,000: above the estimate |
 | B Economics | On a real codebase (the Rust compiler and its BMB port as twins), does an agent understand, refactor and extend BMB at no more cost than Rust with tests? | **Carried over to gate D** ([ADR-0149](adr/0149-gate-b-verdict-carried-over.md)): it cannot be judged yet. Understanding meets its criterion once the BMB side has text search; task replay costs 1.07 to 1.30 times Rust in tokens with text search (one run; the interval contains 1), against 1.9 to 3.7 times without; refactoring was refuted on tokens without text search and has not been measured again. The verdict is made at gate D with the measurements that follow. See [`CLAIMS.md`](CLAIMS.md) |
 | C Early fixed point | Does the ported front half build itself to a fixed point, and how fast is it? | Passed. Stage 1 checks its own source in 1.2 to 1.5 s against 1.1 s for the Rust compiler in release mode |
-| D Full fixed point | Does the whole compiler build itself byte-identically and pass the whole gate, and do the claims hold at full size? | After layer 8 |
+| D Full fixed point | Does the whole compiler build itself byte-identically and pass the whole gate, and do the claims hold at full size? | Open. The first two hold: the compiler built by itself is the same executable at stage 1, 2 and 3, and the gate's jobs pass through stage 2 (one job cannot run there, layer 8). Stage 2 takes 1.1 to 1.3 times the Rust compiler in release mode on its own source: `check` 2.7 s against 2.2 s, `emit-llvm` with the proof gate from a full proof cache 362 s against 323 s, the proof from empty caches in four processes 256 s against 239 s. Left for the verdict: the measurements of the claims at full size (Now, item 1) |
 | E Ecosystem | Are the claims the ecosystem rests on shown? | After layer 9 |
 
 Registered actions for gate B: if the claim holds, the port goes on as planned. If it is refuted, the back half does not start; the failure is attributed to a layer (language, compiler, tools, harness) and a direction is decided: repair that layer and measure once more, revise the premise, or limit the claims to what was shown. If it cannot be judged, the verdict is carried to gate D once.
@@ -97,12 +97,11 @@ The design is held against a long-run picture ([ADR-0155](adr/0155-the-anchor-an
 
 ## Now
 
-1. **Close the full fixed point.** Every command of the Rust compiler is ported and compared with it byte for byte (layer 8; what each component is compared on is in [`CHANGELOG.md`](../CHANGELOG.md) and `tests/port/`). Left is the whole chain: the Rust compiler builds the whole port, that builds it again twice, the last two agree, and the whole gate passes through stage 2.
-2. **Finish the gate D measurements.** Of the three measures of [ADR-0154](adr/0154-gate-d-outcomes-and-the-north-star-measures.md): the cumulative verification cost is measured on generated histories; the tasks on the compiler twins have one run of the reference model of three, with the history tasks drawn again after their statements were found to ask for text the task did not give; the replay of concurrent work on one trunk has its harness and verdict lines frozen. Where each stands is in [`CLAIMS.md`](CLAIMS.md).
-3. **Finish the repository split.** The benchmarks, their harnesses, frozen sets and result rows are in [`bmb-bench`](https://github.com/lang-bmb/bmb-bench), which checks itself against a checkout of this repository. The programs the compiler's own tests read stay here as `tests/corpus`. Still to move: the measurement reports, in English.
-4. **Build the first official packages.** Programs needed for development and measurement are built as real packages in [`bmb-packages`](https://github.com/lang-bmb/bmb-packages), ported from existing libraries with their tests as the judge, together with a tool that rewrites Rust source toward BMB and the package manager [`gotgan`](https://github.com/lang-bmb/gotgan) ([ADR-0156](adr/0156-packages-as-working-material-before-gate-e.md)).
+1. **Finish the gate D measurements.** Of the three measures of [ADR-0154](adr/0154-gate-d-outcomes-and-the-north-star-measures.md): the cumulative verification cost is measured on generated histories; the tasks on the compiler twins have one run of the reference model of three, with the history tasks drawn again after their statements were found to ask for text the task did not give; the replay of concurrent work on one trunk has its harness and verdict lines frozen. Where each stands is in [`CLAIMS.md`](CLAIMS.md).
+2. **Finish the repository split.** The benchmarks, their harnesses, frozen sets and result rows are in [`bmb-bench`](https://github.com/lang-bmb/bmb-bench), which checks itself against a checkout of this repository. The programs the compiler's own tests read stay here as `tests/corpus`. Still to move: the measurement reports, in English.
+3. **Build the first official packages.** Programs needed for development and measurement are built as real packages in [`bmb-packages`](https://github.com/lang-bmb/bmb-packages), ported from existing libraries with their tests as the judge, together with a tool that rewrites Rust source toward BMB and the package manager [`gotgan`](https://github.com/lang-bmb/gotgan) ([ADR-0156](adr/0156-packages-as-working-material-before-gate-e.md)).
 
-Open work beside these: the remaining gap between stage 1 and the Rust compiler (1.1 to 1.3 times), insertion cost of the standard library's sorted maps, the cost every command pays to compute the keys of the whole program whatever changed, a specification that can name the result of a pure executable function.
+Open work beside these: the remaining gap between the compiler built by itself and the Rust compiler (1.1 to 1.3 times), the time of the full chain in the gate (two builds of the whole port through the proof gate, six to seven minutes each alone), insertion cost of the standard library's sorted maps, the cost every command pays to compute the keys of the whole program whatever changed, a specification that can name the result of a pure executable function.
 
 ## Later
 

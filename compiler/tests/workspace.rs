@@ -18,10 +18,7 @@ fn temp(name: &str) -> PathBuf {
 
 /// `bmb ARGS`: its success and stdout.
 fn bmb(args: &[&str]) -> (bool, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
-        .args(args)
-        .output()
-        .unwrap();
+    let out = Command::new(common::bmb()).args(args).output().unwrap();
     (out.status.success(), String::from_utf8(out.stdout).unwrap())
 }
 
@@ -117,7 +114,7 @@ fn commit(root: &Path, ops: &[Op]) -> Result<Commit, String> {
     let file = dir.join("ops.json");
     let ops: Vec<String> = ops.iter().map(Op::json).collect();
     fs::write(&file, format!("[{}]", ops.join(","))).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .arg("apply")
         .arg(root)
         .arg(&file)
@@ -303,7 +300,7 @@ fn malformed_transactions_are_refused() {
     ] {
         let dir = cli::fresh_dir();
         fs::write(dir.join("ops.json"), ops).unwrap();
-        let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+        let out = Command::new(common::bmb())
             .arg("apply")
             .arg(&root)
             .arg(dir.join("ops.json"))
@@ -390,7 +387,7 @@ fn invalid_paths_are_rejected_and_write_nothing() {
     // The same through the CLI, as reported.
     let ops = outer.join("ops.json");
     fs::write(&ops, r#"[{"op":"unit","path":"../../evil","summary":"x"}]"#).unwrap();
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = std::process::Command::new(common::bmb())
         .args(["apply", root.to_str().unwrap(), ops.to_str().unwrap()])
         .output()
         .unwrap();
