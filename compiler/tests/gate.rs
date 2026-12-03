@@ -1,5 +1,7 @@
 //! The proof gate fails closed. Through the CLI: each case runs `bmb verify` with its own environment.
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -12,7 +14,7 @@ fn root() -> PathBuf {
 /// whether it succeeded, and its stdout. With `smt`, the scripts are
 /// written there (`--emit-smt`).
 fn verify(file: &str, env: &[(&str, &str)], smt: Option<&Path>) -> (bool, String) {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_bmb"));
+    let mut cmd = Command::new(common::bmb());
     cmd.current_dir(root()).arg("verify");
     if let Some(d) = smt {
         cmd.arg("--emit-smt").arg(d);
@@ -485,7 +487,7 @@ fn units_of_a_query_the_backstop_ended_are_not_counted() {
             .collect()
     };
     let cached = |path: &str, cache: &Path| {
-        let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+        let out = Command::new(common::bmb())
             .current_dir(root())
             .env("PATH", path)
             .arg("verify")

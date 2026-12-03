@@ -3,6 +3,8 @@
 //! with its expected output (`out.jsonl`, `BMB_BLESS=1` rewrites it), the
 //! verdict of every definition, determinism, and exit codes.
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,7 +16,7 @@ fn corpus() -> PathBuf {
 
 /// `bmb weaken OLD NEW` run in the corpus directory: exit code and output.
 fn weaken(old: &str, new: &str) -> (Option<i32>, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .current_dir(corpus())
         .args(["weaken", old, new])
         .output()
@@ -292,7 +294,7 @@ fn unescape(s: &str) -> String {
 /// samples found the two structs of one `id` and the unshared traits.
 #[test]
 fn body_mutants_of_real_programs_are_the_same() {
-    let bmb = env!("CARGO_BIN_EXE_bmb");
+    let bmb = common::bmb();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let dir = std::env::temp_dir().join(format!("bmb-weaken-mut-{}", std::process::id()));
     let run = |args: &[&str]| {
@@ -342,7 +344,7 @@ fn body_mutants_of_real_programs_are_the_same() {
 
 /// `bmb verify` on files of the corpus: each definition's status.
 fn statuses(files: &[&str]) -> BTreeMap<String, String> {
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .current_dir(corpus())
         .arg("verify")
         .args(files)
@@ -366,7 +368,7 @@ fn statuses(files: &[&str]) -> BTreeMap<String, String> {
 #[test]
 fn a_refinement_is_judged_with_the_readers_reveal_set() {
     let run = || {
-        let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+        let out = Command::new(common::bmb())
             .current_dir(corpus())
             .args([
                 "weaken",
@@ -484,7 +486,7 @@ fn exit_codes_and_workspaces() {
     assert!(out.contains("\"code\":\"E0301\""), "{out}");
     let _ = fs::remove_dir_all(&dir);
     // Usage.
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .args(["weaken", "x"])
         .output()
         .unwrap();

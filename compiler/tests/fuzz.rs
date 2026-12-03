@@ -6,6 +6,8 @@
 //! `BMB_FUZZ_EXPORT=DIR` also writes every mutant to `DIR/NNNNN.bmb`: the inputs on which another front end is compared with this one
 //! (`bmb dump tokens`, `bmb dump parse`, `bmb check`).
 
+mod common;
+
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -13,7 +15,7 @@ use std::process::Command;
 /// Runs `bmb args.. f.bmb` in `dir`: `Ok(succeeded)`, or `Err` when it
 /// crashed (neither status 0 nor 1).
 fn run(dir: &Path, args: &[&str]) -> Result<bool, String> {
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .current_dir(dir)
         .args(args)
         .arg("f.bmb")

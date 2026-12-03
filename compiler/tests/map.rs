@@ -1,6 +1,8 @@
 //! Maps and read queries (ADR-0020). Through
 //! the CLI: `bmb map` and `bmb query`.
 
+mod common;
+
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -67,7 +69,7 @@ fn request(f: &[(String, String)], req: &[&str]) -> Result<String, String> {
     for (name, text) in f {
         std::fs::write(dir.join(name), text).unwrap();
     }
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_bmb"));
+    let mut cmd = Command::new(common::bmb());
     cmd.current_dir(&dir).args(req);
     if req[0] == "query" {
         cmd.arg("--");

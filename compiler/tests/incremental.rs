@@ -52,7 +52,7 @@ fn bmb_in(src: &Path, args: &[&str], f: &[(String, String)]) -> (bool, String) {
     for (name, text) in f {
         fs::write(src.join(name), text).unwrap();
     }
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .current_dir(src)
         .args(args)
         .args(f.iter().map(|(n, _)| n))
@@ -871,7 +871,7 @@ fn verify_stats_name_the_reencoded_definitions() {
     let cache = dir.join("cache");
     let stats = dir.join("stats.json");
     let run = |with_stats: bool| {
-        let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_bmb"));
+        let mut cmd = std::process::Command::new(common::bmb());
         cmd.arg("verify").arg("--cache").arg(&cache);
         if with_stats {
             cmd.arg("--stats").arg(&stats);
@@ -916,7 +916,7 @@ fn verify_stats_name_the_reencoded_definitions() {
 
     // `emit-llvm` (and `build`) take it too: the first run lowers, the next reuses.
     let emit = || {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_bmb"))
+        let out = std::process::Command::new(common::bmb())
             .arg("emit-llvm")
             .arg("--cache")
             .arg(&cache)

@@ -550,7 +550,7 @@ fn batch(seed: u64, stats: &mut Stats) {
     // Through the CLI, as a user runs it (HEALTH S5).
     let path = std::env::temp_dir().join(format!("bmb-bv-{}-{seed}.bmb", std::process::id()));
     std::fs::write(&path, &src).unwrap();
-    let run = std::process::Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let run = std::process::Command::new(common::bmb())
         .arg("verify")
         .arg(&path)
         .output()

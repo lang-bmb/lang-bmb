@@ -47,7 +47,7 @@ fn verify_scripts(files: &[(String, String)]) -> (Out, BTreeMap<String, String>)
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(p, text).unwrap();
     }
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .current_dir(&dir)
         .args(["verify", "--emit-smt", "smt"])
         .args(files.iter().map(|(n, _)| n))

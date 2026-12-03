@@ -1076,7 +1076,7 @@ struct Built {
 fn emit(file: &Path, cache: &Path, all_checks: bool) -> Built {
     let ll = file.with_extension(if all_checks { "all.ll" } else { "ll" });
     let _ = fs::remove_file(&ll);
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_bmb"));
+    let mut cmd = Command::new(common::bmb());
     cmd.arg("emit-llvm");
     if all_checks {
         cmd.arg("--all-checks");

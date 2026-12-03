@@ -351,7 +351,7 @@ fn printed(t: Ty, e: &str) -> String {
 }
 
 fn bmb(dir: &std::path::Path, args: &[&str]) -> (bool, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .current_dir(dir)
         .args(args)
         .output()

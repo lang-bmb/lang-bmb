@@ -2,6 +2,8 @@
 //! corpora must not depend on the solver seed. Through the CLI (`bmb
 //! stability`), so the test runs whichever compiler is built.
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -9,7 +11,7 @@ use std::process::Command;
 /// `bmb stability --seeds N FILE`: its output and whether it succeeded
 /// (it fails when a verdict depends on the seed).
 fn stability(file: &Path, seeds: u32) -> (String, bool) {
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .args(["stability", "--seeds", &seeds.to_string()])
         .arg(file)
         .output()

@@ -511,7 +511,7 @@ fn batch(seed: u64, stats: &mut Stats, dir: &std::path::Path, checker: AddrCheck
     let emit = |all_checks: bool| -> (String, Option<String>) {
         let ll = dir.join(format!("v{seed}-{all_checks}.ll"));
         let _ = fs::remove_file(&ll);
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_bmb"));
+        let mut cmd = Command::new(common::bmb());
         cmd.arg("emit-llvm");
         if all_checks {
             cmd.arg("--all-checks");

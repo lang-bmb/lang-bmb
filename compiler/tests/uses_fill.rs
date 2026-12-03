@@ -78,7 +78,7 @@ fn fill_uses_cached(
     cache: Option<&Path>,
 ) -> Result<UsesOutput, String> {
     let dir = workdir(files);
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_bmb"));
+    let mut cmd = Command::new(common::bmb());
     cmd.current_dir(&dir).args(["uses", "--write"]);
     if let Some(c) = cache {
         cmd.arg("--cache").arg(c);
@@ -141,7 +141,7 @@ fn fill_uses(files: &[(String, String)]) -> Result<UsesOutput, String> {
 /// `bmb verify` of `files`: success and output.
 fn verify(files: &[(String, String)]) -> (bool, String) {
     let dir = workdir(files);
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .current_dir(&dir)
         .arg("verify")
         .args(files.iter().map(|(n, _)| n))
@@ -420,7 +420,7 @@ fn cli_reports_and_writes_only_with_write() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("u.bmb");
     std::fs::write(&path, SRC).unwrap();
-    let bmb = env!("CARGO_BIN_EXE_bmb");
+    let bmb = common::bmb();
 
     let report = Command::new(bmb).arg("uses").arg(&path).output().unwrap();
     // `m::wrong` cannot be proved.

@@ -11,7 +11,7 @@ use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
 use common::jsonl::{num_field, str_field};
 
 fn bmb() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_bmb"))
+    Command::new(common::bmb())
 }
 
 /// `s` as a JSON string.

@@ -5,16 +5,15 @@
 //! firewall (a callee's body is not read, its contract is; a revealed spec
 //! fn's body is read by the revealing proof only).
 
+mod common;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn bmb(args: &[&str]) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
-        .args(args)
-        .output()
-        .unwrap();
+    let out = Command::new(common::bmb()).args(args).output().unwrap();
     String::from_utf8(out.stdout).unwrap()
 }
 

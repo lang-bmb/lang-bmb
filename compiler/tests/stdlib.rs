@@ -69,7 +69,7 @@ fn fmt_and_fix_leave_the_library_out() {
         ),
     )
     .unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .args(["fix", "--write"])
         .arg(&app)
         .output()
@@ -117,7 +117,7 @@ fn transactions_do_not_touch_the_library() {
     let apply = |ops: &str| {
         let f = root.join("ops.json");
         fs::write(&f, ops).unwrap();
-        let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+        let out = Command::new(common::bmb())
             .arg("apply")
             .arg(&root)
             .arg(&f)
@@ -194,7 +194,7 @@ fn std_str_agrees_with_rust_str() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/std_str_diff.bmb");
     let dir = cli::fresh_dir();
     let exe = dir.join("diff");
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .arg("build")
         .arg(&src)
         .arg("-o")
@@ -308,7 +308,7 @@ fn std_num_agrees_with_rust() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/std_num_diff.bmb");
     let dir = cli::fresh_dir();
     let exe = dir.join("diff");
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .arg("build")
         .arg(&src)
         .arg("-o")
@@ -441,7 +441,7 @@ fn std_slice_agrees_with_rust() {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/std_slice_diff.bmb");
     let dir = cli::fresh_dir();
     let exe = dir.join("diff");
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .arg("build")
         .arg(&src)
         .arg("-o")
@@ -545,7 +545,7 @@ fn std_intern_agrees_with_rust() {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/std_intern_diff.bmb");
     let dir = cli::fresh_dir();
     let exe = dir.join("diff");
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .arg("build")
         .arg(&src)
         .arg("-o")
@@ -613,7 +613,7 @@ fn collections_diff<K: Ord + Clone + std::fmt::Display>(file: &str, keys: &[K], 
         .join(file);
     let dir = cli::fresh_dir();
     let exe = dir.join("diff");
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .arg("build")
         .arg(&src)
         .arg("-o")
@@ -902,7 +902,7 @@ fn std_json_agrees_with_rust() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/json_canon.bmb");
     let dir = cli::fresh_dir();
     let exe = dir.join("canon");
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .arg("build")
         .arg(&src)
         .arg("-o")

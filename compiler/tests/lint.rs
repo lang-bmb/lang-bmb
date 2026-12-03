@@ -305,7 +305,7 @@ fn cli_reports_and_exit_codes() {
     std::fs::create_dir_all(&dir).unwrap();
     let good = dir.join("l.bmb");
     std::fs::write(&good, SRC).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .args(["lint", good.to_str().unwrap()])
         .output()
         .unwrap();
@@ -323,7 +323,7 @@ fn cli_reports_and_exit_codes() {
 
     let bad = dir.join("e.bmb");
     std::fs::write(&bad, "mod m { }\n").unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .args(["lint", bad.to_str().unwrap()])
         .output()
         .unwrap();
@@ -509,7 +509,7 @@ fn mutate_and_all_checks_cli() {
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("w.bmb");
     std::fs::write(&file, MUT).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .args(["mutate", "--def", "w::abs"])
         .arg(&file)
         .output()
@@ -524,7 +524,7 @@ fn mutate_and_all_checks_cli() {
     );
     assert_eq!(s(&rs[0], "def"), "w::abs");
     // No `--def`: usage error.
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .arg("mutate")
         .arg(&file)
         .output()
@@ -533,7 +533,7 @@ fn mutate_and_all_checks_cli() {
     // emit-llvm --all-checks: IR without running the prover; every
     // obligation keeps its runtime check.
     let ll = dir.join("w.ll");
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .args(["emit-llvm", "--all-checks"])
         .arg(&file)
         .arg("-o")
@@ -806,7 +806,7 @@ mod tasks {
 fn index_predicates_leave_no_satisfiability_check_undecided() {
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../tests/verify/pass/index_preds.bmb");
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .args(["lint", "--select", "W0901,W0905", file.to_str().unwrap()])
         .output()
         .unwrap();
@@ -867,7 +867,7 @@ mod m {
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../tests/verify/pass")
             .join(name);
-        let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+        let out = Command::new(common::bmb())
             .args(["lint", "--select", "W0901,W0905", file.to_str().unwrap()])
             .output()
             .unwrap();
@@ -933,7 +933,7 @@ fn advisory_queries_end_at_their_own_memory_limit() {
     std::fs::set_permissions(bin.join("z3"), std::fs::Permissions::from_mode(0o755)).unwrap();
     let logged = format!("{}:{path}", bin.display());
 
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .env("PATH", &logged)
         .arg("lint")
         .arg(&tree)
@@ -990,7 +990,7 @@ fn advisory_queries_end_at_their_own_memory_limit() {
     // One of the undecided mutants, `*pos = s + 2` in `term`: not reported,
     // and the gate does not decide it either (here at a smaller limit, the
     // sooner to reach it), so it is neither a survivor nor killed.
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .args(["mutate", "--def", "tree::term"])
         .arg(&tree)
         .output()
@@ -1008,7 +1008,7 @@ fn advisory_queries_end_at_their_own_memory_limit() {
     );
     let file = tmp.join("tree.bmb");
     std::fs::write(&file, s(m, "text")).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .env("BMB_Z3_MEMORY_MB", "64")
         .args(["verify", "--def", "tree::term"])
         .arg(&file)
@@ -1052,7 +1052,7 @@ fn a_cached_gate_proof_does_not_answer_an_advisory_query() {
     )
     .unwrap();
     let bmb = |args: &[&str], path: Option<&str>| {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_bmb"));
+        let mut cmd = Command::new(common::bmb());
         if let Some(p) = path {
             cmd.env("PATH", p);
         }
@@ -1152,7 +1152,7 @@ fn sent_limits(tmp: &Path, args: &[&str]) -> (String, Limits) {
             sent = sent.display()
         ),
     );
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .env("PATH", format!("{}:{path}", bin.display()))
         .args(args)
         .output()
@@ -1234,7 +1234,7 @@ fn advisory_queries_run_under_their_own_rlimit() {
 
     let cache = tmp.join("cache");
     for round in ["cold", "warm"] {
-        let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+        let out = Command::new(common::bmb())
             .args(["lint", "--cache"])
             .arg(&cache)
             .arg(&file)
@@ -1303,7 +1303,7 @@ fn a_query_at_the_advisory_rlimit_is_undecided_with_and_without_a_cache() {
     std::fs::write(removed.join("p.bmb"), without_clause).unwrap();
     let memory = pinned("Z3_ADVISORY_MEMORY_MB");
     let bmb = |args: &[&str], path: Option<&str>| {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_bmb"));
+        let mut cmd = Command::new(common::bmb());
         cmd.env("BMB_Z3_MEMORY_MB", &memory);
         if let Some(p) = path {
             cmd.env("PATH", p);
@@ -1371,7 +1371,7 @@ fn a_subslice_has_no_index_shift() {
     std::fs::create_dir_all(&tmp).unwrap();
     let file = tmp.join("p.bmb");
     std::fs::write(&file, SUB).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .args(["mutate", "--def", "m::part"])
         .arg(&file)
         .output()
@@ -1393,14 +1393,14 @@ fn a_subslice_has_no_index_shift() {
     for m in &mutants {
         let mutant = tmp.join("mutant.bmb");
         std::fs::write(&mutant, s(m, "text")).unwrap();
-        let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+        let out = Command::new(common::bmb())
             .arg("check")
             .arg(&mutant)
             .output()
             .unwrap();
         assert!(out.status.success(), "{out:?}");
     }
-    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+    let out = Command::new(common::bmb())
         .arg("lint")
         .arg(&file)
         .output()
@@ -1442,7 +1442,7 @@ fn lint_ends_with_a_report_over_the_corpora() {
                 loop {
                     let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some(p) = paths.get(k) else { break };
-                    let out = Command::new(env!("CARGO_BIN_EXE_bmb"))
+                    let out = Command::new(common::bmb())
                         .arg("lint")
                         .arg(p)
                         .output()
