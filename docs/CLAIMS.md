@@ -27,10 +27,10 @@ Benchmarks, harnesses, frozen task sets, result rows and the full reports are in
 | --- | --- | --- |
 | Confirmed | 0 | |
 | Refuted | 4 | H-SCALE (at the boundary), H-REFACTOR, H-EFFECT, H-REPAIR |
-| Deterministic evidence | 8 | H-STABLE, H-MAINT, H-ID, H-PAR, H-VIEW, H-COMMUTE, H-COMPAT, H-AMORT |
+| Deterministic evidence | 9 | H-STABLE, H-MAINT, H-ID, H-PAR, H-VIEW, H-COMMUTE, H-COMPAT, H-AMORT, H-TRUNK |
 | Measuring | 4 | H-GAME, H-ENCAP, H-COMPREHEND, H-TASK |
 | Pilot | 5 | H-SPEC, H-ORACLE, H-FAMILIAR, H-NAME, H-GRAIN |
-| Not measured | 14 | the rest |
+| Not measured | 13 | the rest |
 
 What this adds up to: the results the language produces are shown (speed, size, a gate that was not gamed, edits that stay local). The economic claim, that an agent reaches the same result in BMB at no more total cost than in Rust with tests, is not shown: at the size of one task BMB costs more tokens, and of the life-cycle measurements that could offset it, only the cumulative verification cost is finished (below Rust with test selection and caching on generated histories, H-AMORT).
 
@@ -84,7 +84,7 @@ If one of these is refuted, a decision record is revised.
 | **H-REUSE** A deterministic map reduces duplicate code and out-of-scope edits | Not measured | |
 | **H-SLICE** What must be read to change one definition does not grow with the codebase | Not measured | |
 | **H-SPLIT** Work divided after fixing contracts integrates with no failures | Not measured | |
-| **H-TRUNK** Concurrent definition-level commits to one trunk cost less to integrate than branches, with no integration failure | Not measured | In the port's history, 88% of re-proofs come from changes to type declarations |
+| **H-TRUNK** Concurrent definition-level commits to one trunk cost less to integrate than branches, with no integration failure | Deterministic evidence on generated histories; the clause that the commutation verdict is cheaper than the whole incremental gate is refuted | Replay of two frozen 1,000-commit generated histories at 1 to 16 concurrent writers, conditions registered before the run, one run per cell. Deciding by the verdict let in 0 failing commits in 10 cells and 0 of 46 semantically conflicting pairs, where a text merge with build and tests let in 45; it sent back 127 commits, none falsely, against 38 false of 151 text conflicts. The cheapest BMB arm (the incremental gate, batched as a merge queue) cost 0.34 to 0.37 of the cheapest Rust arm in 10 of 10 cells; four cells repeated with the compiler after the key fix gave 0.36 to 0.37. Refuted in 10 of 10 cells: the verdict as a gate costs 3.1 to 3.6 times the incremental gate. Not measured: histories written by people or models, 10,000 definitions. In the port's history, 88% of re-proofs come from changes to type declarations |
 | **H-LIVE** A replacement proved to refine its contract can be applied without restart | Not measured | Upper bound from the port's history: 184 of 222 edited definitions keep their contract (82.9%) |
 | **H-RACE** Choosing by measurement among proved competing implementations beats writing one | Not measured | |
 
