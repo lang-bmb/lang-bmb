@@ -24,8 +24,8 @@ mod incremental {
     #[summary("A proof key and what it read of the structs it reads by fields (the result of stage0 Keyer::key): used holds, by the key's number of each such struct it reached, the fields read")]
     struct Keyed { key: String, used: Vec<Mask>, marked: bool }
 
-    #[summary("What a proof key is computed from, for one program (stage0 Keyer, ADR-0164 decision 3): the items, the kind of each definition by path (definitions with a body and trait method declarations), the predicates of type invariants, the generic spec fns, the parameter leaves each spec fn reads, the structs every key reads whole (an enum, a struct with an invariant, a struct that reaches itself, and every type one of those names), the head of every key (solver, memory limit, header), and by definition what its key reads of the definitions. The key of a definition is its bucket (every struct read by fields left as a mark), and under it the key with the fields an encoding read")]
-    struct Keyer { ids: identity::Ids, kinds: table::Table<ast::FnKind>, invariants: Vec<String>, generic: table::Table<bool>, leaves: table::Table<Vec<bool>>, whole: table::Table<bool>, valid: table::Table<encode_decls::Reached>, shape: table::Table<usize>, fixed: String, ctxs: table::Table<Reads> }
+    #[summary("What a proof key is computed from, for one program (stage0 Keyer, ADR-0164 decision 3): the items, the kind of each definition by path (definitions with a body and trait method declarations), the predicates of type invariants, the generic spec fns, the parameter leaves each spec fn reads, the structs every key reads whole (an enum, a struct with an invariant, a struct that reaches itself, and every type one of those names), the head of every key (solver, memory limit, header), by definition what its key reads of the definitions, and by the first member of each recursive component the order a key numbers its members that nothing reaches in (unreached_orders). The key of a definition is its bucket (every struct read by fields left as a mark), and under it the key with the fields an encoding read")]
+    struct Keyer { ids: identity::Ids, kinds: table::Table<ast::FnKind>, invariants: Vec<String>, generic: table::Table<bool>, leaves: table::Table<Vec<bool>>, whole: table::Table<bool>, valid: table::Table<encode_decls::Reached>, shape: table::Table<usize>, fixed: String, ctxs: table::Table<Reads>, orders: table::Table<Vec<String>> }
 
     #[summary("What a key computation is made with (keying): the keyer and the printer its texts are written by")]
     struct Keying { k: Keyer, pr: fmt::Printer }
@@ -51,8 +51,8 @@ mod incremental {
     #[summary("What the cache did in one run (stage0 Stats): the definitions encoded and those whose proof result came from the cache, the definitions and instances lowered to IR and those whose IR came from the cache, in processing order, the damaged lines when the run started, and with an audit the definitions whose stored result or IR differs from the one computed again")]
     struct Stats { encoded: Vec<String>, reused: Vec<String>, lowered: Vec<String>, ir_reused: Vec<String>, damaged: usize, mismatches: Vec<String> }
 
-    #[summary("The cache file (stage0 Store): the entries by slot (slot_of), the lines of a lazy load not checked yet by slot, whether it must be written back, and how many lines were found damaged")]
-    struct Store { entries: table::Table<Entry>, pending: table::Table<Lines>, changed: bool, damaged: usize }
+    #[summary("The cache file (stage0 Store): the entries by slot (slot_of), the lines of a lazy load not checked yet by slot, whether it must be written back, how many lines were found damaged, and by (kind, key) (slot_of) the paths of the slots that hold the key or held it: of each line loaded and of each entry put (note_key), so that find does not go through the store")]
+    struct Store { entries: table::Table<Entry>, pending: table::Table<Lines>, changed: bool, damaged: usize, by_key: table::Table<Vec<String>> }
 
     #[summary("Adds to named the fields more holds; whether one was new")]
     #[effects(alloc)]
@@ -284,27 +284,54 @@ mod incremental {
         true
     }
 
-    #[summary("Any entry of kind stored under key, whatever its path (stage0 Store::find): the settled entries in slot order first, then the slots of a lazy load, each by its last line whose digest holds. Proof keys name nothing, so a renamed definition finds the entry its old name stored. A payload is given only when the store keeps an entry or a line whose key is equal to key (stored)")]
+    #[summary("Any entry of kind stored under key, whatever its path (stage0 Store::find): of the settled entries the first in slot order, then of the slots of a lazy load, each by its last line whose digest holds. They are found through the index by key (the paths of the slots that hold key or held it), not by going through the store. Proof keys name nothing, so a renamed definition finds the entry its old name stored. A payload is given only when the store keeps an entry or a line whose key is equal to key (stored)")]
     #[effects(alloc)]
     #[uses(kept, settled, waiting)]
     fn find(st: &Store, kind: &str, key: &str) -> (r: Option<String>)
         ensures stored(st, key, r),
     {
-        for n in 0..st.entries.len()
-            invariant 0 <= n,
+        let ix: usize = match st.by_key.find(slot_of(kind, key).as_str()) {
+            None => { return None; },
+            Some(x) => x,
+        };
+        let paths: Vec<String> = st.by_key.items[ix].clone();
+        let mut best: Option<usize> = None;
+        for n in 0..paths.len()
+            invariant 0 <= n && n <= paths.len(),
         {
-            match st.entries.nth(n) {
-                None => {},
-                Some(at) => { if st.entries.items[at].kind == kind && st.entries.items[at].key == key { return Some(st.entries.items[at].payload.clone()); } },
+            let first: bool = match best {
+                None => true,
+                Some(b) => b < paths.len() && paths[n] < paths[b],
+            };
+            if first {
+                match st.entries.find(slot_of(kind, paths[n].as_str()).as_str()) {
+                    None => {},
+                    Some(at) => { if st.entries.items[at].kind == kind && st.entries.items[at].key == key { best = Some(n); } },
+                }
             }
         }
-        for m in 0..st.pending.len()
-            invariant 0 <= m,
+        match best {
+            None => {},
+            Some(b1) => { if b1 < paths.len() { match st.entries.find(slot_of(kind, paths[b1].as_str()).as_str()) { None => {}, Some(e1) => { if st.entries.items[e1].key == key { return Some(st.entries.items[e1].payload.clone()); } }, } } },
+        }
+        let mut next: Option<usize> = None;
+        for m in 0..paths.len()
+            invariant 0 <= m && m <= paths.len(),
         {
-            match st.pending.nth(m) {
-                None => {},
-                Some(pa) => { if st.pending.items[pa].kind == kind { match last_valid(&st.pending.items[pa]) { None => {}, Some(e) => { if e.key == key { return Some(e.payload); } }, } } },
+            let before: bool = match next {
+                None => true,
+                Some(b2) => b2 < paths.len() && paths[m] < paths[b2],
+            };
+            if before {
+                match st.pending.find(slot_of(kind, paths[m].as_str()).as_str()) {
+                    None => {},
+                    Some(pa) => { match last_valid(&st.pending.items[pa]) { None => {}, Some(e) => { if e.key == key { next = Some(m); } }, } },
+                }
             }
+        }
+        match next {
+            None => {},
+            Some(b3) => { if b3 < paths.len() { match st.pending.find(slot_of(kind, paths[b3].as_str()).as_str()) { None => {}, Some(pb) => { match last_valid(&st.pending.items[pb]) { None => {}, Some(e2) => { if e2.key == key { return Some(e2.payload); } }, } }, } } },
         }
         None
     }
@@ -482,7 +509,7 @@ mod incremental {
         let mut kp: fmt::Printer = kg.pr;
         let mut plain: table::Table<bool> = table::new::<bool>();
         let keys: table::Table<String> = keys(&k, &mut kp, false, &mut plain);
-        Session { dir: String::new(), id: compiler_id(), store: Store { entries: table::new::<Entry>(), pending: table::new::<Lines>(), changed: false, damaged: 0 }, audit: false, keys: keys, plain: plain, ir_keys: table::new::<String>(), adts: table::new::<AdtKey>(), stats: no_stats(), keyer: k, printer: Some(kp) }
+        Session { dir: String::new(), id: compiler_id(), store: Store { entries: table::new::<Entry>(), pending: table::new::<Lines>(), changed: false, damaged: 0, by_key: table::new::<Vec<String>>() }, audit: false, keys: keys, plain: plain, ir_keys: table::new::<String>(), adts: table::new::<AdtKey>(), stats: no_stats(), keyer: k, printer: Some(kp) }
     }
 
     #[summary("The IR key of definition path (or of its instance key with type arguments targs) lowered with the proved obligations rel (stage0 ir_key): the definition's key and rel, and for an instance its key and the data types its type arguments name, closed over their fields and payloads, by their key lines in path order")]
@@ -837,10 +864,13 @@ mod incremental {
         let whole: table::Table<bool> = whole_types(ck);
         let valid: table::Table<encode_decls::Reached> = valid_types(&pr.t, &whole);
         let shape: table::Table<usize> = shapes(&pr.t);
-        Keying { k: Keyer { ids: ids, kinds: kinds, invariants: invariants, generic: generic, leaves: leaves.clone(), whole: whole, valid: valid, shape: shape, fixed: fixed, ctxs: ctxs }, pr: printer }
+        let mut k: Keyer = Keyer { ids: ids, kinds: kinds, invariants: invariants, generic: generic, leaves: leaves.clone(), whole: whole, valid: valid, shape: shape, fixed: fixed, ctxs: ctxs, orders: table::new::<Vec<String>>() };
+        let orders: table::Table<Vec<String>> = unreached_orders(&k, &mut printer);
+        k.orders = orders;
+        Keying { k: k, pr: printer }
     }
 
-    #[summary("The keys of the definitions the keyer holds (stage0 Session::keys, the proof keys): the bucket of each, or with all the key that reads every struct whole (the key `bmb reads` reports, whose rows hold each type whole)")]
+    #[summary("The keys of the definitions the keyer holds (stage0 writes each when its definition is looked up, Keyer::bucket_of): the bucket of each, or with all the key that reads every struct whole (the key `bmb reads` reports, whose rows hold each type whole)")]
     #[effects(alloc)]
     fn keys(k: &Keyer, pr: &mut fmt::Printer, all: bool, plain: &mut table::Table<bool>) -> table::Table<String> {
         let mut out: table::Table<String> = table::new::<String>();
@@ -911,7 +941,7 @@ mod incremental {
     #[summary("Loads `dir/defs` (stage0 Store::load_lazy, and with eager every line checked as Store::load does). A file that cannot be read is an empty store; one with another first line or another compiler is an empty store to be written back, and so is every file under the identity of a build that cannot name itself. A line is `KIND PATH KEY DIGEST PAYLOAD` split at its first four spaces with an escaped path; any other line is damaged")]
     #[effects(alloc, io, nondet)]
     fn load(dir: &str, id: &str, eager: bool) -> Store {
-        let mut st: Store = Store { entries: table::new::<Entry>(), pending: table::new::<Lines>(), changed: false, damaged: 0 };
+        let mut st: Store = Store { entries: table::new::<Entry>(), pending: table::new::<Lines>(), changed: false, damaged: 0, by_key: table::new::<Vec<String>>() };
         let text: String = match std::fs::read_to_string(cache::within(dir, "defs").as_str()) {
             Ok(read) => read,
             Err(e) => { return st; },
@@ -926,7 +956,7 @@ mod incremental {
         {
             match split_line(ls[i].as_str()) {
                 None => { st.damaged = st.damaged.saturating_add(1); st.changed = true; },
-                Some(f4) => { let slot: String = slot_of(f4.kind.as_str(), f4.path.as_str()); let mut held: Lines = match st.pending.find(slot.as_str()) { None => Lines { kind: f4.kind.clone(), path: f4.path.clone(), raws: Vec::new() }, Some(at) => st.pending.items[at].clone(), }; held.raws.push(Raw { key: f4.key.clone(), sum: f4.sum.clone(), payload: f4.payload.clone() }); st.pending.insert(slot.as_str(), held); },
+                Some(f4) => { let slot: String = slot_of(f4.kind.as_str(), f4.path.as_str()); let mut held: Lines = match st.pending.find(slot.as_str()) { None => Lines { kind: f4.kind.clone(), path: f4.path.clone(), raws: Vec::new() }, Some(at) => st.pending.items[at].clone(), }; held.raws.push(Raw { key: f4.key.clone(), sum: f4.sum.clone(), payload: f4.payload.clone() }); st.pending.insert(slot.as_str(), held); note_key(&mut st.by_key, f4.kind.as_str(), f4.key.as_str(), f4.path.as_str()); },
             }
         }
         if eager {
@@ -1058,7 +1088,7 @@ mod incremental {
         }
     }
 
-    #[summary("What the queries of definition path read, without names (stage0 nameless_reads, ADR-0063 §4): `@0` is the definition's whole nameless text, and each item it reaches gets the next number at its first reference and, once, the text its queries read of it: an executable or proof function its caller surface; a spec fn revealed by #[uses], in the recursive component or as a type's invariant its whole text, any other spec fn its declaration; a data type its declaration; a trait method its declaration and the functions that define it. Members of the component nothing reaches come last, the least by their text with references erased (then path) first. Then the component's members by number")]
+    #[summary("What the queries of definition path read, without names (stage0 nameless_reads, ADR-0063 §4): `@0` is the definition's whole nameless text, and each item it reaches gets the next number at its first reference and, once, the text its queries read of it: an executable or proof function its caller surface; a spec fn revealed by #[uses], in the recursive component or as a type's invariant its whole text, any other spec fn its declaration; a data type its declaration; a trait method its declaration and the functions that define it. Members of the component nothing reaches come last, the first in the component's order (unreached_orders: by their text with references erased, then path) first. Then the component's members by number")]
     #[effects(alloc)]
     fn nameless_reads(kr: &Keyer, pr: &mut fmt::Printer, path: &str, rd: &Reads, mode: u8, found: &encode_spec::FieldReads, stored: &[Mask], used: &mut Vec<Mask>) -> String {
         pr.names.mode = fmt::Mode::Number;
@@ -1069,6 +1099,14 @@ mod incremental {
         let first: String = pr.number(types::cat2("0:", path).as_str());
         let mut out: String = String::new();
         let mut i: usize = 0;
+        let order: Vec<String> = if rd.comp.len() > 0 {
+            match kr.orders.find(rd.comp[0].as_str()) {
+                None => Vec::new(),
+                Some(o) => kr.orders.items[o].clone(),
+            }
+        } else {
+            Vec::new()
+        };
         let mut fuel: usize = rd.comp.len().saturating_add(1);
         while fuel > 0
             decreases fuel,
@@ -1088,28 +1126,20 @@ mod incremental {
                 i = i + 1;
             }
             let mut best: Option<usize> = None;
-            let mut best_text: String = String::new();
-            for q in 0..rd.comp.len()
-                invariant 0 <= q && q <= rd.comp.len(),
+            for q in 0..order.len()
+                invariant 0 <= q && q <= order.len(),
             {
-                let key: String = types::cat2("0:", rd.comp[q].as_str());
-                if !pr.names.refs.has(key.as_str()) {
-                    pr.names.mode = fmt::Mode::Erase;
-                    let t: String = read_of(kr, pr, key.as_str(), path, rd, mode, found, stored, used, 0, false);
-                    pr.names.mode = fmt::Mode::Number;
-                    let less: bool = match best {
-                        None => true,
-                        Some(b) => t < best_text || t == best_text && b < rd.comp.len() && rd.comp[q] < rd.comp[b],
-                    };
-                    if less {
-                        best = Some(q);
-                        best_text = t.clone();
-                    }
+                let unreached: bool = match best {
+                    None => !pr.names.refs.has(types::cat2("0:", order[q].as_str()).as_str()),
+                    Some(b) => false,
+                };
+                if unreached {
+                    best = Some(q);
                 }
             }
             match best {
                 None => { fuel = 0; },
-                Some(b2) => { if b2 < rd.comp.len() { let n: String = pr.number(types::cat2("0:", rd.comp[b2].as_str()).as_str()); } },
+                Some(b2) => { if b2 < order.len() { let n: String = pr.number(types::cat2("0:", order[b2].as_str()).as_str()); } },
             }
         }
         let mut members: Vec<u64> = Vec::new();
@@ -1244,6 +1274,16 @@ mod incremental {
             return String::from("-");
         }
         encode_terms::join(v, ",")
+    }
+
+    #[summary("Notes in a store's index by key that slot (kind, path) holds key: path is added, once, to the paths under (kind, key)")]
+    #[effects(alloc)]
+    fn note_key(ix: &mut table::Table<Vec<String>>, kind: &str, key: &str, path: &str) -> () {
+        let at: String = slot_of(kind, key);
+        match ix.find(at.as_str()) {
+            None => { let mut fresh: Vec<String> = Vec::new(); fresh.push(String::from(path)); ix.insert(at.as_str(), fresh); },
+            Some(a) => { if !types::has(ix.items[a].as_slice(), path) { let mut more: Vec<String> = ix.items[a].clone(); more.push(String::from(path)); ix.insert(at.as_str(), more); } },
+        }
     }
 
     #[summary("The nodes of a block: the block, its statements, its tail")]
@@ -1583,6 +1623,7 @@ mod incremental {
         };
         if !same {
             st.entries.insert(slot.as_str(), Entry { kind: String::from(kind), path: String::from(path), key: String::from(key), payload: String::from(payload) });
+            note_key(&mut st.by_key, kind, key, path);
             st.changed = true;
         }
     }
@@ -2029,7 +2070,7 @@ mod incremental {
         put(&mut s.store, "P", path, key.as_str(), payload.as_str());
     }
 
-    #[summary("Recomputes the keys of s for another version of the program, keeping the stored entries and counters (stage0 Session::rekey)")]
+    #[summary("Recomputes the keys of s for another version of the program, keeping the stored entries and counters (stage0 has no such step: its proof keys are written at each lookup by the keyer of the run, and its IR keys by with_ir)")]
     #[effects(alloc, io, nondet)]
     fn rekey(s: &mut Session, ck: &body::Checked, pr: &encode_decls::Prepared, leaves: &table::Table<Vec<bool>>, bounded: bool) -> () {
         let whole: Option<Vec<String>> = None;
@@ -2476,6 +2517,63 @@ mod incremental {
         String::from("port+unknown")
     }
 
+    #[summary("The members of the recursive component of rd in the order a key numbers the ones nothing in it reaches (stage0 Keyer::unreached_order): by the text another member's queries read of each (a spec fn's whole text, any other's caller surface), references erased, then by path. Neither depends on the member whose key is written, so the order is one per component")]
+    #[effects(alloc)]
+    fn unreached_order(k: &Keyer, pr: &mut fmt::Printer, rd: &Reads) -> Vec<String> {
+        let none: encode_spec::FieldReads = encode_spec::FieldReads { all: false, fields: table::new::<Vec<usize>>(), whole: table::new::<bool>() };
+        let stored: Vec<Mask> = Vec::new();
+        let mut used: Vec<Mask> = Vec::new();
+        let mut texts: Vec<String> = Vec::new();
+        pr.names.mode = fmt::Mode::Erase;
+        for q in 0..rd.comp.len()
+            invariant 0 <= q && q <= rd.comp.len(),
+        {
+            texts.push(read_of(k, pr, types::cat2("0:", rd.comp[q].as_str()).as_str(), "", rd, 0, &none, stored.as_slice(), &mut used, 0, false));
+        }
+        pr.names.mode = fmt::Mode::Identity;
+        let mut order: Vec<String> = Vec::new();
+        let mut fuel: usize = rd.comp.len();
+        while fuel > 0
+            decreases fuel,
+        {
+            fuel = fuel - 1;
+            let mut best: Option<usize> = None;
+            for c in 0..rd.comp.len()
+                invariant 0 <= c && c <= rd.comp.len(),
+            {
+                if c < texts.len() && !types::has(order.as_slice(), rd.comp[c].as_str()) {
+                    let less: bool = match best {
+                        None => true,
+                        Some(b) => b < texts.len() && b < rd.comp.len() && (texts[c] < texts[b] || texts[c] == texts[b] && rd.comp[c] < rd.comp[b]),
+                    };
+                    if less {
+                        best = Some(c);
+                    }
+                }
+            }
+            match best {
+                None => { fuel = 0; },
+                Some(b2) => { if b2 < rd.comp.len() { order.push(rd.comp[b2].clone()); } },
+            }
+        }
+        order
+    }
+
+    #[summary("Of each recursive component a definition of k is in, by its first member, its members in the order of unreached_order: written once for the program, where each key of each member wrote the erased texts again")]
+    #[effects(alloc)]
+    fn unreached_orders(k: &Keyer, pr: &mut fmt::Printer) -> table::Table<Vec<String>> {
+        let mut out: table::Table<Vec<String>> = table::new::<Vec<String>>();
+        for n in 0..k.ctxs.len()
+            invariant 0 <= n,
+        {
+            match k.ctxs.nth(n) {
+                None => {},
+                Some(at) => { let rd: Reads = k.ctxs.items[at].clone(); if rd.comp.len() > 0 { let first: String = rd.comp[0].clone(); if !out.has(first.as_str()) { let order: Vec<String> = unreached_order(k, pr, &rd); out.insert(first.as_str(), order); } } },
+            }
+        }
+        out
+    }
+
     #[summary("The validity of struct ty read by fields as its key text ends (stage0 valid_line, ADR-0172): `valid` and the invariant predicates its declaration's fields hold, by the key's numbers, and `param` when a type parameter is among them; nothing when its values' validity is `true`")]
     #[effects(alloc)]
     fn valid_line(k: &Keyer, pr: &mut fmt::Printer, ty: &str) -> String {
@@ -2535,7 +2633,7 @@ mod incremental {
         whole
     }
 
-    #[summary("Gives the session the IR keys of the program and the key lines of its data types, for a run that lowers it (stage0 computes them in Session::new)")]
+    #[summary("Gives the session the IR keys of the program and the key lines of its data types, for a run that lowers it (stage0 Session::with_ir)")]
     #[effects(alloc)]
     fn with_ir(s: &mut Session, ck: &body::Checked, low: &lowered::Tables, sm: &source::SourceMap) -> () {
         s.ir_keys = ir_keys(ck, low, sm);

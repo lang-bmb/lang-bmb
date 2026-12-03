@@ -303,16 +303,12 @@ fn run(files: &[(String, String)], caches: &mut Caches) -> Option<BTreeMap<Strin
     if fe.diags.has_errors() {
         return None;
     }
-    let session = match &mut caches.defs {
-        Some(s) => {
-            s.rekey(&fe.program, &fe.tables, &fe.sm);
-            s
-        }
-        slot => slot.insert(match caches.dir {
-            Some(d) => Session::new(d, &fe.program, &fe.tables, &fe.sm),
-            None => Session::in_memory(&fe.program, &fe.tables, &fe.sm),
-        }),
-    };
+    // One session serves every version of the program: the keys are
+    // those of each run's own program (`incremental::Keyer`).
+    let session = caches.defs.get_or_insert_with(|| match caches.dir {
+        Some(d) => Session::new(d),
+        None => Session::in_memory(),
+    });
     let outcome = crate::verify::verify_program_incremental(
         &fe.program,
         &fe.tables,

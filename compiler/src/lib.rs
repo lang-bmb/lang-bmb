@@ -600,8 +600,8 @@ fn verify_frontend_defs(
     }
     let mut diags = fe.diags.clone();
     let mut incr = cache_dir.filter(|_| reuse).map(|d| match only {
-        Some(only) => incremental::Session::new_for(d, &fe.program, &fe.tables, &fe.sm, only),
-        None => incremental::Session::new(d, &fe.program, &fe.tables, &fe.sm),
+        Some(only) => incremental::Session::new_for(d, only),
+        None => incremental::Session::new(d),
     });
     let (outcome, cache) = prove_defs(fe, &mut diags, cache_dir, incr.as_mut(), only);
     let mut output = diags.to_jsonl(&fe.sm);
@@ -747,7 +747,7 @@ fn emit_llvm_frontend(
     }
     let mut incr = cache_dir
         .filter(|_| !all_checks)
-        .map(|d| incremental::Session::new(d, &fe.program, &fe.tables, &fe.sm));
+        .map(incremental::Session::new);
     let mut diags = fe.diags.clone();
     let (outcome, cache) = if all_checks {
         (verify::Outcome::default(), (0, 0))
@@ -755,6 +755,11 @@ fn emit_llvm_frontend(
         prove(fe, &mut diags, cache_dir, incr.as_mut())
     };
     let usable = usable_proofs(fe, &outcome);
+    // The IR keys are read by code generation alone: a run that only
+    // proves does not compute them.
+    if let Some(s) = &mut incr {
+        s.with_ir(&fe.program, &fe.tables, &fe.sm);
+    }
     let module = codegen::emit_with(&fe.program, &fe.tables, &usable, incr.as_mut());
     if let Some(s) = &mut incr {
         s.save();
@@ -1414,8 +1419,7 @@ fn map_answer(
     let outcome = match need {
         ProofNeed::None => verify::Outcome::default(),
         ProofNeed::All => {
-            let mut incr =
-                cache_dir.map(|d| incremental::Session::new(d, &fe.program, &fe.tables, &fe.sm));
+            let mut incr = cache_dir.map(incremental::Session::new);
             let o = prove(fe, &mut fe.diags.clone(), cache_dir, incr.as_mut()).0;
             if let Some(s) = &mut incr {
                 s.save();
@@ -1423,9 +1427,7 @@ fn map_answer(
             o
         }
         ProofNeed::Defs(only) => {
-            let mut incr = cache_dir.map(|dir| {
-                incremental::Session::new_for(dir, &fe.program, &fe.tables, &fe.sm, &only)
-            });
+            let mut incr = cache_dir.map(|dir| incremental::Session::new_for(dir, &only));
             let o = prove_defs(
                 fe,
                 &mut fe.diags.clone(),

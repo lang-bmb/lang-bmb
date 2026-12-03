@@ -124,8 +124,8 @@
         "selfhost/identity.bmb"
       ],
       "pin": {
-        "stage0": "608eb3f9530e41cad7880ea0be109e763a7dea425a1492adc537ac3a4deb86fc",
-        "port": "2bc2dd036d9fe068921fbbf0d38ba898a0719ac12a34cd45d1637c1a848a92e4"
+        "stage0": "a6013556511ed3ec3f3f720bbe723ac0f111b466d708cb7e3bd52204a1ad6f6f",
+        "port": "6a8661265b88605ba444af6147a5a7c65cd69801b0ac34603daed56472b725b3"
       },
       "ledger": {
         "session_tokens": null,
@@ -300,7 +300,7 @@
         "selfhost/examples.bmb"
       ],
       "pin": {
-        "stage0": "ee4f19ac1ca17ef069609b01d259d70534803e3fc894d5c506d5fdceedee0101",
+        "stage0": "aec93fd56046738d92fb5f9daadad621e9c645de70e8f80ba273d5a38ff96076",
         "port": "1bf74608c93b403e4191b0a4bac299133390aa173e7b4b040f55cc868ec4d21c"
       },
       "ledger": {
@@ -364,6 +364,13 @@
           "port_before": "b256ec3ef203f7cce605cbc8018694aa4727537b78ec83eecd2f7cb095fbc4e8",
           "port_after": "b256ec3ef203f7cce605cbc8018694aa4727537b78ec83eecd2f7cb095fbc4e8",
           "reason": "touch audit (BMB_TOUCH_AUDIT, compiler/src/touch.rs): hooks that record what the encoder reads of types, off without the variable; no output, query, key or cache byte changes, nothing to port"
+        },
+        {
+          "stage0_before": "ee4f19ac1ca17ef069609b01d259d70534803e3fc894d5c506d5fdceedee0101",
+          "stage0_after": "aec93fd56046738d92fb5f9daadad621e9c645de70e8f80ba273d5a38ff96076",
+          "port_before": "1bf74608c93b403e4191b0a4bac299133390aa173e7b4b040f55cc868ec4d21c",
+          "port_after": "1bf74608c93b403e4191b0a4bac299133390aa173e7b4b040f55cc868ec4d21c",
+          "reason": "a proof pass walks the enum instances of a program once (prog_of keeps the walk for the datatype declarations and the payload types, where three prog_of and one datatypes each walked them), does not walk again a type text met again from the top, and gives the keyer the spec fn declarations of the view it has prepared instead of preparing a second one; the port already prepares once (Prepared, encode_spec::Prog) and walks a type text once (encode_decls::visit_new); keys, proof results and IR byte-identical on selfhost/*.bmb"
         }
       ]
     },
@@ -465,8 +472,8 @@
         "selfhost/incremental.bmb"
       ],
       "pin": {
-        "stage0": "a08f836559971095bf67f35e96a0db9d0ec3e81d9c0ff0cb6f5ab992f04c1978",
-        "port": "189d57cf759e3aa694d74576141706206bb28b5e3521d3520a82eefe34f964d5"
+        "stage0": "84b1d1d8decca233cbc5036a5754cd63e29527f8b39335872af4478cfa03e7b9",
+        "port": "d819225c442cc99a4b2d02710504e714de689b070a5369166382f14897f830db"
       },
       "ledger": {
         "session_tokens": null,
@@ -524,7 +531,7 @@
         "selfhost/lib.bmb"
       ],
       "pin": {
-        "stage0": "87de7518ec6d5af4a21b950b7cfa3b6232f6a88a80eb2722ed42f655e4e51d8c",
+        "stage0": "cc457b3870ec68ca523807aeb3a41c5d963b914c2e71d93df6081913ef52e127",
         "port": "77ce1eb03eff9e4fa98f2aca91c6ef93dd1349b18c5cf1d53bfbd8ba05499365"
       },
       "ledger": {
@@ -557,6 +564,13 @@
           "port_before": "873b3e19d922c6d5cf266ccf9dd62000247b24a5eb8269c39102b67c6e4d0fca",
           "port_after": "77ce1eb03eff9e4fa98f2aca91c6ef93dd1349b18c5cf1d53bfbd8ba05499365",
           "reason": "touch audit (BMB_TOUCH_AUDIT, compiler/src/touch.rs): hooks that record what the encoder reads of types, off without the variable; no output, query, key or cache byte changes, nothing to port"
+        },
+        {
+          "stage0_before": "87de7518ec6d5af4a21b950b7cfa3b6232f6a88a80eb2722ed42f655e4e51d8c",
+          "stage0_after": "cc457b3870ec68ca523807aeb3a41c5d963b914c2e71d93df6081913ef52e127",
+          "port_before": "77ce1eb03eff9e4fa98f2aca91c6ef93dd1349b18c5cf1d53bfbd8ba05499365",
+          "port_after": "77ce1eb03eff9e4fa98f2aca91c6ef93dd1349b18c5cf1d53bfbd8ba05499365",
+          "reason": "a session computes no key when it is made: the proof pass writes a proof key when it looks the definition up, and the IR keys are computed before code generation only (Session::with_ir), as the port's emit_checked does with incremental::with_ir; bmb uses keeps one session over its verifications; keys, proof results and IR byte-identical on selfhost/*.bmb"
         }
       ]
     },

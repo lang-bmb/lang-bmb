@@ -985,7 +985,14 @@ pub fn prog_of<'p>(p: &'p Program, t: &'p Tables) -> Prog<'p> {
         };
         defs.insert(key.clone(), inst);
     }
-    let (_, dts) = enum_dts(t);
+    let mut enums = enum_dts(t);
+    // The selectors of recursive structs move into their own table.
+    let struct_sels = enums
+        .1
+        .values_mut()
+        .flat_map(|d| std::mem::take(&mut d.leaves))
+        .collect();
+    let dts = &enums.1;
     let selectors = dts
         .values()
         .flat_map(|d| {
@@ -999,10 +1006,10 @@ pub fn prog_of<'p>(p: &'p Program, t: &'p Tables) -> Prog<'p> {
         .filter(|d| d.arb.is_some())
         .filter_map(|d| d.ctors.first().map(|(c, _)| c.clone()))
         .collect();
-    let struct_sels = dts.into_values().flat_map(|d| d.leaves).collect();
     let prog = Prog {
         defs,
         t,
+        enums,
         selectors,
         struct_ctors,
         struct_sels,
@@ -2124,8 +2131,15 @@ fn enum_dts(tb: &Tables) -> (Vec<String>, BTreeMap<String, Dt>) {
     }
     let mut order = Vec::new();
     let mut dts: BTreeMap<String, Dt> = BTreeMap::new();
+    // A type text met again is not walked again: the walk of a type
+    // depends on its text alone, and after it every datatype under the
+    // type is in `dts`, so a second walk from here adds nothing. A program
+    // has an expression type for every expression and few distinct ones.
+    let mut seen: BTreeSet<String> = BTreeSet::new();
     for t in all {
-        visit(t, tb, &mut order, &mut dts);
+        if seen.insert(crate::check::ty_str(t)) {
+            visit(t, tb, &mut order, &mut dts);
+        }
     }
     (order, dts)
 }
@@ -2137,6 +2151,11 @@ fn enum_dts(tb: &Tables) -> (Vec<String>, BTreeMap<String, Dt>) {
 /// entries name it).
 fn datatypes(tb: &Tables) -> Vec<(String, String, String)> {
     let (all, dts) = enum_dts(tb);
+    datatypes_of(&all, &dts)
+}
+
+/// `datatypes` of the enum instances `enum_dts` found.
+fn datatypes_of(all: &[String], dts: &BTreeMap<String, Dt>) -> Vec<(String, String, String)> {
     // Recursive structs are handles, `Int` under the
     // struct's sort name, declared before every datatype, with their
     // selector functions after them. Not datatypes: Z3 4.15.4 does not end
@@ -2536,6 +2555,10 @@ struct Def<'p> {
 pub struct Prog<'p> {
     defs: BTreeMap<String, Def<'p>>,
     t: &'p Tables,
+    /// The enum instances of the program and their order (`enum_dts`),
+    /// walked once: the selector tables below, the declarations of a query
+    /// (`Prog::datatypes`) and the payload types are read off it.
+    enums: (Vec<String>, BTreeMap<String, Dt>),
     /// The constructor of every enum selector symbol (structural
     /// `decreases`, ADR-0047 §3).
     selectors: BTreeMap<String, String>,
@@ -7724,14 +7747,21 @@ pub const PRELUDE: &str = "(define-fun bmb_abs ((x Int)) Int (ite (>= x 0) x (- 
 (define-fun bmb_trem ((a Int) (b Int)) Int (ite (or (>= a 0) (= (mod a b) 0)) (mod a b) (- (mod a b) (bmb_abs b))))";
 
 impl<'p> Prog<'p> {
+    /// The datatype declarations of the program (`datatypes` of its
+    /// tables), from the walk `prog_of` made.
+    fn datatypes(&self) -> Vec<(String, String, String)> {
+        datatypes_of(&self.enums.0, &self.enums.1)
+    }
+
     fn payload_types(&self) -> BTreeMap<String, TypeKind> {
         if let Some(m) = self.payloads.borrow().as_ref() {
             return m.clone();
         }
-        let m: BTreeMap<String, TypeKind> = enum_dts(self.t)
+        let m: BTreeMap<String, TypeKind> = self
+            .enums
             .1
-            .into_values()
-            .flat_map(|d| d.payloads)
+            .values()
+            .flat_map(|d| d.payloads.iter().cloned())
             .collect();
         *self.payloads.borrow_mut() = Some(m.clone());
         m
@@ -8306,25 +8336,32 @@ pub fn query_header() -> String {
 /// can reach.
 pub fn spec_decl_map(p: &Program, t: &Tables) -> SpecDecls {
     let view = prepare(p, t);
-    let prog = prog_of(p, &view);
-    let reads: BTreeMap<String, String> = prog
-        .spec_reads
-        .borrow()
-        .iter()
-        .map(|(path, m)| {
-            let bits = m.iter().map(|k| if *k { '1' } else { '0' }).collect();
-            (path.clone(), bits)
-        })
-        .collect();
-    let decls = prog
-        .spec_decls()
-        .into_iter()
-        .map(|(path, _, decl)| match reads.get(&path) {
-            Some(bits) => (path, format!("{decl}\n; reads {bits}")),
-            None => (path, decl),
-        })
-        .collect();
-    SpecDecls { decls, reads }
+    prog_of(p, &view).spec_decl_map()
+}
+
+impl Prog<'_> {
+    /// `spec_decl_map` of the program this is the encoder's view of
+    /// (`prog_of` over `prepare`): a run that proves has it already.
+    fn spec_decl_map(&self) -> SpecDecls {
+        let reads: BTreeMap<String, String> = self
+            .spec_reads
+            .borrow()
+            .iter()
+            .map(|(path, m)| {
+                let bits = m.iter().map(|k| if *k { '1' } else { '0' }).collect();
+                (path.clone(), bits)
+            })
+            .collect();
+        let decls = self
+            .spec_decls()
+            .into_iter()
+            .map(|(path, _, decl)| match reads.get(&path) {
+                Some(bits) => (path, format!("{decl}\n; reads {bits}")),
+                None => (path, decl),
+            })
+            .collect();
+        SpecDecls { decls, reads }
+    }
 }
 
 /// What a query that names a spec fn reads of it without its body
@@ -8521,7 +8558,7 @@ pub fn preconditions_satisfiable(
     let t = &view;
     let prog = prog_of(p, t);
     let spec_decls = prog.spec_decls();
-    let dts = datatypes(t);
+    let dts = prog.datatypes();
     let mut solver: Option<Solver> = None;
     let mut solver_down = crate::toolchain::check_z3().is_err();
     let mut out = Vec::new();
@@ -8619,7 +8656,7 @@ pub fn results_determined(
     let t = &view;
     let prog = prog_of(p, t);
     let spec_decls = prog.spec_decls();
-    let dts = datatypes(t);
+    let dts = prog.datatypes();
     let mut solver: Option<Solver> = None;
     let mut solver_down = crate::toolchain::check_z3().is_err();
     let mut out = Vec::new();
@@ -9548,13 +9585,15 @@ fn verify_pass(
     stop_at_failure: bool,
     mut incr: Option<&mut crate::incremental::Session>,
 ) -> Outcome {
-    // The keys are of the program as written (`incremental::Session::keys`).
-    // The touch audit compares each definition's touches with its key.
-    let keyer = (incr.is_some() || crate::touch::file().is_some())
-        .then(|| crate::incremental::Keyer::new(p, t));
+    // The keys are of the program as written (`incremental::Keyer`). The
+    // touch audit compares each definition's touches with its key. The
+    // keyer reads the declarations of the spec fns off the view this pass
+    // encodes from: the view is prepared once for both.
     let view = prepare(p, t);
+    let prog = prog_of(p, &view);
+    let keyer = (incr.is_some() || crate::touch::file().is_some())
+        .then(|| crate::incremental::Keyer::with_specs(p, t, prog.spec_decl_map()));
     let t = &view;
-    let prog = prog_of(p, t);
     let mut statuses = Vec::new();
     let mut scripts = BTreeMap::new();
     let mut proved_keys: BTreeSet<ObKey> = BTreeSet::new();
@@ -9562,7 +9601,7 @@ fn verify_pass(
     let mut vacuous = Vec::new();
     let mut reach_cost = SatCost::default();
     let spec_decls = prog.spec_decls();
-    let dts = datatypes(t);
+    let dts = prog.datatypes();
     let first_span = prog
         .defs
         .values()

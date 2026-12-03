@@ -1852,9 +1852,36 @@ pub fn caller_text_at(
     fns: &BTreeMap<String, FnSig>,
     sig: Option<&FnSig>,
 ) -> String {
-    let mut g = f.clone();
-    g.attrs.retain(|a| a.name.name != "uses");
-    qualified_text_at(&g, unit, fns, sig, false)
+    qualified_text_at(&without_uses(f), unit, fns, sig, false)
+}
+
+/// A copy of `f` without `#[uses]`, for the text of its surface (the
+/// signature and the contract). Its body, which that text does not hold,
+/// is left empty and not copied: every definition a key reaches is
+/// written this way once for each key that reaches it.
+pub(crate) fn without_uses(f: &FnDef) -> FnDef {
+    FnDef {
+        kind: f.kind,
+        name: f.name.clone(),
+        generics: f.generics.clone(),
+        attrs: f
+            .attrs
+            .iter()
+            .filter(|a| a.name.name != "uses")
+            .cloned()
+            .collect(),
+        params: f.params.clone(),
+        ret: f.ret.clone(),
+        requires: f.requires.clone(),
+        ensures: f.ensures.clone(),
+        decreases: f.decreases.clone(),
+        body: Block {
+            stmts: Vec::new(),
+            tail: None,
+            span: f.body.span,
+        },
+        span: f.span,
+    }
 }
 
 /// An attribute argument as written: a name, a string, `key = value`.

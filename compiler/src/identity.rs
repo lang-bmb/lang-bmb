@@ -439,8 +439,7 @@ impl<'p> Ids<'p> {
         };
         let k = t.fns.iter().position(|tf| tf.f.name.name == name)?;
         let mut pr = Printer::identity(res, self.t, &self.traits, unit);
-        let mut decl = t.fns[k].f.clone();
-        decl.attrs.retain(|a| a.name.name != "uses");
+        let decl = crate::fmt::without_uses(&t.fns[k].f);
         pr.function(&decl, 0, Some("_"), false);
         let mut out = format!("method {k} of {}\n{}", res.entity(&tk), pr.out);
         for &i in self.impls_of_trait.get(trait_path).into_iter().flatten() {
@@ -579,8 +578,7 @@ impl<'p> Ids<'p> {
                     pr.out = format!("{h}\n");
                 }
                 if part == Part::Caller {
-                    let mut g = (*f).clone();
-                    g.attrs.retain(|a| a.name.name != "uses");
+                    let g = crate::fmt::without_uses(f);
                     pr.function(&g, 0, Some("_"), false);
                 } else {
                     pr.function(f, 0, Some("_"), part == Part::Body);

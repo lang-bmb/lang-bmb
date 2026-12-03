@@ -280,7 +280,7 @@ pub fn lint_sources_selected(
             crate::verify::Outcome::default()
         }
         Some(d) => {
-            let mut session = Session::new(d, &fe.program, &fe.tables, &fe.sm);
+            let mut session = Session::new(d);
             let o = crate::verify::verify_program_incremental(
                 &fe.program,
                 &fe.tables,

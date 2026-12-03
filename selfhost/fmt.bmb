@@ -3175,10 +3175,9 @@ mod fmt {
         }
     }
 
-    #[summary("Copy of the definition without #[uses]")]
+    #[summary("Copy of the definition without #[uses], for the text of its surface (the signature and the contract). Its body, which that text does not hold, is left empty and not copied: every definition a key reaches is written this way once for each key that reaches it")]
     #[effects(alloc)]
     fn without_uses(d: &ast::FnDef) -> ast::FnDef {
-        let mut g: ast::FnDef = d.clone();
         let mut kept: Vec<ast::Attr> = Vec::new();
         let mut i: usize = 0;
         while i < d.attrs.len()
@@ -3189,7 +3188,6 @@ mod fmt {
             }
             i = i + 1;
         }
-        g.attrs = kept;
-        g
+        ast::FnDef { kind: d.kind, name: d.name.clone(), generics: d.generics.clone(), attrs: kept, params: d.params.clone(), ret: d.ret.clone(), pre: d.pre.clone(), post: d.post.clone(), measure: d.measure.clone(), body: ast::Block { stmts: Vec::new(), tail: None, span: d.body.span }, span: d.span }
     }
 }
