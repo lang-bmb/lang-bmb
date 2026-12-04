@@ -1,0 +1,15 @@
+#[summary("A read of one leaf of a slice element: the query holds the facts of every leaf of the element, read or not")]
+mod fa {
+    struct Item { name: String, flag: i64 }
+
+    #[effects(alloc)]
+    fn names(v: &[Item]) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for i in 0..v.len()
+            invariant 0 <= i && i <= v.len(),
+        {
+            out.push(v[i].name.clone());
+        }
+        out
+    }
+}

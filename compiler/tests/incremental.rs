@@ -1097,7 +1097,9 @@ mod geo {
     );
     run(BASE);
     // A field type: `caller` reads both fields of `Point`, `reader` only
-    // `x` (ADR-0164 decision 3), and `other` does not name the type.
+    // `x` (ADR-0164 decision 3), and `other` does not name the type. The
+    // range of `y` is a fact of the whole declaration, so `reader` is
+    // proved again too (ADR-0176).
     let retyped = BASE.replace(
         "struct Point { x: i64, y: i64 }",
         "struct Point { x: i64, y: u64 }",
@@ -1106,11 +1108,9 @@ mod geo {
     assert!(out.ok, "{}", out.output);
     let enc = set(&out.incr.encoded);
     assert!(enc.contains("geo::caller"), "{enc:?}");
-    assert!(
-        !enc.contains("geo::reader") && !enc.contains("geo::other"),
-        "{enc:?}"
-    );
-    // A field more: the same.
+    assert!(enc.contains("geo::reader"), "{enc:?}");
+    assert!(!enc.contains("geo::other"), "{enc:?}");
+    // A field more, of a type with no fact: `reader` is reused.
     run(BASE);
     let more = BASE.replace(
         "struct Point { x: i64, y: i64 }",
@@ -1174,15 +1174,20 @@ mod fr {
     let dir = tmp("fields");
     let run = |text: &str| verify_cached(&files(text), &dir);
     assert!(run(BASE).ok);
-    // A field `small` does not read: its type, and a field more.
-    for edit in [
-        BASE.replace("weight: u16", "weight: u64"),
-        BASE.replace("name: u32 }", "name: u32, more: bool }"),
+    // A field `small` does not read: a field more, of a type with no
+    // fact, is not in its key; a type of another range is, with the
+    // facts of the whole declaration (ADR-0176).
+    for (edit, again) in [
+        (BASE.replace("weight: u16", "weight: u64"), true),
+        (
+            BASE.replace("name: u32 }", "name: u32, more: bool }"),
+            false,
+        ),
     ] {
         let out = run(&edit);
         assert!(out.ok, "{}", out.output);
         let enc = set(&out.incr.encoded);
-        assert!(!enc.contains("fr::small"), "{enc:?}");
+        assert_eq!(enc.contains("fr::small"), again, "{enc:?}");
         // An element taken out whole brings every field, and a datatype
         // is declared with every leaf of a struct inside it.
         assert!(enc.contains("fr::whole"), "{enc:?}");
@@ -1215,7 +1220,8 @@ mod fr {
         !enc.contains("fr::small") && !enc.contains("fr::whole"),
         "{enc:?}"
     );
-    let out = run(&wrapped.replace("weight: u16", "weight: u64"));
+    // A field more, of a type with no fact: `small` keeps its proof.
+    let out = run(&wrapped.replace("name: u32 }", "name: u32, more: bool }"));
     let enc = set(&out.incr.encoded);
     assert!(
         enc.contains("fr::held") && !enc.contains("fr::small"),
@@ -1269,7 +1275,7 @@ mod iv {
     let run = |text: &str| verify_cached(&files(text), &dir);
     assert!(run(BASE).ok);
     // A field `bump` does not read, without an invariant: reused.
-    let out = run(&BASE.replace("lens: u32 }", "lens: u32, more: u64 }"));
+    let out = run(&BASE.replace("lens: u32 }", "lens: u32, more: bool }"));
     assert!(out.ok, "{}", out.output);
     assert!(
         !set(&out.incr.encoded).contains("iv::bump"),
@@ -1305,7 +1311,7 @@ fn a_field_type_that_decides_an_obligation_is_in_the_key() {
 mod u {
     struct L { n: i64, m: i64 }
 
-    struct S { w: [i64; 4], n: i64, k: i32, z: i64 }
+    struct S { w: [i64; 4], n: i64, k: i32, z: bool }
 
     struct T { a: i64, s: S }
 
@@ -1348,8 +1354,9 @@ mod u {
     let dir = tmp("field-types");
     let run = |text: &str| verify_cached(&files(text), &dir);
     assert!(run(BASE).ok);
-    // A field no text names: its type changes no key.
-    let out = run(&BASE.replace("z: i64 }", "z: i32 }"));
+    // A field no text names, of types with no fact: its type changes no
+    // key.
+    let out = run(&BASE.replace("z: bool }", "z: f64 }"));
     assert!(out.ok, "{}", out.output);
     assert!(out.incr.encoded.is_empty(), "{:?}", out.incr.encoded);
     // The three types the obligations are decided from.
@@ -1371,8 +1378,10 @@ mod u {
         let fresh = verify_fresh(&files(&edited));
         assert_eq!(out.output, fresh, "{to}");
         assert_eq!(failed_defs(&out.output), set_of(&defs), "{to}");
-        // Only the definitions that name the field are proved again.
-        assert_eq!(set(&out.incr.encoded), set_of(&defs), "{to}");
+        // The definitions that name the field are proved again; so are
+        // the other readers of the struct, whose values' facts changed
+        // with the type (ADR-0176), and they hold.
+        assert!(set(&out.incr.encoded).is_superset(&set_of(&defs)), "{to}");
         assert!(run(BASE).ok);
         let (_, stats) = audited(&files(&edited), &dir);
         assert!(stats.audit_mismatches.is_empty(), "{to}: {stats:?}");
@@ -1441,7 +1450,7 @@ mod iv {
 fn the_element_struct_of_an_inferred_vec_is_in_the_key() {
     const BASE: &str = r#"#[summary("elements")]
 mod u {
-    struct Job { a: i64, b: i64 }
+    struct Job { a: i64, b: bool }
 
     struct Opts { jobs: Vec<Job>, n: i64 }
 
@@ -1465,11 +1474,83 @@ mod u {
     assert!(run(BASE).ok);
     let (_, stats) = audited(&files(&edited), &dir);
     assert!(stats.audit_mismatches.is_empty(), "{stats:?}");
-    // A field of the element no text names: reused.
+    // A field of the element no text names, of types with no fact:
+    // reused.
     assert!(run(BASE).ok);
-    let out = run(&BASE.replace("b: i64 }", "b: bool }"));
+    let out = run(&BASE.replace("b: bool }", "b: f64 }"));
     assert!(out.ok, "{}", out.output);
     assert!(out.incr.encoded.is_empty(), "{:?}", out.incr.encoded);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A read of one leaf of a slice element brings the facts of every leaf of
+/// the element into the query: the range of an integer, the bound of a
+/// length. A key written with the field masks of another definition's
+/// entry held the one field read, so the proof of the same loop over a
+/// struct with other facts was reused for a script it was not made for
+/// (ADR-0176).
+#[test]
+fn the_facts_of_an_unread_field_are_in_the_key() {
+    const BASE: &str = r#"#[summary("element facts")]
+mod u {
+    struct Item { name: String, flag: bool }
+
+    #[effects(alloc)]
+    fn names(v: &[Item]) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for i in 0..v.len()
+            invariant 0 <= i && i <= v.len(),
+        {
+            out.push(v[i].name.clone());
+        }
+        out
+    }
+}
+"#;
+    const OTHER: &str = r#"
+    struct Other { name: String, xs: Vec<i64>, n: i64 }
+
+    #[effects(alloc)]
+    fn others(v: &[Other]) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for i in 0..v.len()
+            invariant 0 <= i && i <= v.len(),
+        {
+            out.push(v[i].name.clone());
+        }
+        out
+    }
+}
+"#;
+    let dir = tmp("element-facts");
+    let run = |text: &str| verify_cached(&files(text), &dir);
+    assert!(run(BASE).ok);
+    // The field not read becomes an integer: its range is in the queries.
+    let edited = BASE.replace("flag: bool", "flag: i64");
+    let out = run(&edited);
+    assert!(out.ok, "{}", out.output);
+    assert_eq!(out.incr.encoded, ["u::names"]);
+    assert!(run(BASE).ok);
+    let (_, stats) = audited(&files(&edited), &dir);
+    assert!(stats.audit_mismatches.is_empty(), "{stats:?}");
+    // A type with no fact: reused.
+    assert!(run(BASE).ok);
+    let out = run(&BASE.replace("flag: bool", "flag: f64"));
+    assert!(out.ok, "{}", out.output);
+    assert!(out.incr.encoded.is_empty(), "{:?}", out.incr.encoded);
+    // The same loop over a struct whose other fields have facts finds the
+    // entry of the first by its text and does not take it.
+    assert!(run(BASE).ok);
+    let both = format!(
+        "{}{OTHER}",
+        BASE.trim_end().strip_suffix('}').expect("unit")
+    );
+    let out = run(&both);
+    assert!(out.ok, "{}", out.output);
+    assert_eq!(out.incr.encoded, ["u::others"]);
+    assert!(run(BASE).ok);
+    let (_, stats) = audited(&files(&both), &dir);
+    assert!(stats.audit_mismatches.is_empty(), "{stats:?}");
     let _ = fs::remove_dir_all(&dir);
 }
 

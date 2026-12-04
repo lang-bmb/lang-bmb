@@ -2,7 +2,7 @@
 mod ft {
     struct L { n: i32, m: i64 }
 
-    struct S { w: [i64; 2], n: i32, k: u64, z: i64 }
+    struct S { w: [i64; 2], n: i32, k: u64, z: bool }
 
     struct T { a: i64, s: S }
 

@@ -16,7 +16,11 @@
 # field no text names, whose readers are reused), a struct that gains a
 # field whose elements, then whose `Box`, hold a type with an invariant,
 # and the element struct of a `Vec::new()` with an inferred type (a field
-# the queries read, then one they do not). The runs of whole programs take
+# the queries read, then one they do not); then a loop that reads one field
+# of a slice's elements, with the other field a `bool`, an integer (proved
+# again: its range is in the queries), an `f64` (reused), and beside the same
+# function over a struct whose other fields have facts (ADR-0176). The runs
+# of whole programs take
 # --recompute-keys: their stats count the definitions whose rows were those
 # of their entry and the others whose entry was found all the same, and
 # name those of the first whose key written is another one (none; the
@@ -51,7 +55,7 @@ for step in leaves1 leaves2 leaves3 leaves4; do
   cp "$dir/$step.txt" edit.bmb
   run verify --recompute-keys --cache cache --stats "$n.$step.stats" edit.bmb
 done
-for step in fields1 fields2 fields1 fields3 valid1 valid2 valid1 valid3 elems1 elems2 elems1 elems3; do
+for step in fields1 fields2 fields1 fields3 valid1 valid2 valid1 valid3 elems1 elems2 elems1 elems3 facts1 facts2 facts1 facts3 facts1 facts4; do
   cp "$dir/$step.txt" edit.bmb
   run verify --recompute-keys --cache cache --stats "$n.$step.stats" edit.bmb
 done

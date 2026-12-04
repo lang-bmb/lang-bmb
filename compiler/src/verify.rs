@@ -2849,7 +2849,11 @@ pub(crate) fn fact_leaves(t: &TypeKind, tb: &Tables, depth: usize, out: &mut Vec
         TypeKind::Ref { inner, .. } => fact_leaves(&inner.kind, tb, depth, out),
         _ => {
             if let Some(i) = t.int() {
-                out.push(format!("{depth}int{}..{}", num(i.min_value()), num(i.max_value())));
+                out.push(format!(
+                    "{depth}int{}..{}",
+                    num(i.min_value()),
+                    num(i.max_value())
+                ));
             }
         }
     }

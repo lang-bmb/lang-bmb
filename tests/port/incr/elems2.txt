@@ -1,6 +1,6 @@
 #[summary("The element struct of a `Vec::new()` whose type is inferred from a literal's field")]
 mod el {
-    struct Job { a: bool, b: i64 }
+    struct Job { a: bool, b: bool }
 
     struct Opts { jobs: Vec<Job>, n: i64 }
 
