@@ -770,6 +770,44 @@ mod encode_terms {
         }
     }
 
+    #[summary("The facts a value of type t brings to a query whether or not the field that holds it is read (stage0 fact_leaves, ADR-0176): the range of every integer leaf and the bound of every length, through structs held as leaves, array elements and references, each with the depth of arrays it is under. The text names nothing")]
+    #[effects(alloc)]
+    fn fact_leaves(t: &ast::TypeKind, tb: &lowered::Tables, depth: usize, out: &mut Vec<String>, f: usize) -> ()
+        decreases f,
+    {
+        if f == 0 {
+            return;
+        }
+        match encode_decls::flat_fields(t, tb) {
+            None => {},
+            Some(fs) => { for i in 0..fs.len() invariant 0 <= i && i <= fs.len(), { fact_leaves(&fs[i].ty, tb, depth, out, f - 1); } return; },
+        }
+        if encode_decls::is_array(t) {
+            let e: ast::TypeKind = encode_decls::elem_ty(t);
+            let mut s: String = dec(depth as u64);
+            match encode_decls::array_len(t) {
+                None => { s.push_str("len<="); s.push_str(len_max(&e).as_str()); },
+                Some(n) => { s.push_str("len="); s.push_str(dec(n).as_str()); },
+            }
+            out.push(s);
+            if depth < 1000000 {
+                fact_leaves(&e, tb, depth + 1, out, f - 1);
+            }
+            return;
+        }
+        if encode_decls::shape(t) == 6 {
+            match body::ref_inner(t) {
+                None => {},
+                Some(inner) => fact_leaves(&inner, tb, depth, out, f - 1),
+            }
+            return;
+        }
+        match body::int_of(t) {
+            None => {},
+            Some(it) => { let mut s: String = dec(depth as u64); s.push_str("int"); s.push_str(num(&from_num(consts::min_of(it))).as_str()); s.push_str(".."); s.push_str(num(&from_num(consts::max_of(it))).as_str()); out.push(s); },
+        }
+    }
+
     #[summary("Template s with {a}, {b} and {r} replaced, in that order")]
     #[effects(alloc)]
     fn fill(s: &str, a: &str, b: &str, r: &str) -> String {

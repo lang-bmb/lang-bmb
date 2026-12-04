@@ -238,43 +238,7 @@ impl Tables {
     /// is its value `T` everywhere (ADR-0047 §3), also in fields, payloads
     /// and type arguments.
     fn slice_view(&self) -> Tables {
-        fn view(t: &TypeKind) -> TypeKind {
-            let t = &crate::check::lower(t);
-            let sub = |x: &Type| Type {
-                kind: view(&x.kind),
-                span: x.span,
-            };
-            match t {
-                TypeKind::Box(e) => view(&e.kind),
-                TypeKind::Named { path, args } => TypeKind::Named {
-                    path: path.clone(),
-                    args: args.iter().map(sub).collect(),
-                },
-                TypeKind::Array(e, n) => TypeKind::Array(Box::new(sub(e)), *n),
-                TypeKind::Vec(e) => TypeKind::Ref {
-                    mutable: false,
-                    inner: Box::new(Type {
-                        kind: TypeKind::Slice(Box::new(sub(e))),
-                        span: e.span,
-                    }),
-                },
-                TypeKind::Ref { mutable, inner } => match &inner.kind {
-                    TypeKind::Vec(e) => TypeKind::Ref {
-                        mutable: *mutable,
-                        inner: Box::new(Type {
-                            kind: TypeKind::Slice(Box::new(sub(e))),
-                            span: e.span,
-                        }),
-                    },
-                    _ => TypeKind::Ref {
-                        mutable: *mutable,
-                        inner: Box::new(sub(inner)),
-                    },
-                },
-                TypeKind::Slice(e) => TypeKind::Slice(Box::new(sub(e))),
-                _ => t.clone(),
-            }
-        }
+        let view = view_ty;
         let mut adts = self.adts.clone();
         for a in adts.values_mut() {
             match &mut a.kind {
@@ -2814,6 +2778,81 @@ pub fn range_int(i: IntTy, x: &str) -> String {
         num(i.min_value()),
         num(i.max_value())
     )
+}
+
+/// A type as the encoder sees it (`Tables::slice_view`): a `Vec<T>` is a
+/// slice value, `&Vec<T>` a slice reference, a `Box<T>` its value `T`,
+/// also inside fields, payloads and type arguments.
+pub(crate) fn view_ty(t: &TypeKind) -> TypeKind {
+    let t = &crate::check::lower(t);
+    let sub = |x: &Type| Type {
+        kind: view_ty(&x.kind),
+        span: x.span,
+    };
+    match t {
+        TypeKind::Box(e) => view_ty(&e.kind),
+        TypeKind::Named { path, args } => TypeKind::Named {
+            path: path.clone(),
+            args: args.iter().map(sub).collect(),
+        },
+        TypeKind::Array(e, n) => TypeKind::Array(Box::new(sub(e)), *n),
+        TypeKind::Vec(e) => TypeKind::Ref {
+            mutable: false,
+            inner: Box::new(Type {
+                kind: TypeKind::Slice(Box::new(sub(e))),
+                span: e.span,
+            }),
+        },
+        TypeKind::Ref { mutable, inner } => match &inner.kind {
+            TypeKind::Vec(e) => TypeKind::Ref {
+                mutable: *mutable,
+                inner: Box::new(Type {
+                    kind: TypeKind::Slice(Box::new(sub(e))),
+                    span: e.span,
+                }),
+            },
+            _ => TypeKind::Ref {
+                mutable: *mutable,
+                inner: Box::new(sub(inner)),
+            },
+        },
+        TypeKind::Slice(e) => TypeKind::Slice(Box::new(sub(e))),
+        _ => t.clone(),
+    }
+}
+
+/// The facts a value of type `t` brings to a query whether or not the
+/// field that holds it is read (ADR-0176): the range of every integer leaf
+/// and the bound of every length, through structs held as leaves, array
+/// elements and references, each with the depth of arrays it is under.
+/// A read of one leaf of an element brings these facts for every leaf of
+/// the element, so a proof key that reads a struct by fields writes them
+/// for the struct's whole declaration (`incremental::Keyer`). The text
+/// names nothing: a bound, or a range.
+pub(crate) fn fact_leaves(t: &TypeKind, tb: &Tables, depth: usize, out: &mut Vec<String>) {
+    let t = &view_ty(t);
+    if let Some(fs) = flat_fields(t, tb) {
+        for (_, ft) in &fs {
+            fact_leaves(ft, tb, depth, out);
+        }
+        return;
+    }
+    match t {
+        _ if is_array(t) => {
+            let e = elem_ty(t);
+            match t {
+                TypeKind::Array(_, n) => out.push(format!("{depth}len={n}")),
+                _ => out.push(format!("{depth}len<={}", len_max(&e))),
+            }
+            fact_leaves(&e, tb, depth + 1, out);
+        }
+        TypeKind::Ref { inner, .. } => fact_leaves(&inner.kind, tb, depth, out),
+        _ => {
+            if let Some(i) = t.int() {
+                out.push(format!("{depth}int{}..{}", num(i.min_value()), num(i.max_value())));
+            }
+        }
+    }
 }
 
 pub fn len_max(elem: &TypeKind) -> &'static str {

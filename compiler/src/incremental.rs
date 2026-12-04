@@ -1411,6 +1411,10 @@ pub struct Keyer<'p> {
     /// invariant predicates its fields hold, and whether a type parameter
     /// is among them (ADR-0172).
     valid: BTreeMap<String, (Vec<String>, bool)>,
+    /// Of each struct read by fields, the facts its values bring whether
+    /// a field is read or not (`verify::fact_leaves` of its field types),
+    /// as the line its key text ends with (ADR-0176); no line without one.
+    facts: BTreeMap<String, String>,
     head: String,
     /// The definitions that have a key: those with a body
     /// (`check::defs_of`). `defs` holds the declarations of trait methods
@@ -1502,6 +1506,25 @@ impl<'p> Keyer<'p> {
                 crate::check::AdtKind::Enum(_) => None,
             })
             .collect();
+        // A read of one leaf of an element brings the range of every
+        // integer leaf and the bound of every length of the element, the
+        // fields read or not: the key holds them for the whole declaration
+        // (ADR-0176).
+        let facts = t
+            .adts
+            .iter()
+            .filter(|(p, _)| !whole.contains(*p))
+            .filter_map(|(p, a)| match &a.kind {
+                crate::check::AdtKind::Struct(fs) => {
+                    let mut out = Vec::new();
+                    for (_, ft) in fs {
+                        crate::verify::fact_leaves(ft, t, 0, &mut out);
+                    }
+                    (!out.is_empty()).then(|| (p.clone(), format!("facts {}\n", out.join(" "))))
+                }
+                crate::check::AdtKind::Enum(_) => None,
+            })
+            .collect();
         // Each recursive component's definitions, by path.
         let known: BTreeSet<&str> = defs
             .iter()
@@ -1537,6 +1560,7 @@ impl<'p> Keyer<'p> {
             generic,
             whole,
             valid,
+            facts,
             head,
             keyed: defs.iter().map(|(p, _, _)| p.clone()).collect(),
             members,
@@ -1679,7 +1703,11 @@ impl<'p> Keyer<'p> {
                     .ids
                     .struct_fields_text(p, res, s)
                     .unwrap_or_else(|| format!("? {p}\n"));
-                format!("{text}{}", valid_line(self.valid.get(p), res))
+                format!(
+                    "{text}{}{}",
+                    valid_line(self.valid.get(p), res),
+                    self.facts.get(p).map_or("", String::as_str)
+                )
             }
             (Ref::Item(k), _) => self
                 .ids

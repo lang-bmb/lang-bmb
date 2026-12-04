@@ -28,7 +28,7 @@ mod incremental {
     struct Keyed { key: String, used: Vec<Mask>, marked: bool, rows: String }
 
     #[summary("What a proof key is computed from, for one program (stage0 Keyer, ADR-0164 decision 3): the items, the kind of each definition by path (definitions with a body and trait method declarations), the predicates of type invariants, the generic spec fns, the parameter leaves each spec fn reads, the structs every key reads whole (an enum, a struct with an invariant, a struct that reaches itself, and every type one of those names), the head of every key (solver, memory limit, header), by definition what its key reads of the definitions, and by the first member of each recursive component the order a key numbers its members that nothing reaches in (unreached_orders). The key of a definition is its bucket (every struct read by fields left as a mark), and under it the key with the fields an encoding read")]
-    struct Keyer { ids: identity::Ids, kinds: table::Table<ast::FnKind>, invariants: Vec<String>, generic: table::Table<bool>, leaves: table::Table<Vec<bool>>, whole: table::Table<bool>, valid: table::Table<encode_decls::Reached>, shape: table::Table<usize>, fixed: String, ctxs: table::Table<Reads>, orders: table::Table<Vec<String>> }
+    struct Keyer { ids: identity::Ids, kinds: table::Table<ast::FnKind>, invariants: Vec<String>, generic: table::Table<bool>, leaves: table::Table<Vec<bool>>, whole: table::Table<bool>, valid: table::Table<encode_decls::Reached>, facts: table::Table<String>, shape: table::Table<usize>, fixed: String, ctxs: table::Table<Reads>, orders: table::Table<Vec<String>> }
 
     #[summary("What a key computation is made with (keying): the keyer and the printer its texts are written by")]
     struct Keying { k: Keyer, pr: fmt::Printer }
@@ -348,6 +348,21 @@ mod incremental {
             }
         }
         true
+    }
+
+    #[summary("Of each struct a key can read by fields (not one of whole), the line its key text ends with (stage0 Keyer::facts, ADR-0176): `facts` and encode_terms::fact_leaves of its field types, the facts a read of one leaf of an element brings for every leaf; no line for a struct without one")]
+    #[effects(alloc)]
+    fn fact_lines(tb: &lowered::Tables, whole: &table::Table<bool>) -> table::Table<String> {
+        let mut out: table::Table<String> = table::new::<String>();
+        for n in 0..tb.adts.len()
+            invariant 0 <= n,
+        {
+            match tb.adts.nth(n) {
+                None => {},
+                Some(at) => { let path: String = tb.adts.key(n); if !whole.has(path.as_str()) { match &tb.adts.items[at].kind { types::AdtKind::Struct(fs) => { let mut fl: Vec<String> = Vec::new(); for i in 0..fs.len() invariant 0 <= i && i <= fs.len(), { encode_terms::fact_leaves(&fs[i].ty, tb, 0, &mut fl, 100000); } if fl.len() > 0 { let mut row: String = String::from("facts"); for j in 0..fl.len() invariant 0 <= j, { row.push_str(" "); row.push_str(fl[j].as_str()); } row.push_str("\n"); out.insert(path.as_str(), row); } }, types::AdtKind::Enum(vs) => {}, } } },
+            }
+        }
+        out
     }
 
     #[summary("Any entry of kind stored under key, whatever its path (stage0 Store::find): of the settled entries the first in slot order, then of the slots of a lazy load, each by its last line whose digest holds. They are found through the index by key (the paths of the slots that hold key or held it), not by going through the store. Proof keys name nothing, so a renamed definition finds the entry its old name stored. A payload is given only when the store keeps an entry or a line whose key is equal to key (stored)")]
@@ -963,8 +978,9 @@ mod incremental {
         }
         let whole: table::Table<bool> = whole_types(ck);
         let valid: table::Table<encode_decls::Reached> = valid_types(&pr.t, &whole);
+        let facts: table::Table<String> = fact_lines(&pr.t, &whole);
         let shape: table::Table<usize> = shapes(&pr.t);
-        let mut k: Keyer = Keyer { ids: ids, kinds: kinds, invariants: invariants, generic: generic, leaves: leaves.clone(), whole: whole, valid: valid, shape: shape, fixed: fixed, ctxs: ctxs, orders: table::new::<Vec<String>>() };
+        let mut k: Keyer = Keyer { ids: ids, kinds: kinds, invariants: invariants, generic: generic, leaves: leaves.clone(), whole: whole, valid: valid, facts: facts, shape: shape, fixed: fixed, ctxs: ctxs, orders: table::new::<Vec<String>>() };
         let orders: table::Table<Vec<String>> = unreached_orders(&k, &mut printer);
         k.orders = orders;
         Keying { k: k, pr: printer }
@@ -2667,7 +2683,11 @@ mod incremental {
         }
         if tk.how == 2 {
             let ty: String = lexer::cut(r, 2, r.len());
-            return match k.ids.struct_fields_text(pr, r, tk.fields.as_slice()) { None => types::cat3("? ", ty.as_str(), "\n"), Some(t) => types::cat2(t.as_str(), valid_line(k, pr, ty.as_str()).as_str()), };
+            let fl: String = match k.facts.find(ty.as_str()) {
+                None => String::new(),
+                Some(at) => k.facts.items[at].clone(),
+            };
+            return match k.ids.struct_fields_text(pr, r, tk.fields.as_slice()) { None => types::cat3("? ", ty.as_str(), "\n"), Some(t) => types::cat3(t.as_str(), valid_line(k, pr, ty.as_str()).as_str(), fl.as_str()), };
         }
         if tk.how == 3 {
             let rest: String = lexer::cut(r, 2, r.len());
