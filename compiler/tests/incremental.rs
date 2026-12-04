@@ -123,6 +123,14 @@ fn verify_cached(f: &[(String, String)], cache: &Path) -> Verified {
     Verified { ok, output, incr }
 }
 
+/// The rows of `bmb verify` of `f` with no cache.
+fn verify_fresh(f: &[(String, String)]) -> String {
+    let src = cli::fresh_dir();
+    let (_, output) = bmb_in(&src, &["verify"], f);
+    let _ = fs::remove_dir_all(&src);
+    output
+}
+
 /// The script of each definition (`bmb verify --emit-smt`), by path.
 fn scripts(f: &[(String, String)]) -> BTreeMap<String, String> {
     let src = cli::fresh_dir();
@@ -1360,8 +1368,8 @@ mod u {
         let edited = BASE.replace(from, to);
         assert_ne!(edited, BASE, "{from}");
         let out = run(&edited);
-        let fresh = bmb::verify_sources(&files(&edited));
-        assert_eq!(out.output, fresh.output, "{to}");
+        let fresh = verify_fresh(&files(&edited));
+        assert_eq!(out.output, fresh, "{to}");
         assert_eq!(failed_defs(&out.output), set_of(&defs), "{to}");
         // Only the definitions that name the field are proved again.
         assert_eq!(set(&out.incr.encoded), set_of(&defs), "{to}");
@@ -1411,8 +1419,8 @@ mod iv {
         assert!(run(BASE).ok);
         let held = BASE.replace("lens: u32 }", &format!("lens: u32, names: {ty} }}"));
         let out = run(&held);
-        let fresh = bmb::verify_sources(&files(&held));
-        assert_eq!(out.output, fresh.output, "{ty}");
+        let fresh = verify_fresh(&files(&held));
+        assert_eq!(out.output, fresh, "{ty}");
         assert!(
             set(&out.incr.encoded).contains("iv::maybe"),
             "{ty}: {:?}",
