@@ -1483,6 +1483,67 @@ mod u {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// The keys of a definition whose rows are unchanged are taken from its
+/// entry (ADR-0175 decision 7, step 4). The other tests of this file run
+/// with `--recompute-keys`, which writes every key; here the same versions
+/// of a program go through two caches, one with the flag and one without:
+/// at every step the output, the definitions encoded again and the cache
+/// file are the same, so a key taken is the key that would be written.
+#[test]
+fn the_keys_of_a_clean_definition_are_taken_from_its_entry() {
+    let base = generate(3);
+    let versions = [
+        base.clone(),
+        base.clone(),
+        // A rename: rows change, no key does.
+        base.replace("fn f0(", "fn g0(").replace("f0(x)", "g0(x)"),
+        base.clone(),
+        // A body.
+        base.replacen("        x + 0\n", "        x + 0 + 0\n", 1),
+        // A contract its callers read.
+        base.replacen(
+            "spec fn pos(r: i64) -> bool { r >= 0 && r < 2000 }",
+            "spec fn pos(r: i64) -> bool { r >= 0 && r < 2001 }",
+            1,
+        ),
+        base.clone(),
+    ];
+    let (taking, writing) = (tmp("taken"), tmp("taken-recompute"));
+    for (n, text) in versions.iter().enumerate() {
+        assert!(n < 2 || *text != versions[n - 1], "version {n} is no edit");
+        let f = files(text);
+        let src = cli::fresh_dir();
+        let st = src.join("stats.json");
+        let args = [
+            "verify",
+            "--cache",
+            taking.to_str().unwrap(),
+            "--stats",
+            st.to_str().unwrap(),
+        ];
+        let (ok, output) = bmb_in(&src, &args, &f);
+        let taken = read_stats(&st);
+        let _ = fs::remove_dir_all(&src);
+        let written = verify_cached(&f, &writing);
+        assert_eq!(ok, written.ok, "version {n}");
+        assert_eq!(output, written.output, "version {n}");
+        assert_eq!(output, verify_fresh(&f), "version {n}");
+        assert_eq!(taken.encoded, written.incr.encoded, "version {n}");
+        assert_eq!(taken.reused, written.incr.reused, "version {n}");
+        assert_eq!(
+            fs::read_to_string(taking.join("defs")).unwrap(),
+            fs::read_to_string(writing.join("defs")).unwrap(),
+            "version {n}"
+        );
+        if n == 1 {
+            assert!(taken.encoded.is_empty(), "{:?}", taken.encoded);
+            assert!(written.incr.keys_clean > 0, "{:?}", written.incr);
+        }
+    }
+    let _ = fs::remove_dir_all(&taking);
+    let _ = fs::remove_dir_all(&writing);
+}
+
 /// A read of one leaf of a slice element brings the facts of every leaf of
 /// the element into the query: the range of an integer, the bound of a
 /// length. A key written with the field masks of another definition's

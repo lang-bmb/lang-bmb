@@ -171,7 +171,7 @@ mod main {
             let audit: bool = take_flag(&mut emit_args, "--audit");
             let recompute: bool = take_flag(&mut emit_args, "--recompute-keys");
             let units: Vec<lib::Input> = read_files(emit_args.as_slice(), 0);
-            let er: lib::Emitted = lib::emit_llvm(units.as_slice(), all_checks, &cache_dir, audit);
+            let er: lib::Emitted = lib::emit_llvm(units.as_slice(), all_checks, &cache_dir, audit, recompute);
             match &er.cache_error {
                 None => {},
                 Some(cache_why) => { match &cache_dir { None => {}, Some(cd) => { eprint_str("bmb: cannot write proof cache in "); eprint_str(cd.as_str()); eprint_str(": "); eprint_str(cache_why.as_str()); eprint_str("\n"); }, } },
@@ -271,7 +271,7 @@ mod main {
                 None => true,
                 Some(e0) => false,
             };
-            let vr: lib::Proved = lib::verify(sources.as_slice(), &cache_dir, only.as_slice(), bounded, whole, reuse, audit);
+            let vr: lib::Proved = lib::verify(sources.as_slice(), &cache_dir, only.as_slice(), bounded, whole, reuse, audit, recompute);
             match &vr.cache_error {
                 None => {},
                 Some(cache_why) => { match &cache_dir { None => {}, Some(cd) => { eprint_str("bmb: cannot write proof cache in "); eprint_str(cd.as_str()); eprint_str(": "); eprint_str(cache_why.as_str()); eprint_str("\n"); }, } },

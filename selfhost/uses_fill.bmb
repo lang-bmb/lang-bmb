@@ -454,7 +454,7 @@ mod uses_fill {
         } else {
             match dir {
                 None => { *defs = Some(incremental::in_memory(&fe.ck, &pg.pr, &pg.spec_reads, bounded)); },
-                Some(d) => { *defs = Some(incremental::new(d.as_str(), incremental::compiler_id().as_str(), &fe.ck, &pg.pr, &pg.spec_reads, &whole, bounded, false, false)); },
+                Some(d) => { *defs = Some(incremental::new(d.as_str(), incremental::compiler_id().as_str(), &fe.ck, &pg.pr, &pg.spec_reads, &whole, bounded, false, false, false)); },
             }
         }
         let outcome: prove::Outcome = prove::run_cached(&fe.ck, &pg, &opts, proofs, defs, z3, &mut diags);

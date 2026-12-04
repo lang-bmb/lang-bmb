@@ -24,7 +24,10 @@
 # --recompute-keys: their stats count the definitions whose rows were those
 # of their entry and the others whose entry was found all the same, and
 # name those of the first whose key written is another one (none; the
-# cache file holds the rows, the lines of kind R). After each run the
+# cache file holds the rows, the lines of kind R). Last, the base, a
+# rename and a body edit without the flag: the keys of the definitions
+# whose rows are unchanged are taken from their entries (ADR-0175 decision
+# 7, step 4), and the cache file is the one the runs before left. After each run the
 # cache file is copied with its second line, which names the compiler
 # build, as `id -`; the file left in the cache is masked the same way.
 #   edits.sh BMB DIR
@@ -58,5 +61,9 @@ done
 for step in fields1 fields2 fields1 fields3 valid1 valid2 valid1 valid3 elems1 elems2 elems1 elems3 facts1 facts2 facts1 facts3 facts1 facts4; do
   cp "$dir/$step.txt" edit.bmb
   run verify --recompute-keys --cache cache --stats "$n.$step.stats" edit.bmb
+done
+for step in base base rename base body; do
+  cp "$dir/$step.txt" edit.bmb
+  run verify --cache cache --stats "$n.$step.taken.stats" edit.bmb
 done
 sed -i '2s/.*/id -/' cache/defs

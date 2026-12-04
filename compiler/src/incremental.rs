@@ -100,11 +100,11 @@
 //! beside its `P` line: the rows digest and each row's item and branch. A
 //! lookup compares them first (`Session::entry_keys`): a definition whose
 //! rows are unchanged is *clean*, and the key of a clean definition is the
-//! one its entry holds. In this stage that is only compared: every key is
-//! written as before and the entry is found by it, and a clean definition
-//! whose key written now is another one is counted
-//! (`Stats::key_mismatches`, `--recompute-keys`). The IR key has no rows
-//! yet.
+//! one its entry holds: it is taken from the entry and not written. A
+//! dirty definition's keys are written as before and its entry is found
+//! by them. `--recompute-keys` writes every key and counts a clean
+//! definition whose key written now is another one
+//! (`Stats::key_mismatches`). The IR key has no rows yet.
 //!
 //! **File.** `DIR/defs` next to the proof cache, one entry per (kind,
 //! definition): the newest. Every line carries a SHA-256 of its fields; a
@@ -129,6 +129,18 @@ const MAGIC: &str = "bmb incremental cache v5";
 thread_local! {
     static ID_OVERRIDE: RefCell<Option<String>> = const { RefCell::new(None) };
     static AUDIT: Cell<bool> = const { Cell::new(false) };
+    static RECOMPUTE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs `f` with every key written again (this thread, `--recompute-keys`,
+/// ADR-0175 decision 5): the key of a definition whose rows are those of
+/// its entry is not taken from the entry but written as for any other
+/// definition and compared with it (`Stats::key_mismatches`).
+pub fn with_recompute<T>(f: impl FnOnce() -> T) -> T {
+    let prev = RECOMPUTE.with(|a| a.replace(true));
+    let r = f();
+    RECOMPUTE.with(|a| a.set(prev));
+    r
 }
 
 /// Identity of this compiler build: package version and a digest of its
@@ -181,16 +193,17 @@ pub struct Stats {
     /// Audit only: definitions whose stored result differs from the recomputed one.
     pub audit_mismatches: Vec<String>,
     /// Definitions looked up whose rows are those of their entry (ADR-0175
-    /// decision 3): *clean*. Their keys are still written (the shadow
-    /// stage of the record), and compared.
+    /// decision 3): *clean*. Their keys are taken from the entry and not
+    /// written, except under `--recompute-keys`, which writes and compares
+    /// them.
     pub clean: usize,
     /// Definitions judged dirty whose entry was found under their own path
     /// by the keys written now: the rows changed and the key did not (a
     /// renamed item it reads; an entry that has no rows yet).
     pub dirty_unchanged: usize,
     /// Clean definitions whose key written now is not the one of their
-    /// entry (`--recompute-keys` lists them and fails): equal rows did not
-    /// give the equal key.
+    /// entry (`--recompute-keys` writes the keys, lists them and fails):
+    /// equal rows did not give the equal key.
     pub key_mismatches: Vec<String>,
 }
 
@@ -2603,20 +2616,33 @@ impl Session {
 
     /// The stored proof result of `path`, relocated into `span`.
     ///
-    /// **The shadow stage of ADR-0175 (decision 7, step 3).** Whether the
-    /// definition is clean is decided first (`entry_keys`), and is used
-    /// for nothing but a comparison: every key is written as before, and
-    /// the entry is found by the keys written. A clean definition whose
-    /// key written now is not its entry's is counted
-    /// (`Stats::key_mismatches`): there, equal rows did not give the equal
-    /// key. A dirty definition whose entry is found gets its `R` line
-    /// written again from the program as it is.
+    /// Whether the definition is clean is decided first (`entry_keys`,
+    /// ADR-0175 decision 3). A clean definition's keys are its entry's:
+    /// neither its bucket nor its full key is written, and the entry under
+    /// its path is the hit. A dirty definition's keys are written and the
+    /// entry is found by them; when it is found, its `R` line is written
+    /// again from the program as it is (a renamed item it reads, or an
+    /// entry without rows, is clean at the next run).
+    ///
+    /// Under `--recompute-keys` (`with_recompute`) a clean definition goes
+    /// the dirty way too, and a key written that is not its entry's is
+    /// counted (`Stats::key_mismatches`): there, equal rows did not give
+    /// the equal key.
     pub fn proof_lookup(&mut self, path: &str, f: &FnDef, keyer: &Keyer) -> Option<ProofHit> {
-        let (key, plain) = self.proof_key(path, keyer)?;
+        if self.only.as_ref().is_some_and(|o| !o.contains(path)) {
+            return None;
+        }
         let clean = self.entry_keys(path, keyer);
         if clean.is_some() {
             self.stats.clean += 1;
         }
+        if let Some((bucket, _)) = &clean
+            && !RECOMPUTE.with(|r| r.get())
+        {
+            let payload = self.store.get("P", path, bucket)?;
+            return Self::hit(path, f, &ProofEntry::parse(&payload)?);
+        }
+        let (key, plain) = self.proof_key(path, keyer)?;
         if clean.as_ref().is_some_and(|(bucket, _)| *bucket != key) {
             self.stats.key_mismatches.push(path.to_string());
         }
@@ -2656,6 +2682,11 @@ impl Session {
             let rows = keyer.rows_of(path, &entry.masks);
             self.store.put("R", path, key.clone(), rows);
         }
+        Self::hit(path, f, &entry)
+    }
+
+    /// The hit an entry gives for definition `path`, relocated into `f`.
+    fn hit(path: &str, f: &FnDef, entry: &ProofEntry) -> Option<ProofHit> {
         let proved = from_nodes(entry.nodes, f)?;
         Some(ProofHit {
             status: FnStatus {

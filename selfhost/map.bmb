@@ -880,7 +880,7 @@ mod map {
         let pg: encode_spec::Prog = encode_spec::prog_of(ck);
         let mut incr: Option<incremental::Session> = match cache_dir {
             None => None,
-            Some(dir0) => Some(incremental::new(dir0.as_str(), incremental::compiler_id().as_str(), ck, &pg.pr, &pg.spec_reads, &opts.only, bounded, false, false)),
+            Some(dir0) => Some(incremental::new(dir0.as_str(), incremental::compiler_id().as_str(), ck, &pg.pr, &pg.spec_reads, &opts.only, bounded, false, false, false)),
         };
         let mut z3: toolchain::Z3 = toolchain::new();
         let mut unseen: diag::Diags = diag::Diags { items: shown_diags.items.clone(), aliases: Vec::new() };

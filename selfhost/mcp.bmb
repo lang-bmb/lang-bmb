@@ -993,7 +993,7 @@ mod mcp {
         let dir: Option<String> = Some(cache::within(root, ".bmb-cache"));
         let out: lib::Emitted = match &front.fe {
             None => { return Err(String::new()); },
-            Some(l) => { let mut d: diag::Diags = l.diags.clone(); lib::emit_checked(&l.ck, &l.sm, &mut d, false, &dir, false, fl.undecided_info) },
+            Some(l) => { let mut d: diag::Diags = l.diags.clone(); lib::emit_checked(&l.ck, &l.sm, &mut d, false, &dir, false, false, fl.undecided_info) },
         };
         warn(&dir, &out.cache_error, &out.incr_error);
         if !out.ok || out.checks > 0 || !out.has_main {
@@ -1511,7 +1511,7 @@ mod mcp {
         let only: Vec<String> = Vec::new();
         match &front.fe {
             None => lib::Proved { ok: false, output: String::new(), scripts: Vec::new(), hits: 0, misses: 0, missing: Vec::new(), cache_error: None, incr: None, incr_error: None },
-            Some(l) => { let mut d: diag::Diags = l.diags.clone(); let out: lib::Proved = lib::verify_checked(&l.ck, &l.sm, &mut d, &dir, only.as_slice(), fl.undecided_info, false, true, false); warn(&dir, &out.cache_error, &out.incr_error); out },
+            Some(l) => { let mut d: diag::Diags = l.diags.clone(); let out: lib::Proved = lib::verify_checked(&l.ck, &l.sm, &mut d, &dir, only.as_slice(), fl.undecided_info, false, true, false, false); warn(&dir, &out.cache_error, &out.incr_error); out },
         }
     }
 

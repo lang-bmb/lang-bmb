@@ -411,6 +411,13 @@ fn run() -> ExitCode {
                     bmb::verify_sources_only(&files, cache_dir, emit.is_none(), &defs)
                 }
             };
+            let run = || {
+                if recompute {
+                    bmb::incremental::with_recompute(run)
+                } else {
+                    run()
+                }
+            };
             let out = match if audit {
                 bmb::incremental::with_audit(run)
             } else {
@@ -511,7 +518,17 @@ fn run() -> ExitCode {
                 Err(code) => return code,
             };
             let cached = || {
-                bmb::emit_llvm_sources_cached(&files, cache.as_deref().map(std::path::Path::new))
+                let run = || {
+                    bmb::emit_llvm_sources_cached(
+                        &files,
+                        cache.as_deref().map(std::path::Path::new),
+                    )
+                };
+                if recompute {
+                    bmb::incremental::with_recompute(run)
+                } else {
+                    run()
+                }
             };
             let out = if all_checks {
                 bmb::emit_llvm_sources_with(&files, true)

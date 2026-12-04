@@ -9,8 +9,8 @@ mod incremental {
     #[summary("The fields of one line of the file")]
     struct Entry4 { kind: String, path: String, key: String, sum: String, payload: String }
 
-    #[summary("The keys of an entry whose rows are unchanged (stage0 Session::entry_keys, ADR-0175 decision 3): its bucket, the key of its lines, and the full key its P line holds")]
-    struct EntryKeys { bucket: String, full: String }
+    #[summary("The keys of an entry whose rows are unchanged (stage0 Session::entry_keys, ADR-0175 decision 3): its bucket, the key of its lines, the full key its P line holds, and the rows digest written now with the one its R line stores (equal: same_rows)")]
+    struct EntryKeys { bucket: String, full: String, rows_now: String, rows_stored: String }
 
     #[summary("A stored proof result relocated to a definition's current text (stage0 ProofHit): its obligations, resource units, the digest of its canonical script, and its proved obligations")]
     struct Hit { obligations: usize, total: u64, max: u64, sha: String, proved: Vec<encode_spec::Trivial> }
@@ -52,7 +52,7 @@ mod incremental {
     struct Row { item: String, branch: String, digest: String }
 
     #[summary("One run's view of the cache (stage0 Session): its directory, the identity of this build, the store, whether hits are proved and lowered again and compared (audit), the proof key of each definition it proves, the IR key of each definition when the run lowers the program (with_ir), each data type's key line and the types it names, for the keys of instances, the counters, and the digest of each row asked for in the run by item and branch (rows, stage0 Keyer.rows: a row's text is written once in a run)")]
-    struct Session { dir: String, id: String, store: Store, audit: bool, keys: table::Table<String>, plain: table::Table<bool>, ir_keys: table::Table<String>, adts: table::Table<AdtKey>, stats: Stats, keyer: Keyer, printer: Option<fmt::Printer>, rows: table::Table<String> }
+    struct Session { dir: String, id: String, store: Store, audit: bool, recompute: bool, keys: table::Table<String>, plain: table::Table<bool>, ir_keys: table::Table<String>, adts: table::Table<AdtKey>, stats: Stats, keyer: Keyer, printer: Option<fmt::Printer>, rows: table::Table<String> }
 
     #[summary("What the cache did in one run (stage0 Stats): the definitions encoded and those whose proof result came from the cache, the definitions and instances lowered to IR and those whose IR came from the cache, in processing order, the damaged lines when the run started, and with an audit the definitions whose stored result or IR differs from the one computed again; then, of the definitions looked up, how many had the rows of their entry (clean, ADR-0175 decision 3), how many of the others found their entry under their own path by the keys written (dirty_unchanged), and the clean ones whose key written now is not their entry's (key_mismatches)")]
     struct Stats { encoded: Vec<String>, reused: Vec<String>, lowered: Vec<String>, ir_reused: Vec<String>, damaged: usize, mismatches: Vec<String>, clean: usize, dirty_unchanged: usize, key_mismatches: Vec<String> }
@@ -137,6 +137,15 @@ mod incremental {
             None => sha256::hex(String::new().as_bytes()),
             Some(bi) => sha256::hex(fmt::qualified_text(pr, heads, &by_path.items[bi].d, by_path.items[bi].unit.as_str(), true).as_bytes()),
         }
+    }
+
+    #[summary("The bucket of definition path (stage0 Keyer::bucket_of): its key with every struct that can be read by fields left as a mark, and whether a mark was written. Written when the definition is looked up dirty or stored, not for every definition of the program (ADR-0175 decision 3)")]
+    #[effects(alloc)]
+    fn bucket_of(k: &Keyer, pr: &mut fmt::Printer, path: &str) -> Keyed {
+        let found: encode_spec::FieldReads = encode_spec::FieldReads { all: true, fields: table::new::<Vec<usize>>(), whole: table::new::<bool>() };
+        let none: Vec<Mask> = Vec::new();
+        let mut memo: table::Table<String> = table::new::<String>();
+        key_with(k, pr, path, 0, &found, none.as_slice(), false, &mut memo)
     }
 
     #[summary("The digest of the caller text of definition r (stage0 hash_of's caller hash), each computed once into memo")]
@@ -256,7 +265,9 @@ mod incremental {
 
     #[summary("The keys of the entry of path when its rows are unchanged (stage0 Session::entry_keys and Keyer::rows_now, ADR-0175 decision 3): the definition is clean. Its R line holds the rows its full key was last written from; under the same bucket its P line holds the fields and the full key. For each stored row, take is asked for that item in this definition's context with the entry's fields; the branches are the stored ones and the digests give the stored rows digest. None: dirty (no R line, another bucket in the two lines, a payload that does not read, a row that differs)")]
     #[effects(alloc)]
-    fn entry_keys(st: &Store, k: &Keyer, kp: &mut fmt::Printer, memo: &mut table::Table<String>, path: &str) -> Option<EntryKeys> {
+    fn entry_keys(st: &Store, k: &Keyer, kp: &mut fmt::Printer, memo: &mut table::Table<String>, path: &str) -> (r: Option<EntryKeys>)
+        ensures same_rows(r),
+    {
         let re: Entry = slot(st, "R", path)?;
         let pe: Entry = slot(st, "P", path)?;
         if pe.key != re.key {
@@ -295,10 +306,11 @@ mod incremental {
             }
             digests.push(row(k, kp, memo, item.as_str(), &tk, false));
         }
-        if rows_digest(context_row(k, &cx).as_str(), digests.as_slice()) != lines[0] {
+        let now: String = rows_digest(context_row(k, &cx).as_str(), digests.as_slice());
+        if now != lines[0] {
             return None;
         }
-        Some(EntryKeys { bucket: re.key.clone(), full: words[5].clone() })
+        Some(EntryKeys { bucket: re.key.clone(), full: words[5].clone(), rows_now: now, rows_stored: lines[0].clone() })
     }
 
     #[summary("The error of a result, if it is one")]
@@ -600,10 +612,10 @@ mod incremental {
         let whole: Option<Vec<String>> = None;
         let kg: Keying = keying(ck, pr, leaves, &whole, bounded, false);
         let k: Keyer = kg.k;
-        let mut kp: fmt::Printer = kg.pr;
-        let mut plain: table::Table<bool> = table::new::<bool>();
-        let keys: table::Table<String> = keys(&k, &mut kp, false, &mut plain);
-        Session { dir: String::new(), id: compiler_id(), store: Store { entries: table::new::<Entry>(), pending: table::new::<Lines>(), changed: false, damaged: 0, by_key: table::new::<Vec<String>>() }, audit: false, keys: keys, plain: plain, ir_keys: table::new::<String>(), adts: table::new::<AdtKey>(), stats: no_stats(), keyer: k, printer: Some(kp), rows: table::new::<String>() }
+        let kp: fmt::Printer = kg.pr;
+        let plain: table::Table<bool> = table::new::<bool>();
+        let keys: table::Table<String> = table::new::<String>();
+        Session { dir: String::new(), id: compiler_id(), store: Store { entries: table::new::<Entry>(), pending: table::new::<Lines>(), changed: false, damaged: 0, by_key: table::new::<Vec<String>>() }, audit: false, recompute: false, keys: keys, plain: plain, ir_keys: table::new::<String>(), adts: table::new::<AdtKey>(), stats: no_stats(), keyer: k, printer: Some(kp), rows: table::new::<String>() }
     }
 
     #[summary("The IR key of definition path (or of its instance key with type arguments targs) lowered with the proved obligations rel (stage0 ir_key): the definition's key and rel, and for an instance its key and the data types its type arguments name, closed over their fields and payloads, by their key lines in path order")]
@@ -891,9 +903,9 @@ mod incremental {
         Keyed { key: sha256::hex(pk.as_bytes()), used: used, marked: has_mark(pk.as_str()), rows: payload }
     }
 
-    #[summary("Whether the session holds a key for path, in a slot of its keys that a node of key path names, and its store keeps an entry or a line under an equal key (under)")]
-    spec fn keyed_hit(s: &Session, path: &str) -> bool {
-        exists|i: usize| i < s.keys.items.len() && table::node_of(s.keys.nodes.as_slice(), path, i) && #[trigger] under(s, i)
+    #[summary("Whether keys hold a key for path, in a slot that a node of key path names, and store st keeps an entry or a line under an equal key (under)")]
+    spec fn keyed_hit(st: &Store, keys: &table::Table<String>, path: &str) -> bool {
+        exists|i: usize| i < keys.items.len() && table::node_of(keys.nodes.as_slice(), path, i) && #[trigger] under(st, keys, i)
     }
 
     #[summary("What the proof keys of a checked program are computed from (stage0 Keyer::new and the head of Session::keys): the keyer, with what each definition with a body reads of the definitions (of those of only when it names some: the spec fns its context reveals, with every impl of a revealed trait method, and its recursive component), and the printer of the key texts. The head of a key is the solver version, the memory limit of the gate and the digest of the query header (with the marks of a bounded search and of whole queries)")]
@@ -986,7 +998,7 @@ mod incremental {
         Keying { k: k, pr: printer }
     }
 
-    #[summary("The keys of the definitions the keyer holds (stage0 writes each when its definition is looked up, Keyer::bucket_of): the bucket of each, or with all the key that reads every struct whole (the key `bmb reads` reports, whose rows hold each type whole)")]
+    #[summary("The keys of the definitions the keyer holds, for `bmb reads`: the bucket of each, or with all the key that reads every struct whole (the key `bmb reads` reports, whose rows hold each type whole). A session writes no key here: it writes the bucket of a definition when it is looked up dirty or stored (bucket_of)")]
     #[effects(alloc)]
     fn keys(k: &Keyer, pr: &mut fmt::Printer, all: bool, plain: &mut table::Table<bool>) -> table::Table<String> {
         let mut out: table::Table<String> = table::new::<String>();
@@ -1082,14 +1094,15 @@ mod incremental {
         st
     }
 
-    #[summary("The stored proof result of definition path, relocated to d's current spans (stage0 proof_lookup). An entry stored under the same key for another path (a rename, or a definition equal up to names) is kept under this path too, so that it stays when the other one changes. A payload is the obligations, the resource units in all and at most, the script's digest and the node list, the full key and the fields read, split at single spaces; anything else is no hit. A hit is given only when the store kept, before the call, an entry or a line whose key is equal to the key the session holds for path (reused): a stored proof result is reused only under an equal key (ADR-0162, decision 1). The shadow stage of ADR-0175 (decision 7, step 3): whether the definition is clean is decided first (entry_keys) and is used for nothing but a comparison; every key is written as before and the entry is found by the keys written. A clean definition whose key written now is not its entry's is counted (key_mismatches), and a dirty one whose entry is found gets its R line written again from the program as it is")]
+    #[summary("The stored proof result of definition path, relocated to d's current spans (stage0 proof_lookup). Whether the definition is clean is decided first (entry_keys, ADR-0175 decision 3). A clean definition's keys are its entry's: its bucket becomes the session's key for path without being written, and its full key is not written. A dirty definition's bucket is written (bucket_of) and the entry is found by it; an entry stored under the same key for another path (a rename, or a definition equal up to names) is kept under this path too, so that it stays when the other one changes, and the R line of an entry that is found is written again from the program as it is. With recompute (`--recompute-keys`) a clean definition goes the dirty way, and a key written that is not its entry's is counted (key_mismatches). A payload is the obligations, the resource units in all and at most, the script's digest and the node list, the full key and the fields read, split at single spaces; anything else is no hit. A hit is given only when the store kept, before the call, an entry or a line whose key is equal to the key the session holds for path after it (reused): a stored proof result is reused only under an equal key (ADR-0162, decision 1)")]
     #[effects(alloc)]
     #[uses(keyed_hit)]
     fn lookup(s: &mut Session, path: &str, d: &ast::FnDef) -> (r: Option<Hit>)
-        ensures reused(old(s), path, r),
+        ensures reused(&old(s).store, &s.keys, path, r),
     {
-        let at: usize = s.keys.find(path)?;
-        let key: String = s.keys.items[at].clone();
+        if !s.keyer.ctxs.has(path) {
+            return None;
+        }
         let slot0: Option<fmt::Printer> = std::mem::replace(&mut s.printer, None);
         let mut kp0: fmt::Printer = match slot0 {
             None => { return None; },
@@ -1097,20 +1110,34 @@ mod incremental {
         };
         let mut memo0: table::Table<String> = std::mem::replace(&mut s.rows, table::new::<String>());
         let clean: Option<EntryKeys> = entry_keys(&s.store, &s.keyer, &mut kp0, &mut memo0, path);
-        s.printer = Some(kp0);
         s.rows = memo0;
         let mut is_clean: bool = false;
-        let mut same_bucket: bool = false;
+        let mut taken: bool = false;
+        let mut entry_bucket: String = String::new();
         match &clean {
             None => {},
-            Some(ek) => { is_clean = true; same_bucket = ek.bucket == key; },
+            Some(ek) => { is_clean = true; entry_bucket = ek.bucket.clone(); },
         }
+        if is_clean && !s.recompute {
+            taken = true;
+            s.keys.insert(path, entry_bucket.clone());
+        } else if !s.keys.has(path) {
+            let kd: Keyed = bucket_of(&s.keyer, &mut kp0, path);
+            s.keys.insert(path, kd.key.clone());
+            if !kd.marked {
+                s.plain.insert(path, true);
+            }
+        }
+        s.printer = Some(kp0);
+        let at: usize = s.keys.find(path)?;
+        let key: String = s.keys.items[at].clone();
+        let same_bucket: bool = is_clean && entry_bucket == key;
         let mut own: bool = true;
         let payload: String = match get(&s.store, "P", path, key.as_str()) {
             None => { own = false; match find(&s.store, "P", key.as_str()) { None => { note_clean(&mut s.stats, path, is_clean, is_clean && !same_bucket); return None; }, Some(p2) => { put(&mut s.store, "P", path, key.as_str(), p2.as_str()); p2 }, } },
             Some(p) => p,
         };
-        assert(under(old(s), at));
+        assert(under(&old(s).store, &s.keys, at));
         note_clean(&mut s.stats, path, is_clean, is_clean && !same_bucket);
         let words: Vec<String> = encode_terms::split(payload.as_str(), 32);
         if words.len() != 7 {
@@ -1122,7 +1149,9 @@ mod incremental {
         let masks: Vec<Mask> = parse_masks(words[6].as_str())?;
         let none: encode_spec::FieldReads = encode_spec::FieldReads { all: false, fields: table::new::<Vec<usize>>(), whole: table::new::<bool>() };
         let mut now: String = key.clone();
-        if !s.plain.has(path) {
+        if taken {
+            now = words[5].clone();
+        } else if !s.plain.has(path) {
             let slot: Option<fmt::Printer> = std::mem::replace(&mut s.printer, None);
             let mut kp: fmt::Printer = match slot {
                 None => { return None; },
@@ -1373,7 +1402,7 @@ mod incremental {
 
     #[summary("A session over the cache in dir (stage0 Session::new, and with only Session::new_for: a lazy load, and the keys of the named definitions alone). id is this build's identity; bounded is whether the search within small bounds is on, which every query's head says")]
     #[effects(alloc, io, nondet)]
-    fn new(dir: &str, id: &str, ck: &body::Checked, pr: &encode_decls::Prepared, leaves: &table::Table<Vec<bool>>, only: &Option<Vec<String>>, bounded: bool, whole_queries: bool, audit: bool) -> Session {
+    fn new(dir: &str, id: &str, ck: &body::Checked, pr: &encode_decls::Prepared, leaves: &table::Table<Vec<bool>>, only: &Option<Vec<String>>, bounded: bool, whole_queries: bool, audit: bool, recompute: bool) -> Session {
         let eager: bool = match only {
             None => true,
             Some(names) => false,
@@ -1382,10 +1411,10 @@ mod incremental {
         let damaged: usize = st.damaged;
         let kg: Keying = keying(ck, pr, leaves, only, bounded, whole_queries);
         let k: Keyer = kg.k;
-        let mut kp: fmt::Printer = kg.pr;
-        let mut plain: table::Table<bool> = table::new::<bool>();
-        let keys: table::Table<String> = keys(&k, &mut kp, false, &mut plain);
-        Session { dir: String::from(dir), id: String::from(id), store: st, audit: audit, keys: keys, plain: plain, ir_keys: table::new::<String>(), adts: table::new::<AdtKey>(), stats: Stats { encoded: Vec::new(), reused: Vec::new(), lowered: Vec::new(), ir_reused: Vec::new(), damaged: damaged, mismatches: Vec::new(), clean: 0, dirty_unchanged: 0, key_mismatches: Vec::new() }, keyer: k, printer: Some(kp), rows: table::new::<String>() }
+        let kp: fmt::Printer = kg.pr;
+        let plain: table::Table<bool> = table::new::<bool>();
+        let keys: table::Table<String> = table::new::<String>();
+        Session { dir: String::from(dir), id: String::from(id), store: st, audit: audit, recompute: recompute, keys: keys, plain: plain, ir_keys: table::new::<String>(), adts: table::new::<AdtKey>(), stats: Stats { encoded: Vec::new(), reused: Vec::new(), lowered: Vec::new(), ir_reused: Vec::new(), damaged: damaged, mismatches: Vec::new(), clean: 0, dirty_unchanged: 0, key_mismatches: Vec::new() }, keyer: k, printer: Some(kp), rows: table::new::<String>() }
     }
 
     #[summary("What a run that does not go through the cache did with it: nothing (stage0 Stats::default)")]
@@ -2148,6 +2177,22 @@ mod incremental {
         if failed != 0 || backstop != 0 {
             return;
         }
+        if !s.keyer.ctxs.has(path) {
+            return;
+        }
+        if !s.keys.has(path) {
+            let slot1: Option<fmt::Printer> = std::mem::replace(&mut s.printer, None);
+            let mut kp1: fmt::Printer = match slot1 {
+                None => { return; },
+                Some(q1) => q1,
+            };
+            let kd: Keyed = bucket_of(&s.keyer, &mut kp1, path);
+            s.printer = Some(kp1);
+            s.keys.insert(path, kd.key.clone());
+            if !kd.marked {
+                s.plain.insert(path, true);
+            }
+        }
         let at: usize = match s.keys.find(path) {
             None => { return; },
             Some(x) => x,
@@ -2194,10 +2239,9 @@ mod incremental {
         let whole: Option<Vec<String>> = None;
         let kg: Keying = keying(ck, pr, leaves, &whole, bounded, false);
         let k: Keyer = kg.k;
-        let mut kp: fmt::Printer = kg.pr;
-        let mut plain: table::Table<bool> = table::new::<bool>();
-        s.keys = keys(&k, &mut kp, false, &mut plain);
-        s.plain = plain;
+        let kp: fmt::Printer = kg.pr;
+        s.keys = table::new::<String>();
+        s.plain = table::new::<bool>();
         s.keyer = k;
         s.printer = Some(kp);
         s.rows = table::new::<String>();
@@ -2241,11 +2285,11 @@ mod incremental {
         Some(encode_terms::join(out.as_slice(), ","))
     }
 
-    #[summary("A hit r, if present, is of a key the session holds for path and its store keeps (keyed_hit)")]
-    spec fn reused(s: &Session, path: &str, r: Option<Hit>) -> bool {
+    #[summary("A hit r, if present, is of a key that keys, the session's keys after the lookup, hold for path and that st, its store before the lookup, kept (keyed_hit)")]
+    spec fn reused(st: &Store, keys: &table::Table<String>, path: &str, r: Option<Hit>) -> bool {
         match r {
             None => true,
-            Some(h) => keyed_hit(s, path),
+            Some(h) => keyed_hit(st, keys, path),
         }
     }
 
@@ -2348,6 +2392,14 @@ mod incremental {
             }
         }
         true
+    }
+
+    #[summary("The keys of an entry r, if given, are given with a rows digest written now that is equal to the one the entry stores: a key is taken from an entry only where its rows are unchanged (ADR-0175 decision 3)")]
+    spec fn same_rows(r: Option<EntryKeys>) -> bool {
+        match r {
+            None => true,
+            Some(ek) => ek.rows_now == ek.rows_stored,
+        }
     }
 
     #[summary("Writes the cache back when something changed (stage0 Session::save, Store::save): every line not checked yet is checked first; then the header and one line per entry in slot order, written to `defs.tmp`, a new file in place of whatever was there, and renamed. The error is the system's text")]
@@ -2795,9 +2847,9 @@ mod incremental {
         }
     }
 
-    #[summary("Whether the store of s keeps an entry or a line under a key equal to the one in slot i of the session's keys")]
-    spec fn under(s: &Session, i: usize) -> bool {
-        kept(&s.store, s.keys.items[i].as_str())
+    #[summary("Whether store st keeps an entry or a line under a key equal to the one in slot i of keys")]
+    spec fn under(st: &Store, keys: &table::Table<String>, i: usize) -> bool {
+        kept(st, keys.items[i].as_str())
     }
 
     #[summary("s with the escapes of escape_path undone (stage0 unescape): `\\\\`, `\\n` and `\\s`; None for any other backslash")]
