@@ -25,6 +25,11 @@ struct Stats {
     audit_mismatches: Vec<String>,
     damaged: usize,
     runtime_checks: u32,
+    /// `--recompute-keys`: the definitions looked up whose rows were those
+    /// of their entry, and the others whose entry was found under their own
+    /// path by the keys written.
+    keys_clean: usize,
+    keys_dirty_unchanged: usize,
 }
 
 fn read_stats(path: &Path) -> Stats {
@@ -35,6 +40,12 @@ fn read_stats(path: &Path) -> Stats {
         _ => panic!("{k}: {text}"),
     };
     let num = |k: &str| v.get(k).and_then(Value::as_i64).unwrap_or(0);
+    // `--recompute-keys` (every run of this file through the cache): a
+    // definition whose rows are unchanged has the key of its entry
+    // (ADR-0175 decision 5).
+    if let Some(Value::Array(xs)) = v.get("key_mismatches") {
+        assert!(xs.is_empty(), "unchanged rows and another key: {text}");
+    }
     Stats {
         encoded: list("encoded"),
         reused: list("reused"),
@@ -43,6 +54,8 @@ fn read_stats(path: &Path) -> Stats {
         audit_mismatches: list("audit_mismatches"),
         damaged: usize::try_from(num("damaged")).unwrap(),
         runtime_checks: u32::try_from(num("runtime_checks")).unwrap(),
+        keys_clean: usize::try_from(num("keys_clean")).unwrap(),
+        keys_dirty_unchanged: usize::try_from(num("keys_dirty_unchanged")).unwrap(),
     }
 }
 
@@ -72,6 +85,7 @@ fn emit_cached(
     let (ll, st) = (src.join("out.ll"), src.join("stats.json"));
     let mut args = vec!["emit-llvm", "--cache", cache.to_str().unwrap()];
     args.extend(["--stats", st.to_str().unwrap(), "-o", ll.to_str().unwrap()]);
+    args.push("--recompute-keys");
     if audit {
         args.push("--audit");
     }
@@ -96,6 +110,7 @@ fn verify_cached(f: &[(String, String)], cache: &Path) -> Verified {
         &src,
         &[
             "verify",
+            "--recompute-keys",
             "--cache",
             cache.to_str().unwrap(),
             "--stats",
@@ -364,6 +379,80 @@ fn a_body_change_relowers_only_that_definition() {
     assert_eq!(out, plain(&f));
     assert_eq!(stats.encoded, vec!["m3::f0".to_string()]);
     assert_eq!(stats.lowered, vec!["m3::f0".to_string()]);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// The rows of an entry tell a clean definition from a dirty one (ADR-0175
+/// decision 3, in its shadow stage: every key is still written, and
+/// `--recompute-keys` compares). Nothing changed: every definition with an
+/// entry is clean. A renamed definition: its readers are dirty and their
+/// keys are the ones of their entries, which are found; the run after it
+/// finds them clean again, their rows written from the renamed program. A
+/// body that comes to call its caller: the caller is in a recursive
+/// component now, by an edit of another body, with no text of its key
+/// changed; it is dirty (the component is in its context row) and its key
+/// is another one.
+#[test]
+fn rows_tell_a_clean_definition_from_a_dirty_one() {
+    let dir = tmp("rows");
+    // Both functions have a measure: a recursive one does not check
+    // without, and only a body is to change.
+    let base = generate(2)
+        .replacen(
+            "ensures pos(r),\n    {\n        x + 0\n",
+            "ensures pos(r),\n        decreases 0,\n    {\n        x + 0\n",
+            1,
+        )
+        .replacen(
+            "ensures pos(r),\n    {\n        let y: i64 = f0(x);",
+            "ensures pos(r),\n        decreases 0,\n    {\n        let y: i64 = f0(x);",
+            1,
+        );
+    assert_eq!(base.matches("decreases 0,").count(), 2);
+    let f = files(&base);
+    let cold = verify_cached(&f, &dir);
+    assert!(cold.ok, "{}", cold.output);
+    assert_eq!(
+        (cold.incr.keys_clean, cold.incr.keys_dirty_unchanged),
+        (0, 0)
+    );
+    let warm = verify_cached(&f, &dir);
+    assert!(warm.incr.encoded.is_empty(), "{:?}", warm.incr);
+    // Every definition with an entry: the ones the cold run proved and
+    // the ones it found under the key of a definition equal up to names.
+    let stored = warm.incr.reused.len();
+    assert!(stored >= cold.incr.encoded.len(), "{:?}", warm.incr);
+    assert_eq!(
+        (warm.incr.keys_clean, warm.incr.keys_dirty_unchanged),
+        (stored, 0)
+    );
+
+    // `m0::f1` is read by `m0::g` and `m1::g`: their rows name it.
+    let renamed = files(&base.replace("f1(", "second("));
+    let run = verify_cached(&renamed, &dir);
+    assert!(run.incr.encoded.is_empty(), "{:?}", run.incr);
+    assert!(run.incr.keys_dirty_unchanged >= 2, "{:?}", run.incr);
+    assert!(run.incr.keys_clean < stored, "{:?}", run.incr);
+    let again = verify_cached(&renamed, &dir);
+    assert_eq!(
+        (again.incr.keys_clean, again.incr.keys_dirty_unchanged),
+        (stored, 0)
+    );
+
+    verify_cached(&f, &dir);
+    let cycle = base.replacen(
+        "        x + 0\n",
+        "        if false {\n            let z: i64 = f1(0);\n        }\n        x + 0\n",
+        1,
+    );
+    assert_ne!(cycle, base);
+    let run = verify_cached(&files(&cycle), &dir);
+    let encoded = set(&run.incr.encoded);
+    assert!(
+        encoded.contains("m0::f0") && encoded.contains("m0::f1"),
+        "{:?}",
+        run.incr
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 

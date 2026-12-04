@@ -16,7 +16,11 @@
 # field no text names, whose readers are reused), a struct that gains a
 # field whose elements, then whose `Box`, hold a type with an invariant,
 # and the element struct of a `Vec::new()` with an inferred type (a field
-# the queries read, then one they do not). After each run the
+# the queries read, then one they do not). The runs of whole programs take
+# --recompute-keys: their stats count the definitions whose rows were those
+# of their entry and the others whose entry was found all the same, and
+# name those of the first whose key written is another one (none; the
+# cache file holds the rows, the lines of kind R). After each run the
 # cache file is copied with its second line, which names the compiler
 # build, as `id -`; the file left in the cache is masked the same way.
 #   edits.sh BMB DIR
@@ -32,10 +36,10 @@ run() {
 }
 for step in base base layout rename moved base body contract callee spec type; do
   cp "$dir/$step.txt" edit.bmb
-  run verify --cache cache --stats "$n.$step.stats" edit.bmb
+  run verify --recompute-keys --cache cache --stats "$n.$step.stats" edit.bmb
 done
 cp "$dir/base.txt" edit.bmb
-run verify --audit --cache cache --stats audit.stats edit.bmb
+run verify --audit --recompute-keys --cache cache --stats audit.stats edit.bmb
 cp "$dir/spec.txt" edit.bmb
 run verify --def a::twice --def b::width --cache cache --stats def.stats edit.bmb
 run verify --def a::inc --cache cache --stats def-warm.stats edit.bmb
@@ -45,10 +49,10 @@ run lint --cache cache --select W0902,W0905 edit.bmb
 run lint --cache cache --select W0902,W0905 edit.bmb
 for step in leaves1 leaves2 leaves3 leaves4; do
   cp "$dir/$step.txt" edit.bmb
-  run verify --cache cache --stats "$n.$step.stats" edit.bmb
+  run verify --recompute-keys --cache cache --stats "$n.$step.stats" edit.bmb
 done
 for step in fields1 fields2 fields1 fields3 valid1 valid2 valid1 valid3 elems1 elems2 elems1 elems3; do
   cp "$dir/$step.txt" edit.bmb
-  run verify --cache cache --stats "$n.$step.stats" edit.bmb
+  run verify --recompute-keys --cache cache --stats "$n.$step.stats" edit.bmb
 done
 sed -i '2s/.*/id -/' cache/defs

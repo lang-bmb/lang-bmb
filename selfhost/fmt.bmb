@@ -9,11 +9,11 @@ mod fmt {
     #[summary("Repeat count written as the name of a const: position of the count and that name")]
     struct LenName { file: u32, lo: u32, hi: u32, name: String }
 
-    #[summary("Ways of writing names: as written, qualified (other definitions by full path), identity reference collection (records a key per reference and writes #?), identity (references as the text of table refs), identity numbered as an incremental proof key writes it (each reference `@k`, k counted in order of first reference: stage0 incremental's Numbering; refs holds the numbers given and seen their keys in that order, a trait method under `m:` its trait's path, a space and its name), identity with references erased (`@?`: stage0 incremental's Erased)")]
-    enum Mode { Plain, Qualify, Collect, Identity, Number, Erase }
+    #[summary("Ways of writing names: as written, qualified (other definitions by full path), identity reference collection (records a key per reference and writes #?), identity (references as the text of table refs), identity numbered as an incremental proof key writes it (each reference `@k`, k counted in order of first reference: stage0 incremental's Numbering; refs holds the numbers given and seen their keys in that order, a trait method under `m:` its trait's path, a space and its name), identity with references erased (`@?`: stage0 incremental's Erased), identity with each reference by its kind and full path (`@` and the key: the text a row of a proof key is the digest of, stage0 incremental's ByPath)")]
+    enum Mode { Plain, Qualify, Collect, Identity, Number, Erase, Path }
 
-    #[summary("What the printer uses to resolve names. Qualified and identity read the checker's tables (fns, adts, expression types types) and unit, the unit of the definition being printed. Identity additionally holds the full paths of traits traits, the reference texts refs (the key is the kind digit 0 definition·1 type·2 trait, a colon, the full path), the collected keys seen, and the slots of bound names (binders: from name to _k, labels: from label to _k). A binding name is unique within a function (E0303), so one table holds the whole definition")]
-    struct Names { mode: Mode, unit: String, fns: table::Table<types::FnSig>, adts: table::Table<types::Adt>, types: table::Table<ast::TypeKind>, traits: Vec<String>, refs: table::Table<RefRow>, seen: Vec<String>, binders: table::Table<String>, labels: table::Table<String>, next: usize, next_label: usize, named: table::Table<Vec<usize>>, unknown: bool }
+    #[summary("What the printer uses to resolve names. In a print by path (Mode::Path) asked holds what the printer asked for, each once, in the order asked. Qualified and identity read the checker's tables (fns, adts, expression types types) and unit, the unit of the definition being printed. Identity additionally holds the full paths of traits traits, the reference texts refs (the key is the kind digit 0 definition·1 type·2 trait, a colon, the full path), the collected keys seen, and the slots of bound names (binders: from name to _k, labels: from label to _k). A binding name is unique within a function (E0303), so one table holds the whole definition")]
+    struct Names { mode: Mode, unit: String, fns: table::Table<types::FnSig>, adts: table::Table<types::Adt>, types: table::Table<ast::TypeKind>, traits: Vec<String>, refs: table::Table<RefRow>, seen: Vec<String>, binders: table::Table<String>, labels: table::Table<String>, next: usize, next_label: usize, named: table::Table<Vec<usize>>, unknown: bool, asked: Vec<String> }
 
     struct Printer { out: String, lens: Vec<LenName>, names: Names }
 
@@ -61,6 +61,14 @@ mod fmt {
                 s.push_str(">");
             }
             s
+        }
+
+        #[summary("In a print with references by path (Mode::Path, the text a row of a proof key is the digest of, incremental::row): writes down in names.asked what the printer asked for, once, in the order asked: `r` and a reference, `f`, a struct's path and a field's position, `u` for a field of a struct that is not known (stage0 incremental::ByPath)")]
+        #[effects(alloc)]
+        fn ask(self: &mut Printer, what: &str) -> () {
+            if !types::has(self.names.asked.as_slice(), what) {
+                self.names.asked.push(String::from(what));
+            }
         }
 
         #[effects(alloc)]
@@ -163,6 +171,20 @@ mod fmt {
                 self.entity("2", plain.as_str())
             } else {
                 plain
+            }
+        }
+
+        #[summary("Whether references are written by kind and full path (Mode::Path)")]
+        #[effects(pure)]
+        fn by_path(self: &Printer) -> bool {
+            match &self.names.mode {
+                Mode::Plain => false,
+                Mode::Qualify => false,
+                Mode::Collect => false,
+                Mode::Identity => false,
+                Mode::Number => false,
+                Mode::Erase => false,
+                Mode::Path => true,
             }
         }
 
@@ -408,6 +430,7 @@ mod fmt {
                 Mode::Identity => false,
                 Mode::Number => false,
                 Mode::Erase => false,
+                Mode::Path => false,
             }
         }
 
@@ -475,6 +498,7 @@ mod fmt {
                 Mode::Identity => {},
                 Mode::Number => { return self.number(key.as_str()); },
                 Mode::Erase => { return String::from("@?"); },
+                Mode::Path => { self.ask(types::cat2("r ", key.as_str()).as_str()); return types::cat2("@", key.as_str()); },
             }
             match self.names.refs.find(key.as_str()) {
                 None => types::cat3("#?", path, ""),
@@ -534,7 +558,7 @@ mod fmt {
                 ast::ExprKind::StructLit(sl) => { s = self.struct_text(sl, e.span, f - 1); },
                 ast::ExprKind::Path(pa) => { s = self.path_text(pa.as_slice(), e.span); },
                 ast::ExprKind::Deref(dx) => { s.push_str("*"); s.push_str(self.expr(&**dx, 12, f - 1).as_str()); },
-                ast::ExprKind::Field(fx, fnm) => { if !is_capture_base(&**fx) { s = self.expr(&**fx, 13, f - 1); s.push_str("."); } s.push_str(self.field_name(fx.span, fnm.name.as_str()).as_str()); },
+                ast::ExprKind::Field(fx, fnm) => { let fname: String = self.field_name(fx.span, fnm.name.as_str()); if !is_capture_base(&**fx) { s = self.expr(&**fx, 13, f - 1); s.push_str("."); } s.push_str(fname.as_str()); },
                 ast::ExprKind::Match(ma) => { s = self.one_line(e, f - 1); },
                 ast::ExprKind::Return(rv) => { s.push_str("return"); match rv { None => {}, Some(v) => { s.push_str(" "); s.push_str(self.expr(&**v, 0, f - 1).as_str()); }, } },
                 ast::ExprKind::Try(tr) => { s = self.expr(&**tr, 13, f - 1); s.push_str("?"); },
@@ -596,7 +620,7 @@ mod fmt {
             }
         }
 
-        #[summary("Name of a field: in identity text, its declaration position in the struct that the expression at base_span has (a closure's capture is a field of the closure's own struct). A numbering print also writes the field down (note_field)")]
+        #[summary("Name of a field: in identity text, its declaration position in the struct that the expression at base_span has (a closure's capture is a field of the closure's own struct). A numbering print also writes the field down, and a print by path what was asked (note_field); the field is asked before its base is printed, as stage0 asks, so that both printers ask in one order")]
         #[effects(alloc)]
         fn field_name(self: &mut Printer, base_span: source::Span, name: &str) -> String {
             let at: Option<usize> = self.field_at(base_span, name);
@@ -908,6 +932,7 @@ mod fmt {
                 Mode::Identity => true,
                 Mode::Number => true,
                 Mode::Erase => true,
+                Mode::Path => true,
             }
         }
 
@@ -921,6 +946,7 @@ mod fmt {
                 Mode::Identity => false,
                 Mode::Number => false,
                 Mode::Erase => false,
+                Mode::Path => false,
             }
         }
 
@@ -1149,6 +1175,7 @@ mod fmt {
                 Mode::Identity => {},
                 Mode::Number => { return self.number(types::cat4("m:", trait_path, " ", name).as_str()); },
                 Mode::Erase => { return String::from("@?"); },
+                Mode::Path => { let pk: String = types::cat4("m:", trait_path, " ", name); self.ask(types::cat2("r ", pk.as_str()).as_str()); return types::cat2("@", pk.as_str()); },
             }
             let mut s: String = self.entity("2", trait_path);
             if self.collecting() {
@@ -1403,9 +1430,16 @@ mod fmt {
             }
         }
 
-        #[summary("In a numbering print, writes down that the text names every field of the struct that the expression at span has (a struct expression with a rest takes the fields not written from it; stage0 IdMode::fields_all), or that the struct is not known (names.unknown)")]
+        #[summary("In a numbering print, writes down that the text names every field of the struct that the expression at span has (a struct expression with a rest takes the fields not written from it; stage0 IdMode::fields_all), or that the struct is not known (names.unknown); in a print by path, the same is written down as asked (ask)")]
         #[effects(alloc)]
         fn note_all(self: &mut Printer, span: source::Span) -> () {
+            if self.by_path() {
+                match self.adt_at(span) {
+                    None => { self.ask("u"); },
+                    Some(pa) => { let pn: Option<usize> = if pa.at < self.names.adts.items.len() { field_count(&self.names.adts.items[pa.at].kind) } else { None }; match pn { None => { self.ask("u"); }, Some(pm) => { for pk in 0..pm invariant 0 <= pk && pk <= pm, { self.ask(asked_field(pa.path.as_str(), pk).as_str()); } }, } },
+                }
+                return;
+            }
             if !self.numbering() {
                 return;
             }
@@ -1415,9 +1449,16 @@ mod fmt {
             }
         }
 
-        #[summary("In a numbering print, writes down that the text names field at of the struct that the expression at span has (names.named, stage0 Resolve::field), or with no position that it names a field of a struct that is not known (names.unknown, stage0 Resolve::field_unknown). What a field's position means in a text depends on the field's declared type, so a proof key that holds the text holds that type too (ADR-0174)")]
+        #[summary("In a numbering print, writes down that the text names field at of the struct that the expression at span has (names.named, stage0 Resolve::field), or with no position that it names a field of a struct that is not known (names.unknown, stage0 Resolve::field_unknown). What a field's position means in a text depends on the field's declared type, so a proof key that holds the text holds that type too (ADR-0174). In a print by path the same is written down as asked (ask): the digest of a row of a key holds it (ADR-0175 decision 1)")]
         #[effects(alloc)]
         fn note_field(self: &mut Printer, span: source::Span, at: Option<usize>) -> () {
+            if self.by_path() {
+                match at {
+                    None => { self.ask("u"); },
+                    Some(pk) => { match self.adt_at(span) { None => { self.ask("u"); }, Some(pa) => { self.ask(asked_field(pa.path.as_str(), pk).as_str()); }, } },
+                }
+                return;
+            }
             if !self.numbering() {
                 return;
             }
@@ -1451,6 +1492,7 @@ mod fmt {
                 Mode::Identity => false,
                 Mode::Number => true,
                 Mode::Erase => false,
+                Mode::Path => false,
             }
         }
 
@@ -1559,6 +1601,7 @@ mod fmt {
                 Mode::Identity => false,
                 Mode::Number => false,
                 Mode::Erase => false,
+                Mode::Path => false,
             };
             if !on || path.len() > 2 {
                 return false;
@@ -1974,6 +2017,14 @@ mod fmt {
     #[summary("Normal form of one top-level unit")]
     struct Unit { name: String, text: String }
 
+    #[summary("What a print with references by path writes down for field k of struct ty (Printer::ask): `f`, the struct's path and the position")]
+    #[effects(alloc)]
+    fn asked_field(ty: &str, k: usize) -> String {
+        let mut out: String = types::cat3("f ", ty, " ");
+        std::num::push_u64(&mut out, k as u64);
+        out
+    }
+
     #[summary("Attribute arguments as written: name, string, key = value. f is the remaining depth")]
     #[effects(alloc)]
     fn attr_arg(x: &ast::AttrArg, f: usize) -> String
@@ -2310,7 +2361,7 @@ mod fmt {
     #[summary("Identity printer: holds the checker's tables and the full paths of traits. The unit and the reference texts are set at each print (names.unit, names.refs)")]
     #[effects(alloc)]
     fn identity(fns: table::Table<types::FnSig>, adts: table::Table<types::Adt>, tys: table::Table<ast::TypeKind>, traits: Vec<String>) -> Printer {
-        Printer { out: String::new(), lens: Vec::new(), names: Names { mode: Mode::Identity, unit: String::new(), fns: fns, adts: adts, types: tys, traits: traits, refs: table::new::<RefRow>(), seen: Vec::new(), binders: table::new::<String>(), labels: table::new::<String>(), next: 0, next_label: 0, named: table::new::<Vec<usize>>(), unknown: false } }
+        Printer { out: String::new(), lens: Vec::new(), names: Names { mode: Mode::Identity, unit: String::new(), fns: fns, adts: adts, types: tys, traits: traits, refs: table::new::<RefRow>(), seen: Vec::new(), binders: table::new::<String>(), labels: table::new::<String>(), next: 0, next_label: 0, named: table::new::<Vec<usize>>(), unknown: false, asked: Vec::new() } }
     }
 
     #[summary("Head of the impl in which the function is checked and proved, empty text if none: the impl's type parameters and their bounds, then what precedes the path's last segment (the trait and type for a trait method or a trait impl function: the contract and refinement obligations hang on them)")]
@@ -2661,7 +2712,7 @@ mod fmt {
     #[summary("Printer that prints as written")]
     #[effects(alloc)]
     fn plain() -> Printer {
-        Printer { out: String::new(), lens: Vec::new(), names: Names { mode: Mode::Plain, unit: String::new(), fns: table::new::<types::FnSig>(), adts: table::new::<types::Adt>(), types: table::new::<ast::TypeKind>(), traits: Vec::new(), refs: table::new::<RefRow>(), seen: Vec::new(), binders: table::new::<String>(), labels: table::new::<String>(), next: 0, next_label: 0, named: table::new::<Vec<usize>>(), unknown: false } }
+        Printer { out: String::new(), lens: Vec::new(), names: Names { mode: Mode::Plain, unit: String::new(), fns: table::new::<types::FnSig>(), adts: table::new::<types::Adt>(), types: table::new::<ast::TypeKind>(), traits: Vec::new(), refs: table::new::<RefRow>(), seen: Vec::new(), binders: table::new::<String>(), labels: table::new::<String>(), next: 0, next_label: 0, named: table::new::<Vec<usize>>(), unknown: false, asked: Vec::new() } }
     }
 
     #[summary("Precedence of an expression. 0 is a form always parenthesized when nested (ADR-0019 §1)")]
@@ -2925,7 +2976,7 @@ mod fmt {
     #[summary("Printer that prints the definitions of unit unit qualified (ADR-0019 §2): other definitions by full path")]
     #[effects(alloc)]
     fn qualifying(fns: table::Table<types::FnSig>, unit: &str) -> Printer {
-        Printer { out: String::new(), lens: Vec::new(), names: Names { mode: Mode::Qualify, unit: String::from(unit), fns: fns, adts: table::new::<types::Adt>(), types: table::new::<ast::TypeKind>(), traits: Vec::new(), refs: table::new::<RefRow>(), seen: Vec::new(), binders: table::new::<String>(), labels: table::new::<String>(), next: 0, next_label: 0, named: table::new::<Vec<usize>>(), unknown: false } }
+        Printer { out: String::new(), lens: Vec::new(), names: Names { mode: Mode::Qualify, unit: String::from(unit), fns: fns, adts: table::new::<types::Adt>(), types: table::new::<ast::TypeKind>(), traits: Vec::new(), refs: table::new::<RefRow>(), seen: Vec::new(), binders: table::new::<String>(), labels: table::new::<String>(), next: 0, next_label: 0, named: table::new::<Vec<usize>>(), unknown: false, asked: Vec::new() } }
     }
 
     #[effects(pure)]
