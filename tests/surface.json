@@ -1125,6 +1125,10 @@
    "out": "434f9a04a805fae7",
    "src": "f186a783dcc0006e"
   },
+  "tests/verify/pass/key_element_facts.bmb": {
+   "out": "42bceb39774cabbc",
+   "src": "7b15493e72bfa429"
+  },
   "tests/verify/pass/key_field_types.bmb": {
    "out": "dbbea4094cf27699",
    "src": "55e1d3f079ea39fa"
