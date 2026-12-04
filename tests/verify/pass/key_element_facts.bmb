@@ -1,35 +1,9 @@
-#[summary("A read of one field of a slice's elements, over structs whose other fields have facts and have none: the queries hold the range of every integer leaf and the bound of every length of the element, read or not, so a proof key that reads the struct by fields holds them for the whole declaration (ADR-0176)")]
+#[summary("A read of one field of a slice's elements: the queries hold the range of every integer leaf and the bound of every length of the element, read or not, so a proof key that reads the struct by fields holds them for the whole declaration (ADR-0176)")]
 mod kf {
     struct Item { name: String, flag: bool, n: i32 }
 
-    struct Other { name: String, xs: Vec<i64>, n: i64 }
-
-    struct Plain { name: String, flag: bool }
-
     #[effects(alloc)]
     fn items(v: &[Item]) -> Vec<String> {
-        let mut out: Vec<String> = Vec::new();
-        for i in 0..v.len()
-            invariant 0 <= i && i <= v.len(),
-        {
-            out.push(v[i].name.clone());
-        }
-        out
-    }
-
-    #[effects(alloc)]
-    fn others(v: &[Other]) -> Vec<String> {
-        let mut out: Vec<String> = Vec::new();
-        for i in 0..v.len()
-            invariant 0 <= i && i <= v.len(),
-        {
-            out.push(v[i].name.clone());
-        }
-        out
-    }
-
-    #[effects(alloc)]
-    fn plains(v: &[Plain]) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         for i in 0..v.len()
             invariant 0 <= i && i <= v.len(),

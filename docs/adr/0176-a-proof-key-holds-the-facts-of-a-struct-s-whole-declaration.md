@@ -24,7 +24,7 @@ The audit of reused proofs over the whole history of the compiler written in BMB
 3. **For every struct that can be read by fields**, not only where a definition is seen to read an element. A struct read whole has its declaration in the key and gets no line.
 4. **Both compilers write the same line**, byte for byte (ADR-0113 decision 2): the cache files of the two are compared by the differential cases.
 5. **The audits get the program and the edits** (ADR-0166 decision 4).
-   - `tests/verify/pass/key_element_facts.bmb`: the loop over three structs, whose other fields have facts and have none. The key audit's `member` edit (a struct gains `zz_added: i64`) on it reports the difference with the compiler before this record, and none after.
+   - `tests/verify/pass/key_element_facts.bmb`: the loop over a struct with a field that has no fact and one that has. The key audit's `member` edit (a struct gains `zz_added: i64`) on it reports the difference with the compiler before this record, and none after.
    - The incremental tests of both compilers (`compiler/tests/incremental.rs`, `tests/port/incr/edits.sh` with `facts1` to `facts4`): the field not read becomes an integer (proved again), becomes an `f64` (reused), and the same loop over another struct beside the first (not taken from the first's entry).
    - The history audit over every pair is run again with this key; it closes this record's defect at no difference.
 
@@ -48,5 +48,6 @@ This amends ADR-0170 decision 2 and ADR-0174 decision 1: the full key of a struc
 
 - Cache files written before this record are not read (the compiler's build identity is in the file).
 - Five incremental tests asserted a reuse this record takes away (an unread integer field retyped, an unread integer field added). They now assert it for types without a fact and assert the new encoding for types with one.
+- Definitions of the same text over structs with different facts now have different keys in one bucket. A definition with no entry of its own takes the first entry of its bucket (ADR-0170 decision 2) and is proved again when that one's key is another, as it already was for definitions whose read fields differ in type: a rename of one of such a group can be proved again. The corpus program has one loop for that reason; the group is a case of the incremental tests.
 - ADR-0175's next step (a key taken from a clean entry without being written) waits for the history audit of decision 5.
 - Open: a record of the places where the encoder states the facts of a whole value, written by the encoder itself, would give the narrower key of the third alternative. It belongs with the log of field lookups left open by ADR-0174.
