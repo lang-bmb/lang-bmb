@@ -11,6 +11,7 @@ BMB is a programming language written by AI agents and handled with deterministi
 
 BMB is at version 0.x and is not ready for use outside its own development. This is version 2, restarted from nothing; the earlier line (v0.100, where verification was optional) is archived at [`lang-bmb-legacy-v0`](https://github.com/lang-bmb/lang-bmb-legacy-v0) and what is written about it does not apply here.
 
+<!-- state:status begin (docs/state.json, scripts/docs_state.py write; do not edit by hand) -->
 | Area | State |
 | --- | --- |
 | Language surface | Frozen at `0.1.0`. One exception since the freeze: `clone` for values that own memory |
@@ -20,6 +21,7 @@ BMB is at version 0.x and is not ready for use outside its own development. This
 | Performance | 7 of 7 baseline benchmarks within ±5% of safe Rust; stripped binaries about 1/20 the size |
 | Claims about agents | Measured, with what was refuted: see [`docs/CLAIMS.md`](docs/CLAIMS.md) |
 | Ecosystem | Not open. A package manager ([`gotgan`](https://github.com/lang-bmb/gotgan)) and official packages ([`bmb-packages`](https://github.com/lang-bmb/bmb-packages)) are built as working material for development and measurement, and are not declared usable by others until the claims they rest on are measured |
+<!-- state:status end -->
 
 The plan and where the work stands on it are in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 

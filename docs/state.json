@@ -1,0 +1,165 @@
+{
+  "about": "The state the public documents repeat. scripts/docs_state.py writes the status table of README.md and the layer diagram and table of docs/ROADMAP.md from this file (`write`) and fails when they differ (`check`). `{std_count}` and `{std_units}` are filled from the files of lib/std.",
+  "status": [
+    {
+      "area": "Language surface",
+      "state": "Frozen at `0.1.0`. One exception since the freeze: `clone` for values that own memory"
+    },
+    {
+      "area": "Proof gate",
+      "state": "No unproved definition in the corpus, the standard library or the port"
+    },
+    {
+      "area": "Standard library",
+      "state": "{std_count} units, all proved: {std_units}"
+    },
+    {
+      "area": "Self-hosting",
+      "state": "Every command of the compiler is ported to BMB (`selfhost/`), every definition proved, output byte-identical to the Rust compiler. Built by itself through its own proof gate, the whole compiler reaches a fixed point: stage 1, stage 2 and stage 3 are the same executable byte for byte, checked on every commit. The jobs of the gate that ask a compiler pass through stage 2, run every night (one job, the touch audit, needs an instrument only the Rust compiler has)"
+    },
+    {
+      "area": "Performance",
+      "state": "7 of 7 baseline benchmarks within ±5% of safe Rust; stripped binaries about 1/20 the size"
+    },
+    {
+      "area": "Claims about agents",
+      "state": "Measured, with what was refuted: see [`docs/CLAIMS.md`](docs/CLAIMS.md)"
+    },
+    {
+      "area": "Ecosystem",
+      "state": "Not open. A package manager ([`gotgan`](https://github.com/lang-bmb/gotgan)) and official packages ([`bmb-packages`](https://github.com/lang-bmb/bmb-packages)) are built as working material for development and measurement, and are not declared usable by others until the claims they rest on are measured"
+    }
+  ],
+  "layers": [
+    {
+      "n": 1,
+      "name": "Language core",
+      "node": [
+        "Language core"
+      ],
+      "done": true,
+      "then": [
+        2
+      ],
+      "content": "Integers, `bool`, functions, contracts, loops, data types, conversions, escape hatches, effects, `Vec` and moves, bytes, generics and traits, owned types and recursion, early exit, bit operations, proof functions, type invariants",
+      "state": "Done"
+    },
+    {
+      "n": 2,
+      "name": "Remaining features",
+      "node": [
+        "Remaining features"
+      ],
+      "done": true,
+      "then": [
+        5
+      ],
+      "content": "`String`, `&str`, `char`; method syntax; `f64`; constants; closures",
+      "state": "Done"
+    },
+    {
+      "n": 3,
+      "name": "Runtime and system interface",
+      "node": [
+        "Runtime and system interface"
+      ],
+      "done": true,
+      "then": [
+        6
+      ],
+      "content": "Input, files and directories, processes with pipes, arguments and environment, monotonic clock, stack size, I/O errors; no FFI, a closed list of built-ins over libc",
+      "state": "Done"
+    },
+    {
+      "n": 4,
+      "name": "Standard library",
+      "node": [
+        "Standard library"
+      ],
+      "done": true,
+      "then": [
+        6
+      ],
+      "content": "Byte buffers and text, number formatting and parsing, sorted maps and sets, sorting, JSON, interning; all with contracts and proofs",
+      "state": "Done ({std_count} units)"
+    },
+    {
+      "n": 5,
+      "name": "Surface decisions and freeze",
+      "node": [
+        "Surface decisions, freeze"
+      ],
+      "done": true,
+      "then": [
+        6
+      ],
+      "content": "The surface is settled before the port; the Rust compiler stops gaining features",
+      "state": "Done (`0.1.0`)"
+    },
+    {
+      "n": 6,
+      "name": "Port, front half",
+      "node": [
+        "Port, front half"
+      ],
+      "done": true,
+      "then": [
+        7
+      ],
+      "content": "Lexer, parser, checker, normal form, identity hash, code generation in BMB. Each component closes when its command output is byte-identical to the Rust compiler's",
+      "state": "Done: about 41,000 lines, every definition proved"
+    },
+    {
+      "n": 7,
+      "name": "Early fixed point",
+      "node": [
+        "Early fixed point"
+      ],
+      "done": true,
+      "then": [
+        8
+      ],
+      "content": "The Rust compiler builds the port (stage 1); stage 1 builds it again (stage 2); stage 2 builds it again (stage 3); stage 2 IR = stage 3 IR",
+      "state": "Done, checked on every commit"
+    },
+    {
+      "n": 8,
+      "name": "Port, back half; full fixed point",
+      "node": [
+        "Port, back half",
+        "full fixed point"
+      ],
+      "done": true,
+      "then": [
+        9
+      ],
+      "content": "Proof encoding and the solver connection, map, caches, tools, workspace, MCP, command line. Then the whole chain again with the whole compiler",
+      "state": "Done. Every command of the Rust compiler is ported and byte-identical to it. The full chain holds and is checked on every commit: each stage is made by `bmb build` (proof, dropped checks, incremental cache, clang), and stage 1, stage 2 and stage 3 are the same executable, byte for byte (`scripts/bootstrap.py full`). Every job of the gate that asks a compiler passes through stage 2 except the touch audit, whose instrument only the Rust compiler has; that run takes as long as the gate again and is made every night (`scripts/stage2_gate.sh`)"
+    },
+    {
+      "n": 9,
+      "name": "Self-proof; retirement",
+      "node": [
+        "Self-proof",
+        "Rust compiler retired"
+      ],
+      "done": false,
+      "then": [
+        10
+      ],
+      "content": "The BMB compiler passes its own proof gate under a bound on unproved area; the Rust compiler is frozen and kept as the seed",
+      "state": "Not started"
+    },
+    {
+      "n": 10,
+      "name": "Maturity and ecosystem",
+      "node": [
+        "Maturity, ecosystem"
+      ],
+      "done": false,
+      "then": [],
+      "content": "Specification and conformance tests, stability policy, reproducible builds, more targets, debug information, tools; packages and bindings",
+      "state": "Reference and conformance tests exist; the rest waits"
+    }
+  ]
+}

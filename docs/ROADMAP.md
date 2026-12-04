@@ -33,15 +33,28 @@ Where each goal stands is in [`CLAIMS.md`](CLAIMS.md).
 
 A language that stands as "a proved systems language that agents write" has to pass ten layers. A layer closes only after the one before it, but work on them overlaps.
 
+<!-- state:layers begin (docs/state.json, scripts/docs_state.py write; do not edit by hand) -->
 ```mermaid
 flowchart LR
-    L1["1 Language core<br/>done"] --> L2["2 Remaining features<br/>done"]
+    L1["1 Language core<br/>done"]
+    L2["2 Remaining features<br/>done"]
+    L3["3 Runtime and system interface<br/>done"]
+    L4["4 Standard library<br/>done"]
+    L5["5 Surface decisions, freeze<br/>done"]
+    L6["6 Port, front half<br/>done"]
+    L7["7 Early fixed point<br/>done"]
+    L8["8 Port, back half<br/>full fixed point<br/>done"]
+    L9["9 Self-proof<br/>Rust compiler retired"]
+    L10["10 Maturity, ecosystem"]
+    L1 --> L2
     L2 --> L5
-    L3["3 Runtime and system interface<br/>done"] --> L6
-    L4["4 Standard library<br/>done"] --> L6
-    L5["5 Surface decisions, freeze<br/>done"] --> L6["6 Port, front half<br/>done"]
-    L6 --> L7["7 Early fixed point<br/>done"] --> L8["8 Port, back half<br/>full fixed point<br/>done"]
-    L8 --> L9["9 Self-proof<br/>Rust compiler retired"] --> L10["10 Maturity, ecosystem"]
+    L3 --> L6
+    L4 --> L6
+    L5 --> L6
+    L6 --> L7
+    L7 --> L8
+    L8 --> L9
+    L9 --> L10
 ```
 
 | Layer | Content | State |
@@ -56,6 +69,7 @@ flowchart LR
 | 8 Port, back half; full fixed point | Proof encoding and the solver connection, map, caches, tools, workspace, MCP, command line. Then the whole chain again with the whole compiler | Done. Every command of the Rust compiler is ported and byte-identical to it. The full chain holds and is checked on every commit: each stage is made by `bmb build` (proof, dropped checks, incremental cache, clang), and stage 1, stage 2 and stage 3 are the same executable, byte for byte (`scripts/bootstrap.py full`). Every job of the gate that asks a compiler passes through stage 2 except the touch audit, whose instrument only the Rust compiler has; that run takes as long as the gate again and is made every night (`scripts/stage2_gate.sh`) |
 | 9 Self-proof; retirement | The BMB compiler passes its own proof gate under a bound on unproved area; the Rust compiler is frozen and kept as the seed | Not started |
 | 10 Maturity and ecosystem | Specification and conformance tests, stability policy, reproducible builds, more targets, debug information, tools; packages and bindings | Reference and conformance tests exist; the rest waits |
+<!-- state:layers end -->
 
 ## Decision gates
 
