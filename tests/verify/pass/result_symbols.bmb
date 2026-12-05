@@ -37,7 +37,6 @@ mod rs {
     fn material(a: &str, b: &str) -> String {
         let mut s: String = String::new();
         s.push_str(a);
-        s.push('\n');
         s.push_str(b);
         s
     }

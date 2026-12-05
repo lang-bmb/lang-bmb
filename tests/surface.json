@@ -1214,8 +1214,8 @@
    "src": "c4887e286c878020"
   },
   "tests/verify/pass/result_symbols.bmb": {
-   "out": "63acec3a744459a9",
-   "src": "a1e824c5876b3787"
+   "out": "3a3e589e76ebfd5b",
+   "src": "3a3c5000b2a58c9e"
   },
   "tests/verify/pass/returns.bmb": {
    "out": "6249e1391cc21e7b",
