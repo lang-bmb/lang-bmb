@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Holds the bounds of the port's self-proof (ADR-0162, decisions 2 and 3;
-ADR-0163 decision 2).
+ADR-0163 decision 2, ADR-0178).
 
     trusted_steps.py rows FILE     the status rows of `bmb verify` over the port
     trusted_steps.py steps [DIR]   the text of the port (default `selfhost/`)
@@ -19,7 +19,10 @@ found somewhere else than the record lists it:
 - code generation writes `; proved Exxxx` only in a function that asks
   `Gen::proved` about that code;
 - a proof is put into the proof cache (`cache::insert`) in `prove::remember`
-  and nowhere else.
+  and nowhere else;
+- the proof cache's key is by contract the digest of the framed text
+  (ADR-0178): `cache::key_from` states it, and `cache::key` returns what
+  `key_from` gives.
 
 These are checks of the text, not proofs: they keep the closed list from
 growing without a record, and a new place fails here until the record and
@@ -35,6 +38,8 @@ BOUND_KEYS = ("trust", "escapes", "termination")
 UNSAT_MAKERS = {("solver.bmb", "verdict_word")}
 PROVED_SETTERS = {("prove.bmb", "decide"), ("prove.bmb", "decide_sub")}
 PROOF_STORERS = {("prove.bmb", "remember")}
+# The contract that took a step off the list (ADR-0178), as the port writes it.
+KEY_CONTRACT = "ensures k == sha256::hex(material(version, memory_text(memory_mb).as_str(), encode_query::canonical(query).as_str()).as_bytes()),"
 FN = re.compile(r"^\s+fn (\w+)\b")
 
 
@@ -91,6 +96,12 @@ def bad_steps(sources):
             for code in sorted(set(re.findall(r'"[^"\n]*; proved (E\d{4})', body))):
                 if f'proved("{code}"' not in body:
                     out.append(f"{file}: `{name}` writes `; proved {code}` without asking `proved(\"{code}\", ..)`")
+    if "cache.bmb" in sources:
+        fns = dict(functions(sources["cache.bmb"]))
+        if KEY_CONTRACT not in fns.get("key_from", ""):
+            out.append("cache.bmb: `key_from` no longer states that the key is the digest of the framed text (ADR-0178)")
+        if not re.search(r"\{\s*key_from\([^{}]*\)\s*\}", fns.get("key", "")):
+            out.append("cache.bmb: `key` is no longer the one call of `key_from` (ADR-0178)")
     for what, found, listed in (("makes the answer unsat", makers, UNSAT_MAKERS), ("marks an obligation proved", setters, PROVED_SETTERS)):
         for file, name in sorted(found - listed):
             out.append(f"{file}: `{name}` {what} and is not in the closed list")

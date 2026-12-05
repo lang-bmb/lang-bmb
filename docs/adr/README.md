@@ -228,3 +228,5 @@ appears as (a), (b), (c), or as (i), (ii), (iii) where the record already used L
 | [0175](0175-a-key-is-taken-from-its-entry-while-its-rows-are-unchanged.md) | A key is taken from its entry while the rows it was written from are unchanged | Accepted |
 | [0176](0176-a-proof-key-holds-the-facts-of-a-struct-s-whole-declaration.md) | A proof key holds the facts of a struct's whole declaration | Accepted |
 | [0177](0177-a-specification-names-the-result-of-a-pure-executable-function.md) | A specification names the result of a pure executable function | Accepted |
+| [0178](0178-the-key-of-the-proof-cache-is-the-digest-of-its-text-by-contract.md) | The key of the proof cache is the digest of its text by contract | Accepted |
+| [0179](0179-the-rows-of-the-ir-key-are-not-built.md) | The rows of the IR key are not built | Accepted |

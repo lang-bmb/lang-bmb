@@ -38,6 +38,19 @@ PROVE = """mod prove {
     }
 }
 """
+CACHE = """mod cache {
+    fn key(query: &str, who: solver::Asker) -> String {
+        key_from(toolchain::z3_version().as_str(), solver::query_memory_mb(who), query)
+    }
+
+    fn key_from(version: &str, memory_mb: u64, query: &str) -> (k: String)
+        requires one_line(version),
+        """ + ts.KEY_CONTRACT + """
+    {
+        sha256::hex(material(version, memory_text(memory_mb).as_str(), encode_query::canonical(query).as_str()).as_bytes())
+    }
+}
+"""
 CODEGEN = """mod codegen {
     fn index(self: &mut Gen, e: &ast::Expr) -> () {
         if self.proved("E0805", e) {
@@ -68,6 +81,15 @@ class Steps(unittest.TestCase):
 
     def test_the_closed_list_passes(self):
         self.assertEqual(ts.bad_steps(self.base()), [])
+
+    def test_the_key_contract_is_held(self):
+        s = self.base()
+        s["cache.bmb"] = CACHE
+        self.assertEqual(ts.bad_steps(s), [])
+        s["cache.bmb"] = CACHE.replace(ts.KEY_CONTRACT, "ensures k.len() >= 0,")
+        self.assertEqual(len(ts.bad_steps(s)), 1)
+        s["cache.bmb"] = CACHE.replace("key_from(toolchain", "other(toolchain")
+        self.assertEqual(len(ts.bad_steps(s)), 1)
 
     def test_a_second_maker_of_unsat_fails(self):
         s = self.base()
