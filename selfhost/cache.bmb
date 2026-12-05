@@ -57,17 +57,13 @@ mod cache {
         key_from(toolchain::z3_version().as_str(), solver::query_memory_mb(who), query)
     }
 
-    #[summary("The key of what was read: the solver's version, the memory limit in megabytes and the query (ADR-0162, decision 1). Its effects are `alloc` alone, so nothing else enters the key: no file, no variable of the environment, no clock. The digest is of the text material frames, whose parts are each one line where a line feed ends them, so that the text has one reading (one_reading)")]
+    #[summary("The key of what was read: the solver's version, the memory limit in megabytes and the query (ADR-0162, decision 1). Its effects are `alloc` alone, so nothing else enters the key: no file, no variable of the environment, no clock. The digest is of the text material frames, whose parts are each one line where a line feed ends them, so that the text has one reading (one_reading). The contract names the results of the functions that make it (ADR-0177): the key is the digest of the text material frames of the version, the limit's text and the canonical query, and of nothing else")]
     #[effects(alloc)]
-    #[uses(std::num::digit, std::num::digits)]
-    fn key_from(version: &str, memory_mb: u64, query: &str) -> String
+    fn key_from(version: &str, memory_mb: u64, query: &str) -> (k: String)
         requires one_line(version),
+        ensures k == sha256::hex(material(version, memory_text(memory_mb).as_str(), encode_query::canonical(query).as_str()).as_bytes()),
     {
-        let mut memory: String = String::new();
-        std::num::push_u64(&mut memory, memory_mb);
-        proof {
-            std::num::dec_reads(memory.as_bytes(), 0, memory.len(), memory_mb);
-        }
+        let memory: String = memory_text(memory_mb);
         sha256::hex(material(version, memory.as_str(), encode_query::canonical(query).as_str()).as_bytes())
     }
 
@@ -148,6 +144,20 @@ mod cache {
         text.push_str("\n");
         text.push_str(asked);
         text
+    }
+
+    #[summary("The memory limit as the key's material holds it: its decimal digits, one line")]
+    #[effects(alloc)]
+    #[uses(std::num::digit, std::num::digits)]
+    fn memory_text(memory_mb: u64) -> (r: String)
+        ensures one_line(r.as_str()),
+    {
+        let mut memory: String = String::new();
+        std::num::push_u64(&mut memory, memory_mb);
+        proof {
+            std::num::dec_reads(memory.as_bytes(), 0, memory.len(), memory_mb);
+        }
+        memory
     }
 
     #[summary("The u64 Rust reads from text a: digits after an optional `+`")]

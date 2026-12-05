@@ -405,6 +405,10 @@
    "out": "d2035b90d5b51b00",
    "src": "3701b92524572108"
   },
+  "tests/check/err/result_symbols.bmb": {
+   "out": "c31560a7f9f85c59",
+   "src": "e1a2080ff84cd1be"
+  },
   "tests/check/err/returns.bmb": {
    "out": "a0b6aeb06b689686",
    "src": "92785039b0f44c40"
@@ -426,8 +430,8 @@
    "src": "5789029ca39c7b4a"
   },
   "tests/check/err/specs.bmb": {
-   "out": "b6f1a0640d243410",
-   "src": "afba2cb98598dc42"
+   "out": "9505eb39cb01cb66",
+   "src": "057e32759b630382"
   },
   "tests/check/err/std_unit.bmb": {
    "out": "078a7b24a8710eea",
@@ -965,6 +969,10 @@
    "out": "ca545448dc175594",
    "src": "0be30d9f53213991"
   },
+  "tests/verify/fail/result_symbols.bmb": {
+   "out": "8c0b629164cc2c0f",
+   "src": "3e642360e4b6c7d9"
+  },
   "tests/verify/fail/returns.bmb": {
    "out": "36552ad0e6c36f22",
    "src": "273aa475f0e17591"
@@ -1200,6 +1208,14 @@
   "tests/verify/pass/recursive.bmb": {
    "out": "0063f6a3fb99083f",
    "src": "850a4e0089afcaf0"
+  },
+  "tests/verify/pass/result_symbol_shapes.bmb": {
+   "out": "cc252015a82eb89a",
+   "src": "c4887e286c878020"
+  },
+  "tests/verify/pass/result_symbols.bmb": {
+   "out": "63acec3a744459a9",
+   "src": "a1e824c5876b3787"
   },
   "tests/verify/pass/returns.bmb": {
    "out": "6249e1391cc21e7b",

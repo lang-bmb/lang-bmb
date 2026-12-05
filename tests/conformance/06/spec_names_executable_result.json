@@ -1,0 +1,21 @@
+{
+  "sections": [
+    "Specification context and executable context"
+  ],
+  "note": "A specification may call an executable function whose effects are within `alloc` (ADR-0177): the call names its result, of which a proof knows that equal arguments give equal results, and nothing of what the body computes.",
+  "check": [],
+  "verify": {
+    "defs": {
+      "m::key": "verified",
+      "m::stored": "verified",
+      "m::again": "verified",
+      "m::body_unknown": "failed"
+    },
+    "diags": [
+      {
+        "code": "E0802",
+        "line": 22
+      }
+    ]
+  }
+}

@@ -1,0 +1,26 @@
+#[summary("a specification names the result of a pure executable function")]
+mod m {
+    #[effects(pure)]
+    fn key(x: i64) -> i64 { if x > 0 { 1 } else { 0 } }
+
+    #[effects(pure)]
+    fn stored(x: i64) -> (k: i64)
+        ensures k == key(x),
+    {
+        key(x)
+    }
+
+    #[effects(pure)]
+    fn again(x: i64) -> (r: bool)
+        ensures r,
+    {
+        stored(x) == key(x)
+    }
+
+    #[effects(pure)]
+    fn body_unknown(x: i64) -> (k: i64)
+        ensures k == key(x) && key(x) <= 1,
+    {
+        key(x)
+    }
+}

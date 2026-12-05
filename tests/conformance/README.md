@@ -111,7 +111,7 @@ A section that has no rule to check (the index of a chapter, and the like) is re
 | 05 | Reference `match` | 4 | `mut_match_borrows_scrutinee`, `mut_match_writes`, `ref_match_binding_move`, `shared_match_bindings` |
 | 05 | Closure captures | 5 | `closure_capture_moves_owned`, `closure_captures_typed_local`, `closure_kinds_run`, `closure_move_capture_accepted`, `fn_once_called_twice` |
 | 06 | Contract clauses | 8 | `all_clauses_hold`, `clause_is_bool`, `clause_order_accepted`, `clause_order_fixed`, `mut_param_in_ensures`, `quantified_clause_needs_predicate`, `result_needs_a_name`, `vacuous_predicate_clause` |
-| 06 | Specification context and executable context | 5 | `executable_calls_spec`, `executable_statements_in_spec`, `spec_calls_executable`, `spec_expression_forms`, `spec_syntax_in_executable_code` |
+| 06 | Specification context and executable context | 6 | `executable_calls_spec`, `executable_statements_in_spec`, `spec_calls_executable`, `spec_expression_forms`, `spec_names_executable_result`, `spec_syntax_in_executable_code` |
 | 06 | Integers in specifications | 6 | `spec_arithmetic_is_mathematical`, `spec_has_no_runtime_obligations`, `spec_mixes_integer_types`, `spec_narrowing_conversion`, `spec_wide_value_in_narrow_place`, `vec_has_no_equality` |
 | 06 | Quantifiers and triggers | 7 | `quantified_clause_needs_predicate`, `quantifier_binder_type`, `quantifier_needs_trigger`, `quantifier_places`, `quantifiers_instantiate`, `trigger_outside_quantifier`, `triggers_cover_binders` |
 | 06 | `spec fn` | 6 | `executable_calls_spec`, `recursive_spec_fn_needs_decreases`, `recursive_spec_fn_terminates`, `spec_fn_is_opaque`, `spec_fn_takes_no_effects`, `uses_takes_spec_fns_only` |
@@ -141,6 +141,6 @@ A section that has no rule to check (the index of a chapter, and the like) is re
 | 08 | Rationale: `#[rationale(..)]` | 8 | `assume_needs_rationale`, `external_body_needs_rationale`, `rationale_hash_not_an_error`, `rationale_kinds`, `rationale_malformed`, `rationale_several_faults`, `statement_attributes`, `unconfirmed_rationale_builds` |
 | 08 | Escape hatches and trust levels | 10 | `false_assume_ends_in_trap`, `false_assume_traps_at_index`, `needless_assume_has_no_trust`, `no_escape_no_trust`, `no_escape_no_trust_key`, `true_assume_runs_to_the_end`, `trust_does_not_spread`, `trust_field_of_status_lines`, `trusted_definitions_are_verified`, `unconfirmed_rationale_builds` |
 
-86 sections, 446 cases, 0 sections with neither a case nor an exemption.
+86 sections, 447 cases, 0 sections with neither a case nor an exemption.
 
 <!-- conformance:table end -->

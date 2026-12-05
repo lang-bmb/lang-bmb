@@ -1976,3 +1976,99 @@ fn a_twin_with_paths_of_another_length_keeps_its_proofs() {
     assert_eq!(out, expect);
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// A result symbol in a proof key (ADR-0177): a definition whose
+/// specification names an executable function reads it by its caller text,
+/// so a change of its body alone reuses the proof; the equation a call
+/// gains depends on texts the key reads (the definition's own, a callee's
+/// contract, a revealed spec fn), so a text that stops naming the symbol
+/// gives another key; and every reuse is what a run without the cache gives.
+#[test]
+fn a_result_symbol_is_read_by_its_caller_text() {
+    const BASE: &str = r#"#[summary("result symbols")]
+mod u {
+    #[effects(pure)]
+    fn twice(x: i32) -> i32
+        requires -1000 <= x && x <= 1000,
+    {
+        x + x
+    }
+
+    #[effects(pure)]
+    fn key(x: i32) -> (r: i32)
+        requires -1000 <= x && x <= 1000,
+        ensures r == twice(x),
+    {
+        twice(x)
+    }
+
+    #[effects(pure)]
+    fn same(x: i32) -> (r: bool)
+        requires -1000 <= x && x <= 1000,
+        ensures r,
+    {
+        key(x) == twice(x)
+    }
+
+    spec fn keyed(x: i32, k: i32) -> bool { k == twice(x) }
+
+    #[effects(pure)]
+    #[uses(keyed)]
+    fn through(x: i32) -> (r: i32)
+        requires -1000 <= x && x <= 1000,
+        ensures keyed(x, r),
+    {
+        twice(x)
+    }
+}
+"#;
+    let dir = tmp("result-symbols");
+    let run = |text: &str| verify_cached(&files(text), &dir);
+    let check = |edited: &str| {
+        assert!(run(BASE).ok);
+        let (_, stats) = audited(&files(edited), &dir);
+        assert!(stats.audit_mismatches.is_empty(), "{stats:?}");
+        assert!(run(BASE).ok);
+    };
+    assert!(run(BASE).ok);
+    // The body of the function named: only it is proved again.
+    let body = BASE.replace("        x + x\n", "        2 * x\n");
+    let out = run(&body);
+    assert!(out.ok, "{}", out.output);
+    assert_eq!(out.incr.encoded, ["u::twice"]);
+    check(&body);
+    // `same` proves its claim from the equation at its call of `twice`,
+    // which it has because the contract of its callee `key` names the
+    // symbol. Without that clause the claim fails.
+    let lost = BASE.replace("        ensures r == twice(x),\n", "");
+    let out = run(&lost);
+    assert!(!out.ok, "{}", out.output);
+    assert!(out.output.contains("u::same"), "{}", out.output);
+    assert!(
+        out.incr.encoded.contains(&"u::same".to_string()),
+        "{:?}",
+        out.incr.encoded
+    );
+    check(&lost);
+    // The revealed spec fn stops naming the symbol: `through` has another
+    // key (its call loses the equation).
+    let unnamed = BASE.replace("{ k == twice(x) }", "{ k == k }");
+    let out = run(&unnamed);
+    assert!(out.ok, "{}", out.output);
+    assert!(
+        out.incr.encoded.contains(&"u::through".to_string()),
+        "{:?}",
+        out.incr.encoded
+    );
+    check(&unnamed);
+    // The function gains `io`: its result is not decided by its arguments
+    // and no proof of a reader is found.
+    assert!(run(BASE).ok);
+    let io = BASE.replace(
+        "    #[effects(pure)]\n    fn twice(x: i32) -> i32\n        requires -1000 <= x && x <= 1000,\n    {\n        x + x\n",
+        "    #[effects(io)]\n    fn twice(x: i32) -> i32\n        requires -1000 <= x && x <= 1000,\n    {\n        print_i64(1);\n        x + x\n",
+    );
+    assert_ne!(io, BASE);
+    let out = run(&io);
+    assert!(!out.ok && out.output.contains("E0504"), "{}", out.output);
+}

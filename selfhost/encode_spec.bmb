@@ -697,6 +697,10 @@ mod encode_spec {
                 return variant_value(&self.ty(e, pg), last.as_str(), argv.as_slice());
             }
             let named: String = encode_decls::resolve_in(&pg.pr.t, c.path.as_slice(), self.spec_mod.as_str());
+            match pg.pr.t.fns.find(named.as_str()) {
+                None => {},
+                Some(ks) => { if body::is_exec(pg.pr.t.fns.items[ks].kind) { let mut rflat: Vec<String> = Vec::new(); for i in 0..c.args.len() invariant 0 <= i && i <= c.args.len(), { let rv: encode_terms::Val = self.spec_expr(&c.args[i], env, was, pg, f - 1); encode_terms::flatten(&rv, &mut rflat, 100000); } return result_app(pg, named.as_str(), rflat.as_slice()); } },
+            }
             let target: String = self.spec_target(named.as_str(), e.span, pg);
             let mut flat: Vec<String> = Vec::new();
             for i in 0..c.args.len()
@@ -1891,6 +1895,18 @@ mod encode_spec {
         None
     }
 
+    #[summary("The generic definition of an instance (stage0 generic_of): unit::f<i64> is unit::f, any other path itself. As in context_of the generic path ends at the first < after the last ::")]
+    #[effects(alloc)]
+    fn generic_path(path: &str) -> String {
+        if encode_decls::ends_with(path, ">") {
+            match encode_decls::last_of(path, "::") {
+                None => {},
+                Some(i) => { match decls::first_of(path, "<", i.saturating_add(2)) { None => {}, Some(j) => { return lexer::cut(path, 0, j); }, } },
+            }
+        }
+        String::from(path)
+    }
+
     #[summary("The operand a (the term of e) of a bit operation on i as the operation reads it (stage0 image, ADR-0090): a value outside i, which specification arithmetic may produce, stands for its two's complement image at the width of i. Terms of values of i stay as they are")]
     #[effects(alloc)]
     fn image(i: ast::IntTy, e: &ast::Expr, a: &str) -> String {
@@ -2047,6 +2063,21 @@ mod encode_spec {
         out
     }
 
+    #[summary("Every executable function whose result symbol a specification of the program names (ADR-0177), in the order of their paths: the functions the queries may declare")]
+    #[effects(alloc)]
+    fn named_results(tb: &lowered::Tables) -> Vec<String> {
+        let mut all: Vec<String> = Vec::new();
+        for n in 0..tb.named_own.len()
+            invariant 0 <= n,
+        {
+            match tb.named_own.nth(n) {
+                None => {},
+                Some(at) => { for i in 0..tb.named_own.items[at].len() invariant 0 <= i && i <= tb.named_own.items[at].len(), { all.push(tb.named_own.items[at][i].clone()); } },
+            }
+        }
+        body::sorted_set(all.as_slice())
+    }
+
     #[summary("Whether one of the bodies names a spec fn other than path: its mark occurs in the text (the leaf test of stage0 Prog::axiom)")]
     #[effects(pure)]
     fn names_other(pg: &Prog, path: &str, bodies: &[String]) -> bool {
@@ -2062,6 +2093,22 @@ mod encode_spec {
             }
         }
         false
+    }
+
+    #[summary("Whether a specification the proof of definition path sees names the result symbol of executable function target (stage0 Enc::names_result, ADR-0177 decision 4): the definition's own specifications and the contracts of what it calls (the table named), and the spec fns it reveals")]
+    #[effects(alloc)]
+    fn names_result(pg: &Prog, path: &str, target: &str) -> bool {
+        if pg.pr.t.named_own.len() == 0 {
+            return false;
+        }
+        match pg.pr.t.named.find(generic_path(path).as_str()) {
+            None => {},
+            Some(at) => { if types::has(pg.pr.t.named.items[at].as_slice(), target) { return true; } },
+        }
+        match pg.defs.find(path) {
+            None => false,
+            Some(d) => { let rs: Vec<String> = revealed(pg, path, &pg.defs.items[d].d, pg.defs.items[d].unit.as_str()); let mut found: bool = false; for i in 0..rs.len() invariant 0 <= i && i <= rs.len(), { match pg.pr.t.named_own.find(generic_path(rs[i].as_str()).as_str()) { None => {}, Some(k) => { if types::has(pg.pr.t.named_own.items[k].as_slice(), target) { found = true; } }, } } found },
+        }
     }
 
     #[summary("The state of definition path of unit mod_path before anything is encoded (stage0 Enc::new): an instance translates its text under its substitution")]
@@ -2468,6 +2515,55 @@ mod encode_spec {
         out
     }
 
+    #[summary("The result symbol of executable function target applied to the leaves flat of its arguments (stage0 Enc::result_app, ADR-0177), as a value of its result type")]
+    #[effects(alloc)]
+    fn result_app(pg: &Prog, target: &str, flat: &[String]) -> encode_terms::Val {
+        let funs: Vec<encode_decls::NamedLeaf> = result_funs(target, &pg.pr.t);
+        let args: String = encode_terms::join(flat, " ");
+        let mut apps: Vec<String> = Vec::new();
+        for i in 0..funs.len()
+            invariant 0 <= i && i <= funs.len(),
+        {
+            if flat.len() == 0 {
+                apps.push(funs[i].name.clone());
+            } else {
+                apps.push(types::cat5("(", funs[i].name.as_str(), " ", args.as_str(), ")"));
+            }
+        }
+        match pg.pr.t.fns.find(target) {
+            None => encode_terms::Val::Unit,
+            Some(sig) => { let mut pos: usize = 0; encode_terms::build(&pg.pr.t.fns.items[sig].ret, &pg.pr.t, apps.as_slice(), &mut pos, 100000) },
+        }
+    }
+
+    #[summary("The declarations of the result symbol of path, one per leaf of the result as (symbol, declaration) (stage0 result_decls, ADR-0177 decision 3): a query declares the leaves it names. With each, what an executable value of that leaf always holds at every application: the range of an integer leaf and of the elements of an integer array, the bound of a length")]
+    #[effects(alloc)]
+    fn result_decls(path: &str, tb: &lowered::Tables) -> Vec<encode_terms::Pair> {
+        let mut out: Vec<encode_terms::Pair> = Vec::new();
+        match tb.fns.find(path) {
+            None => {},
+            Some(at) => { let sorts: Vec<String> = encode_decls::param_sorts(tb.fns.items[at].params.as_slice(), tb); let mut binders: Vec<String> = Vec::new(); let mut args: Vec<String> = Vec::new(); for i in 0..sorts.len() invariant 0 <= i && i <= sorts.len(), { let a: String = types::cat3("|r!a", encode_terms::dec(i as u64).as_str(), "|"); binders.push(types::cat5("(", a.as_str(), " ", sorts[i].as_str(), ")")); args.push(a); } let funs: Vec<encode_decls::NamedLeaf> = result_funs(path, tb); for i in 0..funs.len() invariant 0 <= i && i <= funs.len(), { let mut decl: String = types::cat7("(declare-fun ", funs[i].name.as_str(), " (", encode_terms::join(sorts.as_slice(), " ").as_str(), ") ", encode_decls::leaf_sort(&funs[i].leaf).as_str(), ")"); let app: String = if args.len() == 0 { funs[i].name.clone() } else { types::cat5("(", funs[i].name.as_str(), " ", encode_terms::join(args.as_slice(), " ").as_str(), ")") }; let fact: Option<String> = match &funs[i].leaf { encode_decls::Leaf::Scalar(st) => encode_terms::range(st, app.as_str()), encode_decls::Leaf::Data(dt) => None, encode_decls::Leaf::Elems(et) => { let sel: String = types::cat3("(select ", app.as_str(), " |r!k|)"); match encode_terms::range(et, sel.as_str()) { None => None, Some(r) => Some(types::cat5("(forall ((|r!k| Int)) (! ", r.as_str(), " :pattern (", sel.as_str(), ")))")), } }, encode_decls::Leaf::Leaves(s) => None, encode_decls::Leaf::Len(lt, ln) => { match ln { None => Some(types::cat7("(and (<= 0 ", app.as_str(), ") (<= ", app.as_str(), " ", encode_terms::len_max(lt).as_str(), "))")), Some(fixed) => None, } }, }; match fact { None => {}, Some(fa) => { decl.push_str("\n"); if args.len() == 0 { decl.push_str(types::cat3("(assert ", fa.as_str(), ")").as_str()); } else { decl.push_str(types::cat7("(assert (forall (", encode_terms::join(binders.as_slice(), " ").as_str(), ") (! ", fa.as_str(), " :pattern (", app.as_str(), "))))").as_str()); } }, } out.push(encode_terms::Pair { a: funs[i].name.clone(), b: decl }); } },
+        }
+        out
+    }
+
+    #[summary("The result symbol of executable function path (stage0 result_funs, ADR-0177): one SMT function per leaf of its result, each with its leaf. The base name is the path with !r, which no other symbol of a query starts with (the result of a call in code is path.result@n)")]
+    #[effects(alloc)]
+    fn result_funs(path: &str, tb: &lowered::Tables) -> Vec<encode_decls::NamedLeaf> {
+        let mut ls: Vec<encode_decls::NamedLeaf> = Vec::new();
+        match tb.fns.find(path) {
+            None => {},
+            Some(at) => encode_decls::leaves(&tb.fns.items[at].ret, tb, types::cat2(path, "!r").as_str(), &mut ls, 100000),
+        }
+        let mut out: Vec<encode_decls::NamedLeaf> = Vec::new();
+        for i in 0..ls.len()
+            invariant 0 <= i && i <= ls.len(),
+        {
+            out.push(encode_decls::NamedLeaf { name: encode_decls::sym(ls[i].name.as_str()), leaf: ls[i].leaf.clone() });
+        }
+        out
+    }
+
     #[summary("The definitions of a trait's spec method u that a context reveals (the trait arm of stage0 Prog::revealed): every impl's definition of it goes to named; the default body goes to out for each instance whose Self has an impl that leaves it out (never a bare type parameter: no impl is known for it)")]
     #[effects(alloc)]
     fn reveal_trait(pg: &Prog, u: &str, tr: &str, sig: &types::FnSig, named: &mut Vec<String>, out: &mut Vec<String>) -> () {
@@ -2588,6 +2684,17 @@ mod encode_spec {
             match pg.defs.nth(n) {
                 None => {},
                 Some(at) => { let path: String = pg.defs.key(n); match pg.pr.t.fns.find(path.as_str()) { None => {}, Some(sig) => { if body::is_spec(pg.defs.items[at].d.kind) && pg.pr.t.fns.items[sig].generics.len() == 0 { let params: String = encode_terms::join(project(pg, path.as_str(), encode_decls::param_sorts(pg.pr.t.fns.items[sig].params.as_slice(), &pg.pr.t).as_slice()).as_slice(), " "); let funs: Vec<encode_decls::Fun> = encode_decls::spec_funs(path.as_str(), &pg.pr.t); let mut ds: Vec<String> = Vec::new(); for i in 0..funs.len() invariant 0 <= i && i <= funs.len(), { ds.push(types::cat7("(declare-fun ", funs[i].name.as_str(), " (", params.as_str(), ") ", funs[i].sort.as_str(), ")")); } out.push(SpecDecl { path: path.clone(), key: encode_decls::spec_key(path.as_str(), &pg.pr.t), decl: encode_terms::join(ds.as_slice(), "\n") }); } }, } },
+            }
+        }
+        let rnamed: Vec<String> = named_results(&pg.pr.t);
+        for n in 0..rnamed.len()
+            invariant 0 <= n && n <= rnamed.len(),
+        {
+            let rds: Vec<encode_terms::Pair> = result_decls(rnamed[n].as_str(), &pg.pr.t);
+            for ri in 0..rds.len()
+                invariant 0 <= ri && ri <= rds.len(),
+            {
+                out.push(SpecDecl { path: types::cat2(rnamed[n].as_str(), "!r"), key: rds[ri].a.clone(), decl: rds[ri].b.clone() });
             }
         }
         out

@@ -332,7 +332,10 @@ pub const CODES: &[(&str, &str)] = &[
         "E0503",
         "specification-only construct used in executable code, or an executable statement in a specification",
     ),
-    ("E0504", "executable function called in a specification"),
+    (
+        "E0504",
+        "executable function called in a specification that cannot name its result",
+    ),
     ("E0505", "spec function called in executable code"),
     ("E0506", "`while` requires `decreases`"),
     ("E0507", "recursive function requires `decreases`"),

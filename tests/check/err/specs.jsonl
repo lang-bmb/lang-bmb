@@ -1,7 +1,7 @@
 {"code":"E0501","severity":"error","message":"a contract clause with a quantifier is not a named predicate","file":"err/specs.bmb","line":22,"col":18,"end_line":22,"end_col":70,"fix":{"message":"move the quantified condition into `spec fn name(..) -> bool { .. }` and call it here"}}
 {"code":"E0502","severity":"error","message":"`specs::always` is the constant `true`; it states nothing","file":"err/specs.bmb","line":29,"col":18,"end_line":29,"end_col":26}
 {"code":"E0505","severity":"error","message":"`pos` is a spec function and cannot be called from executable code","file":"err/specs.bmb","line":35,"col":37,"end_line":35,"end_col":43}
-{"code":"E0504","severity":"error","message":"`helper` is executable and cannot be called from a specification","file":"err/specs.bmb","line":37,"col":42,"end_line":37,"end_col":51}
+{"code":"E0304","severity":"error","message":"unknown function `noisy`","file":"err/specs.bmb","line":37,"col":42,"end_line":37,"end_col":50,"fix":{"message":"no `noisy` in unit `specs`; other units are reached by full path `unit::noisy`"}}
 {"code":"E0506","severity":"error","message":"`while` has no `decreases` clause","file":"err/specs.bmb","line":42,"col":9,"end_line":42,"end_col":20,"fix":{"message":"add `decreases <expr>,` before the loop body"}}
 {"code":"E0507","severity":"error","message":"`specs::rec` is recursive and has no `decreases` clause","file":"err/specs.bmb","line":51,"col":8,"end_line":51,"end_col":11,"fix":{"message":"add `decreases <expr>,` after `ensures`"}}
 {"code":"E0507","severity":"error","message":"`specs::ping` is recursive and has no `decreases` clause","file":"err/specs.bmb","line":56,"col":8,"end_line":56,"end_col":12,"fix":{"message":"add `decreases <expr>,` after `ensures`"}}
@@ -14,6 +14,6 @@
 {"code":"E0509","severity":"error","message":"`missing` is not a spec function","file":"err/specs.bmb","line":78,"col":20,"end_line":78,"end_col":27,"fix":{"message":"remove it from `#[uses(..)]`, or define the spec function (another unit's as `unit::name`)"}}
 {"code":"E0301","severity":"error","message":"unknown name `result`","file":"err/specs.bmb","line":83,"col":21,"end_line":83,"end_col":27,"fix":{"message":"name the result: `-> (r: T)` and use `r`"}}
 {"code":"E0103","severity":"error","message":"clauses must appear in the order `requires`, `ensures`, `decreases`","file":"err/specs.bmb","line":91,"col":9,"end_line":91,"end_col":17}
-{"code":"E0504","severity":"error","message":"`helper` is executable and cannot be called from a specification","file":"err/specs.bmb","line":98,"col":16,"end_line":98,"end_col":25}
+{"code":"E0304","severity":"error","message":"unknown function `noisy`","file":"err/specs.bmb","line":98,"col":16,"end_line":98,"end_col":24,"fix":{"message":"no `noisy` in unit `specs`; other units are reached by full path `unit::noisy`"}}
 {"code":"E0511","severity":"error","message":"`forall` has no `#[trigger]`","file":"err/specs.bmb","line":105,"col":42,"end_line":105,"end_col":42,"fix":{"message":"mark the first term indexed by the bound variable","replacement":"#[trigger] "}}
 {"code":"E0512","severity":"error","message":"no trigger mentions bound variable `j`","file":"err/specs.bmb","line":109,"col":26,"end_line":109,"end_col":27,"fix":{"message":"mark a term that mentions `j` with `#[trigger]` as well (the triggers form one pattern)"}}

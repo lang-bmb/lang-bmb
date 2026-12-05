@@ -1,0 +1,36 @@
+#[summary("What a result symbol does not give (ADR-0177): the body, the callee's `ensures` at the symbol, or an equation at a call no visible specification names")]
+mod rs {
+    #[effects(pure)]
+    fn twice(x: i32) -> (r: i32)
+        requires -1000 <= x && x <= 1000,
+        ensures r == x + x,
+    {
+        x + x
+    }
+
+    #[effects(pure)]
+    fn body_unknown(x: i32) -> (r: i32)
+        requires -1000 <= x && x <= 1000,
+        ensures r == twice(x) + 1,
+    {
+        twice(x)
+    }
+
+    // The `ensures` of `twice` is not assumed for the symbol.
+    #[effects(pure)]
+    fn ensures_not_assumed(x: i32) -> (q: bool)
+        requires -1000 <= x && x <= 1000,
+        ensures twice(x) == x + x,
+    {
+        true
+    }
+
+    // Different arguments: nothing relates the two results.
+    #[effects(pure)]
+    fn other_argument(x: i32) -> (r: i32)
+        requires 0 <= x && x <= 100,
+        ensures r == twice(x + 1),
+    {
+        twice(x)
+    }
+}

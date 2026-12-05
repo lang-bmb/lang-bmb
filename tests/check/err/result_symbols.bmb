@@ -1,0 +1,79 @@
+#[summary("An executable function a specification cannot name by its result symbol (ADR-0177): E0504 with the reason")]
+mod rs {
+    trait Size {
+        #[effects(pure)]
+        fn size(self: &Self) -> u64;
+    }
+
+    struct Pair { a: u64, b: u64 }
+
+    impl Size for Pair {
+        #[effects(pure)]
+        fn size(self: &Pair) -> u64 { 2 }
+    }
+
+    #[effects(pure)]
+    fn bump(n: &mut i64) -> i64 { 1 }
+
+    #[effects(pure)]
+    fn same<T: Copy>(x: T) -> T { x }
+
+    #[effects(panic)]
+    #[external_body]
+    #[rationale(kind = boundary, "a fact taken on trust")]
+    fn trusted(x: i64) -> (r: i64)
+        ensures r == x,
+    {
+        x
+    }
+
+    #[effects(io)]
+    fn noisy(x: i64) -> i64 {
+        print_i64(x);
+        x
+    }
+
+    #[effects(pure)]
+    fn of_mut(x: i64) -> (r: i64)
+        requires x > 0,
+        ensures r > 0,
+    {
+        let mut y: i64 = x;
+        assert(bump(&mut y) == 1);
+        x
+    }
+
+    #[effects(pure)]
+    fn of_generic(x: i64) -> (r: i64)
+        ensures r == same::<i64>(x),
+    {
+        x
+    }
+
+    #[effects(pure)]
+    fn of_trait(p: &Pair) -> (r: u64)
+        ensures r == p.size(),
+    {
+        2
+    }
+
+    #[effects(pure)]
+    fn of_panic(x: i64) -> (r: i64)
+        ensures r == trusted(x),
+    {
+        x
+    }
+
+    spec fn of_io(x: i64) -> bool { noisy(x) == 0 }
+
+    // Within `alloc`, no `&mut`, no type parameter, an owned result: allowed.
+    #[effects(alloc)]
+    fn name(x: i64) -> String { String::new() }
+
+    #[effects(alloc)]
+    fn of_alloc(x: i64) -> (r: String)
+        ensures r == name(x),
+    {
+        name(x)
+    }
+}

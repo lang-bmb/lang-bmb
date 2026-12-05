@@ -34,7 +34,7 @@ mod specs {
     #[effects(pure)]
     fn calls_spec(x: i64) -> bool { pos(x) }
 
-    spec fn calls_exec(x: i64) -> bool { helper(x) > 0 }
+    spec fn calls_exec(x: i64) -> bool { noisy(x) > 0 }
 
     #[effects(pure)]
     fn no_decreases(n: u64) -> u64 {
@@ -95,7 +95,7 @@ mod specs {
 
     #[effects(pure)]
     fn spec_assign(x: i64) -> () {
-        assert(helper(x) > 0);
+        assert(noisy(x) > 0);
     }
 }
 
@@ -108,5 +108,10 @@ mod triggers {
     spec fn partial(a: &[i64]) -> bool {
         forall|i: usize, j: usize| i < j ==> #[trigger] a[i] > 0
     }
-}
 
+    #[effects(io)]
+    fn noisy(x: i64) -> i64 {
+        print_i64(x);
+        x
+    }
+}

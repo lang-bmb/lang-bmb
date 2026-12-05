@@ -548,6 +548,26 @@ mod encode_exec {
                     self.enc.pc.push(g);
                 }
             }
+            if body::is_exec(def.d.kind) && encode_spec::names_result(pg, self.enc.path.as_str(), target) {
+                let mut flat: Vec<String> = Vec::new();
+                for i in 0..argv.len()
+                    invariant 0 <= i && i <= argv.len(),
+                {
+                    encode_terms::flatten(&argv[i], &mut flat, 100000);
+                }
+                let named: encode_terms::Val = encode_spec::result_app(pg, target, flat.as_slice());
+                let mut ours: Vec<String> = Vec::new();
+                let mut theirs: Vec<String> = Vec::new();
+                encode_terms::flatten(&result, &mut ours, 100000);
+                encode_terms::flatten(&named, &mut theirs, 100000);
+                for i in 0..ours.len()
+                    invariant 0 <= i && i <= ours.len(),
+                {
+                    if i < theirs.len() {
+                        self.enc.pc.push(types::cat5("(= ", ours[i].as_str(), " ", theirs[i].as_str(), ")"));
+                    }
+                }
+            }
             result
         }
 

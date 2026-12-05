@@ -40,7 +40,7 @@ An effect is a set of atomic effects, and `pure` is the name of the empty set (A
 
 - A `spec fn` has no effects and does not write an effect attribute. Writing one is an error (E0604, `spec_with_effect` in `tests/check/err/effects.bmb`).
 - A `proof fn` does not write an effect attribute either (E0256, `tests/check/err/proofs.bmb`). Ghost code does not remain in the executable.
-- A specification context (a contract clause, an invariant, the condition of an `assert`) and a `proof { }` block add nothing to the required effects of the enclosing function, because they cannot call an executable function (E0504 and E0257 in chapter 06).
+- A specification context (a contract clause, an invariant, the condition of an `assert`) and a `proof { }` block add nothing to the required effects of the enclosing function, because they run no executable function: a `proof { }` block cannot call one (E0257), and a specification only names the result of one whose effects are within `alloc` (E0504, ADR-0177; chapter 06).
 
 ## Effects of function values
 

@@ -291,3 +291,34 @@ fn effects_agree_with_the_reference_on_random_call_graphs() {
         check_map(seed, &mut rng, &defs);
     }
 }
+
+/// A specification may name the result of an executable function within
+/// `alloc` (ADR-0177): equal arguments, as the verifier models them, give
+/// equal results. A built-in function is outside the program's text, so
+/// the argument for it is its effect: every one carries `io`, and none can
+/// be named in a specification. A built-in function added without `io`
+/// must be shown to be a function of the model's values of its arguments
+/// (no address, no capacity, no allocation identity, no bits of a NaN) and
+/// then listed here.
+#[test]
+fn builtin_functions_carry_io() {
+    let files = vec![(
+        "none.bmb".to_string(),
+        "#[summary(\"none\")]\nmod none {\n}\n".to_string(),
+    )];
+    let (_, out) = cli::run(&["dump", "decls"], &files);
+    let mut seen = 0;
+    for row in rows(&out) {
+        if row.get("builtin") != Some(&Value::Bool(true)) || s(&row, "kind") != Some("exec") {
+            continue;
+        }
+        seen += 1;
+        let effects = s(&row, "effects").unwrap_or_default();
+        assert!(
+            effects.split(", ").any(|e| e == "io"),
+            "built-in `{}` has effects `{effects}`: see the comment of this test",
+            s(&row, "fn").unwrap_or_default()
+        );
+    }
+    assert!(seen > 20, "{seen} built-in functions listed");
+}

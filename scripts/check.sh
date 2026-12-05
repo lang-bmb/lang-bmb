@@ -104,7 +104,7 @@ python3 scripts/gate_jobs.py --cargo-json "$built" "${power_jobs[@]}" "${port_jo
   --job "port checks=python3 scripts/test_difftest.py && python3 scripts/test_port_proof.py > /dev/null && python3 scripts/test_trusted_steps.py 2> /dev/null && python3 scripts/std_units.py check > /dev/null && python3 scripts/codegen_text.py check > /dev/null && python3 scripts/builtins.py check > /dev/null && target/debug/bmb fmt --check selfhost/*.bmb && target/debug/bmb fmt --check lib/std/*.bmb" \
   --job "bootstrap fixed point=python3 scripts/bootstrap.py run > /dev/null" \
   --job "full fixed point=python3 scripts/bootstrap.py full --stage1 target/port-build/stage1 --proof target/port-proof > /dev/null" \
-  --job "gate scripts=python3 scripts/test_gate_scripts.py" \
+  --job "gate scripts=python3 scripts/test_gate_scripts.py && python3 scripts/test_history_audit.py > /dev/null" \
   --job "gate power rules=python3 scripts/test_gate_power.py" \
   --job "solver stability rules=python3 scripts/test_solver_stability.py" \
   --job "query equivalence=python3 scripts/test_query_equiv.py && python3 scripts/query_equiv.py --jobs 2 --bmb $BMB_PROOF_BMB" \

@@ -1,7 +1,24 @@
 #[summary("Tables that code generation reads (port of stage0 verify::Tables::lowered and check::lower): text is bytes and char is u32 (ADR-0050 §3·§4). The f of type-walking functions is the remaining depth (ADR-0140)")]
 mod lowered {
     #[summary("Lowered tables. text is the places of expressions whose value is text (body::span_key, key order): operations whose byte meaning differs are told apart by this")]
-    struct Tables { fns: table::Table<types::FnSig>, adts: table::Table<types::Adt>, trait_impls: Vec<types::TraitImplInfo>, locals: table::Table<table::Table<ast::TypeKind>>, types: table::Table<ast::TypeKind>, targs: table::Table<Vec<ast::TypeKind>>, text: table::Table<bool> }
+    struct Tables { fns: table::Table<types::FnSig>, adts: table::Table<types::Adt>, trait_impls: Vec<types::TraitImplInfo>, locals: table::Table<table::Table<ast::TypeKind>>, types: table::Table<ast::TypeKind>, targs: table::Table<Vec<ast::TypeKind>>, text: table::Table<bool>, named: table::Table<Vec<String>>, named_own: table::Table<Vec<String>> }
+
+    #[summary("Adds the names xs to the set kept for key k in a table of sets of names (the result symbols a definition's specifications name, ADR-0177)")]
+    #[effects(alloc)]
+    fn add_names(tb: &mut table::Table<Vec<String>>, k: &str, xs: &[String]) -> () {
+        let mut set: Vec<String> = match tb.find(k) {
+            None => Vec::new(),
+            Some(at) => tb.items[at].clone(),
+        };
+        for i in 0..xs.len()
+            invariant 0 <= i && i <= xs.len(),
+        {
+            if !types::has(set.as_slice(), xs[i].as_str()) {
+                set.push(xs[i].clone());
+            }
+        }
+        tb.insert(k, set);
+    }
 
     #[summary("Variants and payload types of enum t (through references) in declaration order (stage0 verify::enum_variants). Option is None·Some, Result is Ok·Err. If generic, the types of instance t")]
     #[effects(alloc)]
@@ -173,7 +190,35 @@ mod lowered {
         {
             text.insert(ck.text[i].as_str(), true);
         }
-        Tables { fns: fns, adts: adts, trait_impls: trait_impls, locals: locals, types: tys, targs: targs, text: text }
+        let mut named_own: table::Table<Vec<String>> = table::new::<Vec<String>>();
+        let mut named: table::Table<Vec<String>> = table::new::<Vec<String>>();
+        for n in 0..ck.b.result_contract.len()
+            invariant 0 <= n,
+        {
+            match ck.b.result_contract.nth(n) {
+                None => {},
+                Some(at) => { let k: String = ck.b.result_contract.key(n); add_names(&mut named_own, k.as_str(), ck.b.result_contract.items[at].as_slice()); add_names(&mut named, k.as_str(), ck.b.result_contract.items[at].as_slice()); },
+            }
+        }
+        for n in 0..ck.b.result_rest.len()
+            invariant 0 <= n,
+        {
+            match ck.b.result_rest.nth(n) {
+                None => {},
+                Some(at) => { let k: String = ck.b.result_rest.key(n); add_names(&mut named_own, k.as_str(), ck.b.result_rest.items[at].as_slice()); add_names(&mut named, k.as_str(), ck.b.result_rest.items[at].as_slice()); },
+            }
+        }
+        if ck.b.result_contract.len() > 0 {
+            for n in 0..ck.b.calls.len()
+                invariant 0 <= n,
+            {
+                match ck.b.calls.nth(n) {
+                    None => {},
+                    Some(at) => { let k: String = ck.b.calls.key(n); for c in 0..ck.b.calls.items[at].len() invariant 0 <= c && c <= ck.b.calls.items[at].len(), { match ck.b.result_contract.find(ck.b.calls.items[at][c].as_str()) { None => {}, Some(cc) => add_names(&mut named, k.as_str(), ck.b.result_contract.items[cc].as_slice()), } } },
+                }
+            }
+        }
+        Tables { fns: fns, adts: adts, trait_impls: trait_impls, locals: locals, types: tys, targs: targs, text: text, named: named, named_own: named_own }
     }
 
     #[summary("Type with references stripped (stage0 verify::value_ty): references to slices stay as is")]

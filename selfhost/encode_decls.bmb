@@ -1404,7 +1404,7 @@ mod encode_decls {
                 Some(at) => targs.insert(low.targs.key(n).as_str(), view_all(low.targs.items[at].as_slice())),
             }
         }
-        lowered::Tables { fns: fns, adts: adts, trait_impls: trait_impls, locals: locals, types: tys, targs: targs, text: low.text.clone() }
+        lowered::Tables { fns: fns, adts: adts, trait_impls: trait_impls, locals: locals, types: tys, targs: targs, text: low.text.clone(), named: low.named.clone(), named_own: low.named_own.clone() }
     }
 
     #[summary("The sorts of a generic definition's type parameters (ADR-0046 §4) and a value of each (the base of an empty array), as declarations (stage0 sort_decls). A parameter bounded by Ord has an uninterpreted total order le (reflexive, antisymmetric, transitive, total: the contract of the built-in Ord)")]

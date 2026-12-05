@@ -227,3 +227,4 @@ appears as (a), (b), (c), or as (i), (ii), (iii) where the record already used L
 | [0174](0174-a-proof-key-holds-the-type-of-every-field-its-texts-name.md) | A proof key holds the type of every field its texts name | Accepted |
 | [0175](0175-a-key-is-taken-from-its-entry-while-its-rows-are-unchanged.md) | A key is taken from its entry while the rows it was written from are unchanged | Accepted |
 | [0176](0176-a-proof-key-holds-the-facts-of-a-struct-s-whole-declaration.md) | A proof key holds the facts of a struct's whole declaration | Accepted |
+| [0177](0177-a-specification-names-the-result-of-a-pure-executable-function.md) | A specification names the result of a pure executable function | Accepted |

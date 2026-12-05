@@ -147,6 +147,7 @@ tests/conformance/06/spec_arithmetic_is_mathematical.bmb
 tests/conformance/06/spec_expression_forms.bmb
 tests/conformance/06/spec_fn_is_opaque.bmb
 tests/conformance/06/spec_has_no_runtime_obligations.bmb
+tests/conformance/06/spec_names_executable_result.bmb
 tests/conformance/06/trait_contract_through_bound.bmb
 tests/conformance/06/trait_spec_method.bmb
 tests/conformance/07/assertion_obligation.bmb
@@ -448,6 +449,7 @@ tests/verify/fail/proofs.bmb
 tests/verify/fail/ranges.bmb
 tests/verify/fail/rec_structs.bmb
 tests/verify/fail/recursive.bmb
+tests/verify/fail/result_symbols.bmb
 tests/verify/fail/returns.bmb
 tests/verify/fail/scalar_refs.bmb
 tests/verify/fail/slices.bmb
@@ -507,6 +509,8 @@ tests/verify/pass/ranges.bmb
 tests/verify/pass/rec_structs.bmb
 tests/verify/pass/recursion.bmb
 tests/verify/pass/recursive.bmb
+tests/verify/pass/result_symbol_shapes.bmb
+tests/verify/pass/result_symbols.bmb
 tests/verify/pass/returns.bmb
 tests/verify/pass/search.bmb
 tests/verify/pass/slices.bmb

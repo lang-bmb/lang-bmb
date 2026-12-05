@@ -1,0 +1,88 @@
+#[summary("The result symbol of an executable function (ADR-0177) over the shapes of results and calls: no argument, an enum, an Option, a method, an array element, an f64")]
+mod result_symbol_shapes {
+    enum E { A, B(i32) }
+
+    struct P { x: i32, v: Vec<u8> }
+
+    impl P {
+        #[effects(pure)]
+        fn weight(self: &P) -> u64 {
+            3
+        }
+    }
+
+    #[effects(pure)]
+    fn arr(x: u8) -> [u8; 4] {
+        [x, x, x, x]
+    }
+
+    #[effects(pure)]
+    fn fl(x: f64) -> f64 {
+        x
+    }
+
+    #[effects(pure)]
+    fn opt(x: i32) -> Option<i32> {
+        if x > 0 {
+            Some(x)
+        } else {
+            None
+        }
+    }
+
+    #[effects(pure)]
+    fn pick(x: i32) -> E {
+        if x > 0 {
+            E::B(x)
+        } else {
+            E::A
+        }
+    }
+
+    #[effects(pure)]
+    fn t_arr(x: u8) -> (r: u8)
+        ensures r == arr(x)[2],
+    {
+        arr(x)[2]
+    }
+
+    #[effects(pure)]
+    fn t_fl(x: f64) -> (r: bool)
+        ensures r == fl(x).is_nan(),
+    {
+        fl(x).is_nan()
+    }
+
+    #[effects(pure)]
+    fn t_method(p: &P) -> (r: u64)
+        ensures r == p.weight(),
+    {
+        p.weight()
+    }
+
+    #[effects(pure)]
+    fn t_opt(x: i32) -> (r: Option<i32>)
+        ensures r == opt(x),
+    {
+        opt(x)
+    }
+
+    #[effects(pure)]
+    fn t_pick(x: i32) -> (r: E)
+        ensures r == pick(x),
+    {
+        pick(x)
+    }
+
+    #[effects(pure)]
+    fn t_zero() -> (r: u8)
+        ensures r == zero() && zero() <= 255,
+    {
+        zero()
+    }
+
+    #[effects(pure)]
+    fn zero() -> u8 {
+        0
+    }
+}

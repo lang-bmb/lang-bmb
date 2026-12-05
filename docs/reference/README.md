@@ -155,7 +155,7 @@ The text of the chapters was carried over from the rule tables of `compiler/READ
 | E0501 | a contract clause with a quantifier must be a call to a named predicate (`spec fn ... -> bool`); one without is an expression (ADR-0095 A2) | [06](06-contracts-and-specs.md) |
 | E0502 | vacuous predicate used in a contract | [06](06-contracts-and-specs.md) |
 | E0503 | specification-only construct used in executable code, or an executable statement in a specification | [04](04-expressions-and-control.md), [05](05-ownership.md), [06](06-contracts-and-specs.md) |
-| E0504 | executable function called in a specification | [06](06-contracts-and-specs.md), [08](08-effects-and-escape-hatches.md) |
+| E0504 | executable function called in a specification that cannot name its result | [06](06-contracts-and-specs.md), [08](08-effects-and-escape-hatches.md) |
 | E0505 | spec function called in executable code | [06](06-contracts-and-specs.md) |
 | E0506 | `while` requires `decreases` | [04](04-expressions-and-control.md), [06](06-contracts-and-specs.md) |
 | E0507 | recursive function requires `decreases` | [06](06-contracts-and-specs.md) |

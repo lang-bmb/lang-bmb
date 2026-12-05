@@ -19,10 +19,23 @@ The specification context is the contract clauses, a loop's `invariant` and `dec
 | --- | --- | --- |
 | `forall`, `exists`, `==>`, `old(..)` and `#[trigger]` are not used in the executable context | E0503 | `tests/check/err/specs.bmb` |
 | `let mut`, assignment, loops, `break`, `return`, `?` and `assert` are not used in the specification context | E0503 | `tests/check/err/spec_mode.bmb` |
-| The specification context does not call executable functions | E0504 | `calls_exec` in `tests/check/err/specs.bmb` |
+| The specification context calls an executable function only to name its result: its effects are within `alloc`, it takes no `&mut` parameter and no function value, it has no type parameter and it is no trait's method (ADR-0177) | E0504 | `tests/check/err/result_symbols.bmb`, `calls_exec` in `tests/check/err/specs.bmb` |
 | The executable context does not call a `spec fn` | E0505 | `calls_spec` in `tests/check/err/specs.bmb` |
 
-What comes in a specification expression is literals, names, arithmetic, comparison and logical operations, `==>`, indexing, fields and `.len()`, `if` and `match`, a `let` that binds a value, `spec fn` calls, quantifiers, and `old(..)`. A specification also reads moved values (ADR-0098, `tests/verify/pass/moved_specs.bmb`).
+What comes in a specification expression is literals, names, arithmetic, comparison and logical operations, `==>`, indexing, fields and `.len()`, `if` and `match`, a `let` that binds a value, `spec fn` calls, calls that name the result of an executable function (below), quantifiers, and `old(..)`. A specification also reads moved values (ADR-0098, `tests/verify/pass/moved_specs.bmb`).
+
+### The result of an executable function in a specification
+
+A specification may call an executable function whose effects are `pure` or `alloc`, that takes no `&mut` parameter and no function value, has no type parameter and is no trait's method (ADR-0177). The call is not run and not unfolded. It names the function's result at those arguments: a value of the result type of which a proof knows only that equal arguments give equal results, and that it is in the range of its type. A call of the function in code whose specifications name it (the definition's own contract and body, the contracts of the functions it calls, the spec fns it reveals) gets that name, so `ensures k == key(x)` on one function is what a caller with the same `x` can use about another call of `key`.
+
+```bmb
+#[effects(alloc)]
+fn stored(x: i64) -> (k: String)
+    ensures k == key(x),
+{ key(x) }
+```
+
+The specification states nothing about what `key` computes. What a proof knows of the value is what an `ensures` of the function says where the proof sees a call of it in code; a failure that depends on more is reported with the result named as unknown (`tests/verify/fail/result_symbols.bmb`). An `ensures` of a function that names the function's own result at its own parameters (`ensures r == f(x)` on `f`) is accepted and states nothing. A function with `io`, `nondet` or `panic` among its effects, or one of the other shapes above, is refused with the reason (E0504). The corpus is `tests/verify/pass/result_symbols.bmb`.
 
 ## Integers in specifications
 

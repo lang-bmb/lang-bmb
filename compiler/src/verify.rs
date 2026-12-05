@@ -67,6 +67,12 @@ pub struct Tables {
     pub external: BTreeSet<String>,
     /// The executable calls of each definition (the checker's call graph).
     pub calls: BTreeMap<String, BTreeSet<String>>,
+    /// The executable functions each definition's specifications name by
+    /// their result symbol (ADR-0177): in its contract, and elsewhere in it.
+    pub result_names: (
+        BTreeMap<String, BTreeSet<String>>,
+        BTreeMap<String, BTreeSet<String>>,
+    ),
     /// The default proof context of each definition (ADR-0095 A1,
     /// `default_contexts`): spec fns revealed without `#[uses]`.
     pub context: BTreeMap<String, BTreeSet<String>>,
@@ -225,6 +231,7 @@ impl Tables {
             passes: self.passes.clone(),
             at: self.at.clone(),
             calls: self.calls.clone(),
+            result_names: self.result_names.clone(),
             context: self.context.clone(),
             text: self.text.clone(),
         }
@@ -299,6 +306,7 @@ impl Tables {
             passes: self.passes.clone(),
             at: self.at.clone(),
             calls: self.calls.clone(),
+            result_names: self.result_names.clone(),
             context: self.context.clone(),
             text: self.text.clone(),
         }
@@ -2333,6 +2341,67 @@ fn spec_key(path: &str, tb: &Tables) -> String {
     }
 }
 
+/// The result symbol of executable function `path` (ADR-0177): one SMT
+/// function per leaf of its result, each with its leaf. The base name is
+/// the path with `!r`, which no other symbol of a query starts with (the
+/// result of a call in code is `path.result@n`).
+fn result_funs(path: &str, tb: &Tables) -> Vec<(String, Leaf)> {
+    let mut ls = Vec::new();
+    leaves(&tb.fns[path].ret, tb, &format!("{path}!r"), &mut ls);
+    ls.into_iter().map(|(n, l)| (sym(&n), l)).collect()
+}
+
+/// What marks the result symbol of `path` in a query text.
+fn result_key(path: &str) -> String {
+    format!("|{path}!r")
+}
+
+/// The declarations of the result symbol of `path`, one per leaf of the
+/// result as (symbol, declaration): a query declares the leaves it names.
+/// With each, what an executable value of that leaf always holds, at every
+/// application: the range of an integer leaf and of the elements of an
+/// integer array, the bound of a length. A struct's invariant is not among
+/// them (ADR-0177).
+fn result_decls(path: &str, tb: &Tables) -> Vec<(String, String)> {
+    let sig = &tb.fns[path];
+    let sorts = param_sorts(&sig.params, tb);
+    let binders: Vec<String> = sorts
+        .iter()
+        .enumerate()
+        .map(|(i, s)| format!("(|r!a{i}| {s})"))
+        .collect();
+    let args: Vec<String> = (0..sorts.len()).map(|i| format!("|r!a{i}|")).collect();
+    let mut out = Vec::new();
+    for (f, leaf) in result_funs(path, tb) {
+        let mut decl = format!("(declare-fun {f} ({}) {})", sorts.join(" "), leaf.sort());
+        let app = if args.is_empty() {
+            f.clone()
+        } else {
+            format!("({f} {})", args.join(" "))
+        };
+        let fact = match &leaf {
+            Leaf::Scalar(t) => range(t, &app),
+            Leaf::Len(e, None) => Some(format!("(and (<= 0 {app}) (<= {app} {}))", len_max(e))),
+            Leaf::Elems(e) => range(e, &format!("(select {app} |r!k|)"))
+                .map(|r| format!("(forall ((|r!k| Int)) (! {r} :pattern ((select {app} |r!k|))))")),
+            _ => None,
+        };
+        if let Some(fact) = fact {
+            decl.push('\n');
+            decl.push_str(&if args.is_empty() {
+                format!("(assert {fact})")
+            } else {
+                format!(
+                    "(assert (forall ({}) (! {fact} :pattern ({app}))))",
+                    binders.join(" ")
+                )
+            });
+        }
+        out.push((f, decl));
+    }
+    out
+}
+
 fn field_index(t: &TypeKind, tb: &Tables, name: &str) -> usize {
     let at = struct_fields(t, tb)
         .and_then(|fs| fs.iter().position(|(n, _)| n == name))
@@ -2566,6 +2635,9 @@ fn growable(t: &TypeKind) -> bool {
 pub struct Enc<'p, 'q> {
     prog: &'q Prog<'p>,
     path: String,
+    /// The executable functions whose result symbol a specification this
+    /// proof sees names (`names_result`), once asked.
+    result_named: Option<BTreeSet<String>>,
     mod_path: String,
     /// The substitution of the type parameters of the definition whose text
     /// is being translated (a callee's contract, an instance's body) into
@@ -3776,6 +3848,7 @@ impl<'p, 'q> Enc<'p, 'q> {
             valid_decl: BTreeSet::new(),
             valid_depth: 0,
             valid_defs: Vec::new(),
+            result_named: None,
         }
     }
 
@@ -3861,6 +3934,55 @@ impl<'p, 'q> Enc<'p, 'q> {
             .map(|g| g.name.clone())
             .zip(targs.iter().map(|a| crate::check::subst(a, &self.tsub)))
             .collect()
+    }
+
+    /// The result symbol of executable function `target` applied to the
+    /// leaves `flat` of its arguments (ADR-0177), as a value of its result
+    /// type.
+    fn result_app(&self, target: &str, flat: &[String]) -> Val {
+        let apps: Vec<String> = result_funs(target, self.prog.t)
+            .into_iter()
+            .map(|(f, _)| {
+                if flat.is_empty() {
+                    f
+                } else {
+                    format!("({f} {})", flat.join(" "))
+                }
+            })
+            .collect();
+        let ret = self.prog.t.fns[target].ret.clone();
+        build(&ret, self.prog.t, &mut apps.into_iter())
+    }
+
+    /// Does a specification this definition's proof sees name the result
+    /// symbol of `target` (ADR-0177 decision 3)? The specifications are
+    /// the definition's own, the contracts of what it calls and the spec
+    /// fns it reveals: texts its proof key reads.
+    fn names_result(&mut self, target: &str) -> bool {
+        if self.result_named.is_none() {
+            let t = self.prog.t;
+            let (contract, rest) = &t.result_names;
+            let me = generic_of(&self.path).to_string();
+            let mut set = BTreeSet::new();
+            let mut add = |m: &BTreeMap<String, BTreeSet<String>>, p: &str| {
+                set.extend(m.get(generic_of(p)).into_iter().flatten().cloned());
+            };
+            add(contract, &me);
+            add(rest, &me);
+            for c in t.calls.get(&me).into_iter().flatten() {
+                add(contract, c);
+            }
+            if let Some(d) = self.prog.defs.get(&self.path) {
+                for s in self.prog.revealed(&self.path, d.f, &d.mod_path) {
+                    add(contract, &s);
+                    add(rest, &s);
+                }
+            }
+            self.result_named = Some(set);
+        }
+        self.result_named
+            .as_ref()
+            .is_some_and(|s| s.contains(target))
     }
 
     /// The spec fn a call names: an instance for a generic one.
@@ -4486,6 +4608,15 @@ impl<'p, 'q> Enc<'p, 'q> {
             ExprKind::Match { scrut, arms } => self.spec_match(scrut, arms, env, old),
             ExprKind::Call { path, args, .. } => {
                 let target = self.resolve(path, &self.spec_mod.clone());
+                if self.prog.t.fns[&target].kind == FnKind::Exec {
+                    // ADR-0177: the result symbol of an executable function.
+                    let mut flat = Vec::new();
+                    for a in args {
+                        let v = self.spec(a, env, old);
+                        flatten(&v, &mut flat);
+                    }
+                    return self.result_app(&target, &flat);
+                }
                 let target = self.spec_target(target, e.span);
                 let mut flat = Vec::new();
                 let mut argv = Vec::new();
@@ -7341,6 +7472,21 @@ impl<'p, 'q> Enc<'p, 'q> {
                 self.pc.push(g);
             }
         }
+        // ADR-0177 decision 3: the result is the function's result symbol
+        // at these arguments, where a specification the proof sees names it.
+        if f.kind == FnKind::Exec && self.names_result(&target) {
+            let mut flat = Vec::new();
+            for v in &argv {
+                flatten(v, &mut flat);
+            }
+            let named = self.result_app(&target, &flat);
+            let (mut a, mut b) = (Vec::new(), Vec::new());
+            flatten(&result, &mut a);
+            flatten(&named, &mut b);
+            for (x, y) in a.iter().zip(&b) {
+                self.pc.push(format!("(= {x} {y})"));
+            }
+        }
         result
     }
 }
@@ -8002,6 +8148,19 @@ impl<'p> Prog<'p> {
                     .join("\n");
                 (path.clone(), spec_key(path, self.t), decl)
             })
+            // The result symbols specifications name (ADR-0177).
+            .chain({
+                let (a, b) = &self.t.result_names;
+                let named: BTreeSet<&String> = a.values().chain(b.values()).flatten().collect();
+                named
+                    .into_iter()
+                    .flat_map(|p| {
+                        result_decls(p, self.t)
+                            .into_iter()
+                            .map(move |(f, decl)| (format!("{p}!r"), f, decl))
+                    })
+                    .collect::<Vec<_>>()
+            })
             .collect()
     }
 
@@ -8296,17 +8455,23 @@ pub(crate) fn contract_specs(p: &Program, t: &Tables, path: &str) -> BTreeSet<St
     out
 }
 
+/// The generic definition of an instance (`unit::f<i64>` is `unit::f`), or
+/// the path itself.
+fn generic_of(path: &str) -> &str {
+    match path.rfind("::") {
+        Some(i) if path.ends_with('>') => {
+            path[i + 2..].find('<').map_or(path, |j| &path[..i + 2 + j])
+        }
+        _ => path,
+    }
+}
+
 /// The spec fns definition `path` reveals: its default context (ADR-0095
 /// A1, `Tables::context`) and its `#[uses(..)]`.
 pub(crate) fn context_of(path: &str, f: &FnDef, mod_path: &str, t: &Tables) -> Vec<String> {
     let mut out: BTreeSet<String> = uses_of(f, mod_path, &t.fns).into_iter().collect();
     // An instance (`unit::f<i64>`) has its generic definition's context.
-    let generic = match path.rfind("::") {
-        Some(i) if path.ends_with('>') => {
-            path[i + 2..].find('<').map_or(path, |j| &path[..i + 2 + j])
-        }
-        _ => path,
-    };
+    let generic = generic_of(path);
     let ctx = t.context.get(path).or_else(|| t.context.get(generic));
     out.extend(ctx.into_iter().flatten().cloned());
     out.into_iter().collect()
@@ -9668,6 +9833,14 @@ fn verify_pass(
         .filter(|(_, d)| d.f.kind == FnKind::Spec && !d.inst)
         .map(|(p, _)| (p.clone(), sym(p)))
         .collect();
+    let result_syms: Vec<(String, String)> = {
+        let (a, b) = &t.result_names;
+        let named: BTreeSet<&String> = a.values().chain(b.values()).flatten().collect();
+        named
+            .into_iter()
+            .map(|p| (p.clone(), result_key(p)))
+            .collect()
+    };
     // One solver process serves every definition: each
     // obligation starts with `(reset)` and re-sends its whole base, options
     // included (ADR-0018 §1), so nothing carries over between obligations.
@@ -10135,6 +10308,18 @@ fn verify_pass(
             let hidden =
                 hidden_predicates(&spec_syms, &axioms, &format!("{q}{relevant}"), &d.mod_path);
             let hint: Vec<String> = hidden.iter().map(|(n, _)| n.clone()).collect();
+            // The executable functions whose result symbol the query holds
+            // (ADR-0177): unknown but for "equal arguments, equal results".
+            let results: Vec<String> = result_syms
+                .iter()
+                .filter(|(_, k)| q.contains(k.as_str()) || relevant.contains(k.as_str()))
+                .map(
+                    |(p, _)| match p.strip_prefix(&format!("{}::", d.mod_path)) {
+                        Some(local) if !local.contains("::") => local.to_string(),
+                        _ => p.clone(),
+                    },
+                )
+                .collect();
             // Only the spec fns the query mentions are declared: an unrelated spec fn does not change the query text.
             let used = needed_decls(&spec_decls, &dts, &format!("{relevant}{decls}\n{q}"));
             let base = format!("{prefix}{used}{relevant}{decls}");
@@ -10523,9 +10708,15 @@ fn verify_pass(
                             // under those (ADR-0161). A contract comparison
                             // says it in its own words.
                             let refining = REFINE.with(|r| r.borrow().is_some());
-                            if !cex.is_empty() && !hidden.is_empty() && !refining {
-                                let ticked: Vec<String> =
-                                    hint.iter().map(|h| format!("`{h}`")).collect();
+                            if !cex.is_empty()
+                                && (!hidden.is_empty() || !results.is_empty())
+                                && !refining
+                            {
+                                let ticked: Vec<String> = hint
+                                    .iter()
+                                    .map(|h| format!("`{h}`"))
+                                    .chain(results.iter().map(|r| format!("the result of `{r}`")))
+                                    .collect();
                                 msg.push_str(&format!(
                                     "; counterexample with {} unknown: {cex}",
                                     ticked.join(", ")
@@ -10545,6 +10736,7 @@ fn verify_pass(
                                 ));
                             }
                             let d = with_hint(Diag::new(o.code, o.span, msg), &hint, false);
+                            let d = with_results(d, &results);
                             // A slice off the boundaries (ADR-0050 §2): the guard that proves it.
                             diags.push(if d.fix.is_none() && o.code == "E0820" {
                                 d.fix(
@@ -11362,6 +11554,26 @@ fn no_inputs_help(code: &str) -> &'static str {
             "there is no input to show: it fails for the definition's own values or for values a loop or call left open; after a loop the prover knows only its invariants and after a call only the callee's `ensures`, so state there what this needs, or correct the claim"
         }
     }
+}
+
+/// The hint for a failure whose query holds result symbols (ADR-0177).
+fn with_results(d: Diag, results: &[String]) -> Diag {
+    if results.is_empty() {
+        return d;
+    }
+    let names = results
+        .iter()
+        .map(|r| format!("`{r}`"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let part = format!(
+        "of the result of executable {names} a proof knows only that equal arguments give equal results, and what an `ensures` it sees says; if the failure depends on the value, state it there"
+    );
+    let msg = match &d.fix {
+        Some(f) => format!("{}; also, {part}", f.message),
+        None => part,
+    };
+    d.fix(msg, None)
 }
 
 fn with_hint(d: Diag, hidden: &[String], nonlinear: bool) -> Diag {

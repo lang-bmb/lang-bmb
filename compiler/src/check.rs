@@ -960,6 +960,30 @@ pub fn struct_cycle(t: &TypeKind, adts: &BTreeMap<String, Adt>) -> bool {
     false
 }
 
+/// Why a specification cannot name the result of executable function `sig`
+/// (ADR-0177 decision 1), or `None` when it can.
+pub fn result_symbol_bar(sig: &FnSig) -> Option<&'static str> {
+    if sig.effect.contains(Effects::IO) {
+        Some("its effects include `io`")
+    } else if sig.effect.contains(Effects::NONDET) {
+        Some("its effects include `nondet`")
+    } else if sig.effect.contains(Effects::PANIC) {
+        Some("its effects include `panic`")
+    } else if sig
+        .params
+        .iter()
+        .any(|t| matches!(t, TypeKind::Ref { mutable: true, .. }))
+    {
+        Some("it takes a `&mut` parameter")
+    } else if sig.trait_of.is_some() {
+        Some("it is a trait's method")
+    } else if !sig.generics.is_empty() {
+        Some("it has type parameters or takes a function value")
+    } else {
+        None
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct FnSig {
     pub path: String,
@@ -1217,6 +1241,14 @@ pub struct Checker<'a> {
     imports: BTreeMap<String, BTreeMap<String, String>>,
     /// Exec-to-exec and spec-to-spec call edges, by path.
     calls: BTreeMap<String, BTreeSet<String>>,
+    /// The executable functions each definition's specifications name by
+    /// their result symbol (ADR-0177): in its contract, and elsewhere in it.
+    result_names: (
+        BTreeMap<String, BTreeSet<String>>,
+        BTreeMap<String, BTreeSet<String>>,
+    ),
+    /// Checking a clause of a contract (`requires`, `ensures`, `decreases`).
+    in_contract: bool,
     /// Per executable definition: its own effects and what its body needs
     /// (`Tables::effect_needs`).
     effect_needs: BTreeMap<String, (Effects, Effects)>,
@@ -2178,6 +2210,8 @@ impl<'a> Checker<'a> {
             adts: system_types(),
             imports: BTreeMap::new(),
             calls: BTreeMap::new(),
+            result_names: (BTreeMap::new(), BTreeMap::new()),
+            in_contract: false,
             types: BTreeMap::new(),
             open_lets: Vec::new(),
             consts: BTreeMap::new(),
@@ -2244,6 +2278,7 @@ impl<'a> Checker<'a> {
             may_untrusted,
             external: self.external.clone(),
             calls: self.calls.clone(),
+            result_names: self.result_names.clone(),
             context: BTreeMap::new(),
             effect_needs: self.effect_needs,
             consts: self.consts,
@@ -4927,7 +4962,9 @@ impl<'a> Checker<'a> {
             cx.reserved.insert(n.name.clone());
         }
         if let Some(d) = &f.decreases {
+            self.in_contract = true;
             let t = self.expr(&mut cx, d, None, Mode::Spec { allow_old: false });
+            self.in_contract = false;
             self.measure_type(&t, d.span);
         }
 
@@ -5330,7 +5367,9 @@ impl<'a> Checker<'a> {
 
     fn check_contract(&mut self, cx: &mut FnCtx, e: &Expr, ensures: bool) {
         let mode = Mode::Spec { allow_old: ensures };
+        self.in_contract = true;
         let t = self.expr(cx, e, Some(&TypeKind::Bool), mode);
+        self.in_contract = false;
         // A clause is a `bool` (found by the conformance suite: an integer clause reached the solver).
         self.expect_ty(&t, &TypeKind::Bool, e.span);
         let named = match &e.kind {
@@ -10786,13 +10825,32 @@ impl<'a> Checker<'a> {
                     "call it outside the `proof` block, or state the fact with a spec fn or a `proof fn`",
                 );
             }
-            (Mode::Spec { .. }, FnKind::Exec) => {
-                self.err(
-                    "E0504",
-                    span,
-                    format!("`{name}` is executable and cannot be called from a specification"),
-                );
-            }
+            (Mode::Spec { .. }, FnKind::Exec) => match result_symbol_bar(&sig) {
+                // ADR-0177: the call is the function's result symbol.
+                None => {
+                    let at = if self.in_contract {
+                        &mut self.result_names.0
+                    } else {
+                        &mut self.result_names.1
+                    };
+                    at.entry(cx.path.clone())
+                        .or_default()
+                        .insert(target.clone());
+                }
+                Some(why) => {
+                    self.diags.push(
+                        Diag::new(
+                            "E0504",
+                            span,
+                            format!("`{name}` is executable and cannot be called from a specification: {why}"),
+                        )
+                        .fix(
+                            "a specification names the result of an executable function only when its effects are within `alloc`, it takes no `&mut` parameter and no function value and it has no type parameter (ADR-0177); state the fact with a spec fn",
+                            None,
+                        ),
+                    );
+                }
+            },
             (Mode::Exec, FnKind::Exec) => {
                 cx.need(sig.effect, || format!("a call of `{name}`"));
                 if cx.effect.is_pure() && sig.effect.contains(Effects::IO) {
