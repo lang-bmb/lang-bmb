@@ -235,3 +235,4 @@ appears as (a), (b), (c), or as (i), (ii), (iii) where the record already used L
 | [0182](0182-what-a-read-shows-is-what-a-write-takes.md) | What a read shows is what a write takes, and `overview` shows the head of a summary | Accepted |
 | [0183](0183-candidate-surfaces-without-a-verdict-leave-the-port.md) | The candidate surfaces without a verdict leave the port, and their claims are closed without measurement | Accepted |
 | [0184](0184-the-door-of-the-trunk-is-the-incremental-gate.md) | The door of the trunk is the incremental gate on the merged edition | Accepted |
+| [0185](0185-the-round-trip-theorem-stands-by-13-assertions.md) | The round-trip theorem stands by 13 assertions, not 36 | Accepted |
