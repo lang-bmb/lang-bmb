@@ -1,0 +1,32 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cargo *)",
+      "Bash(rustc *)",
+      "Bash(rustup *)",
+      "Bash(scripts/*)",
+      "Bash(./scripts/*)",
+      "Bash(bash scripts/*)",
+      "Bash(python3 *)",
+      "Bash(./target/*)",
+      "Bash(target/*)",
+      "Bash(z3 *)",
+      "Bash(llc *)",
+      "Bash(opt *)",
+      "Bash(clang *)",
+      "Bash(git *)",
+      "Bash(gh api *)",
+      "Bash(ls *)",
+      "Bash(wc *)",
+      "Bash(diff *)",
+      "Bash(mkdir *)",
+      "Bash(timeout *)",
+      "Bash(nproc)"
+    ],
+    "deny": [
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git reset --hard origin/*)"
+    ]
+  }
+}
