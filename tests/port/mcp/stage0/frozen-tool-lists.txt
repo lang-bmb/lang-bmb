@@ -5,13 +5,13 @@ stop
 start ws --write-tool
 > {"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}
 stop
-start ws --write-tool --tool-docs
+start ws --write-tool
 > {"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}
 stop
-start ws --file-tools
+start ws
 > {"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}
 stop
-start ws --ast-tools
+start ws
 > {"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}
 stop
 tree

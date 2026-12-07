@@ -27,7 +27,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-STATES = ("Confirmed", "Refuted", "Deterministic evidence", "Measuring", "Pilot", "Not measured")
+STATES = ("Confirmed", "Refuted", "Deterministic evidence", "Measuring", "Pilot", "Not measured",
+          "Closed without measurement")
 NOW_MAX = 900
 
 

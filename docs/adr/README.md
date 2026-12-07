@@ -233,3 +233,4 @@ appears as (a), (b), (c), or as (i), (ii), (iii) where the record already used L
 | [0180](0180-functional-theorems-wait-for-the-specification-side.md) | Functional theorems are not a closing criterion of layer 9 until the specification side can carry them | Accepted |
 | [0181](0181-gate-d-the-economic-premise-was-not-shown.md) | Gate D: the economic premise was not shown, and the claims are narrowed | Accepted |
 | [0182](0182-what-a-read-shows-is-what-a-write-takes.md) | What a read shows is what a write takes, and `overview` shows the head of a summary | Accepted |
+| [0183](0183-candidate-surfaces-without-a-verdict-leave-the-port.md) | The candidate surfaces without a verdict leave the port, and their claims are closed without measurement | Accepted |

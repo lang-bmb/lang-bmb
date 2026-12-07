@@ -1104,54 +1104,6 @@ mod workspace {
         finish(program, sm, diags, problems.as_slice(), &before.hashes)
     }
 
-    #[summary("Replaces the workspace's files with now (stage0 plan_files: the file diff and JSON AST edit surfaces, ADR-0073): was and now are whole files named src/UNIT.bmb. As a transaction: the result must have no structural or type error, and each file must hold exactly the top-level unit its name says. Nothing is written; a commit carries the new normal-form files")]
-    #[effects(alloc)]
-    fn plan_files(was: &[lib::Input], now: &[lib::Input]) -> Planned {
-        let mut sm0: source::SourceMap = source::SourceMap { files: Vec::new() };
-        let mut diags0: diag::Diags = diag::Diags { items: Vec::new(), aliases: Vec::new() };
-        let mut before_program: ast::Program = ast::Program { mods: Vec::new() };
-        for i in 0..was.len()
-            invariant 0 <= i && i <= was.len(),
-        {
-            let p0: ast::Program = parse_into(&mut sm0, &mut diags0, was[i].name.as_str(), was[i].text.as_str());
-            ast::append::<ast::Mod>(&mut before_program.mods, p0.mods);
-        }
-        let before: Before = before_state(&before_program, &diags0);
-        let mut sm: source::SourceMap = source::SourceMap { files: Vec::new() };
-        let mut diags: diag::Diags = diag::Diags { items: Vec::new(), aliases: Vec::new() };
-        let mut program: ast::Program = ast::Program { mods: Vec::new() };
-        let mut problems: Vec<String> = Vec::new();
-        for j in 0..now.len()
-            invariant 0 <= j && j <= now.len(),
-        {
-            let parsed: ast::Program = parse_into(&mut sm, &mut diags, now[j].name.as_str(), now[j].text.as_str());
-            let unit: String = file_stem(now[j].name.as_str());
-            if !(parsed.mods.len() == 1 && parsed.mods[0].name.name == unit) && !diags.has_errors() {
-                let mut m: String = now[j].name.clone();
-                m.push_str(" must hold exactly one top-level unit, `mod ");
-                m.push_str(unit.as_str());
-                m.push_str("` (it holds ");
-                if parsed.mods.len() == 0 {
-                    m.push_str("none");
-                }
-                for u in 0..parsed.mods.len()
-                    invariant 0 <= u && u <= parsed.mods.len(),
-                {
-                    if u > 0 {
-                        m.push_str(", ");
-                    }
-                    m.push_str("`mod ");
-                    m.push_str(parsed.mods[u].name.name.as_str());
-                    m.push_str("`");
-                }
-                m.push_str(")");
-                problems.push(m);
-            }
-            ast::append::<ast::Mod>(&mut program.mods, parsed.mods);
-        }
-        finish(program, sm, diags, problems.as_slice(), &before.hashes)
-    }
-
     #[summary("The first n segments")]
     #[effects(alloc)]
     fn prefix(xs: &[String], n: usize) -> Vec<String> {
@@ -1297,36 +1249,6 @@ mod workspace {
             Ok(m) => { if m.is_symlink { return Err(types::cat2(p, " is a symbolic link; workspace files must be plain files and directories")); } Ok(()) },
             Err(e) => Ok(()),
         }
-    }
-
-    #[summary("The workspace files src/UNIT.bmb with names relative to the workspace (src/calc.bmb), in name order (stage0 relative_sources); none when the workspace has no src")]
-    #[effects(alloc, io, nondet)]
-    fn relative_sources(root: &str) -> Result<Vec<lib::Input>, String> {
-        let mut out: Vec<lib::Input> = Vec::new();
-        if !is_dir(src_dir(root).as_str()) {
-            return Ok(out);
-        }
-        let files: Vec<lib::Input> = read_dir_sources(root)?;
-        let mut names: Vec<String> = Vec::new();
-        for i in 0..files.len()
-            invariant 0 <= i && i <= files.len(),
-        {
-            let parts: Vec<String> = encode_terms::split(files[i].name.as_str(), 47);
-            let mut name: String = String::from("src/");
-            if parts.len() > 0 {
-                name.push_str(parts[parts.len() - 1].as_str());
-            }
-            names.push(name);
-        }
-        let ord: Vec<usize> = fmt::order(names.as_slice());
-        for o in 0..ord.len()
-            invariant 0 <= o && o <= ord.len(),
-        {
-            if ord[o] < files.len() && ord[o] < names.len() {
-                out.push(lib::Input { name: names[ord[o]].clone(), text: files[ord[o]].text.clone() });
-            }
-        }
-        Ok(out)
     }
 
     #[summary("Removes the item at segs (ADR-0074 §3): a constant, a function, a type with its impl blocks, a trait with its default bodies, an impl function (and the blocks of its type when it was the last of the first one). The error says why nothing was removed")]

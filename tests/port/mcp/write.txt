@@ -330,7 +330,7 @@ ids ws
 > {"jsonrpc":"2.0","id":51,"method":"tools/call","params":{"name":"query","arguments":{"name":"surface","args":["shapes::pick"]}}}
 stop
 # The same writes shown in the compact view, with the descriptions that name every item.
-start ws --write-tool --compact --item-docs --tool-docs
+start ws --write-tool --compact --item-docs
 > {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"write","arguments":{}}}
 > {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"write","arguments":{"unit":"shapes","code":"#[effects(pure)]\nfn two() -> bool {\n    2\n}"}}}
 > {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"write","arguments":{"unit":"shapes","code":"#[effects(pure)]\nfn inc(x: i64) -> (r: i64)\n    ensures r > x,\n{\n    x + 1\n}"}}}

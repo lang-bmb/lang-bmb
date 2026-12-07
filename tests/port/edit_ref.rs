@@ -1,8 +1,8 @@
 //! Differential test: the stage0 side of what only the MCP server reaches
-//! of the editing surfaces. `edit.bmb` does the same job with the port
-//! (`selfhost/ast_json.bmb`, `selfhost/udiff.bmb`, `selfhost/view.bmb`,
-//! `selfhost/workspace.bmb`); the cases `tree-*`, `udiff*`, `compact*` and
-//! `plan*` compare the two outputs (`tests/port/README.md`).
+//! of the editing surfaces. The port has only the compact view of them
+//! (ADR-0183): `edit.bmb` runs `compact` with `selfhost/view.bmb`, and the
+//! cases `compact*` compare the two outputs (`tests/port/README.md`). No
+//! case runs the other commands below.
 //!
 //! | Arguments | What runs | What is printed |
 //! | --- | --- | --- |

@@ -575,23 +575,6 @@ mod uses_fill {
         trials
     }
 
-    #[summary("One row of the report per definition the search tried (proved, or not found after a verification), each as the value of `uses_search`: what a verify or write response adds (stage0 tried_rows)")]
-    #[effects(alloc)]
-    fn tried_rows(out: &Output, original: &[lib::Input]) -> String {
-        let mut text: String = String::new();
-        for i in 0..out.rows.len()
-            invariant 0 <= i && i <= out.rows.len(),
-        {
-            if out.rows[i].status == 0 || out.rows[i].status == 2 && out.rows[i].verifications > 0 {
-                let line: String = row_text(&out.rows[i]);
-                text.push_str("{\"uses_search\":");
-                text.push_str(lexer::cut(line.as_str(), 0, line.len().saturating_sub(1)).as_str());
-                text.push_str("}\n");
-            }
-        }
-        text
-    }
-
     #[summary("Adds the functions of unit m and of the units in it to out by full path, the units first; the first definition of a path stays (stage0 walk). f is the remaining depth")]
     #[effects(alloc)]
     fn walk(m: &ast::Mod, prefix: &str, out: &mut table::Table<Target>, f: usize) -> ()

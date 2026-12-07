@@ -14,6 +14,7 @@ Benchmarks, harnesses, frozen task sets, result rows and the full reports are in
 | Measuring | A formal measurement is under way or holds only at part of its range |
 | Pilot | Early runs only; not used for claims |
 | Not measured | No data. No estimate is given |
+| Closed without measurement | No data, and the measurement will not be run: neither confirmed nor refuted (ADR-0183) |
 
 - **Models.** Claims are judged with `claude-sonnet-5-5` ("sonnet") and reported alongside `qwen3.8-27b` ("qwen", repeated three times where the difference is inside variation).
 - **Arms.** "BMB" is the BMB program with the compiler's tools (map, definition-level read and write, proof gate). "Rust" is the same program in Rust with file tools, `cargo build` and `cargo test`. "Verus" is the original Verus task.
@@ -30,7 +31,8 @@ Benchmarks, harnesses, frozen task sets, result rows and the full reports are in
 | Deterministic evidence | 9 | H-STABLE, H-MAINT, H-ID, H-PAR, H-VIEW, H-COMMUTE, H-COMPAT, H-AMORT, H-TRUNK |
 | Measuring | 3 | H-GAME, H-ENCAP, H-COMPREHEND |
 | Pilot | 5 | H-SPEC, H-ORACLE, H-FAMILIAR, H-NAME, H-GRAIN |
-| Not measured | 14 | the rest |
+| Not measured | 10 | the rest |
+| Closed without measurement | 4 | H-EDIT, H-UNDECIDE, H-PROBE, H-HISTORY |
 
 What this adds up to: the results the language produces are shown (speed, size, a gate that was not gamed, edits that stay local, understanding a large codebase at a fraction of the tokens). The economic claim, that an agent reaches the same result in BMB at no more total cost than in Rust with tests, was judged at gate D and not shown ([ADR-0181](adr/0181-gate-d-the-economic-premise-was-not-shown.md)): histories of changes on the compiler twins cost 1.65 times Rust's tokens and as many ended unfinished on both sides. The cost of writing is accepted by design; of what could offset it, the cumulative verification cost is below Rust with test selection and caching on generated histories (H-AMORT), and writing less as the codebase grows is not measured (H-REUSE).
 
@@ -97,13 +99,13 @@ If one of these is refuted, a default of the tools changes.
 | --- | --- | --- |
 | **H-VIEW** The normal-form, Rust-shaped projection gives the most success per token | Deterministic evidence (partial) | Minimal whitespace saves 13 to 15% of tokens for the same program; a projection without bodies is 0.44 to 0.59 times the code. Success not measured |
 | **H-GRAIN** Editing by definition costs the fewest total tokens | Pilot (partial) | One write per definition against multi-call transactions, same success: cost −22% to −31%, turns −40% |
-| **H-EDIT** A structural address with text content beats file diffs and JSON syntax-tree patches | Not measured | Three surfaces frozen over the same tasks |
+| **H-EDIT** A structural address with text content beats file diffs and JSON syntax-tree patches | Closed without measurement | Three surfaces frozen over the same tasks. The self-hosted compiler carries only the first (ADR-0183) |
 | **H-UNIT** A derived table of contents serves navigation as well as declared units | Not measured | |
 | **H-REPAIR** Counterexamples and fix suggestions in diagnostics reduce repair iterations | Refuted (qwen, one run) | Rejected commits and failed proofs per successful session: 1.26 with them, 0.88 without; the difference sits in one task |
 | **H-SMALL** Better tools and diagnostics narrow the gap between weak and strong models | Not measured | |
-| **H-UNDECIDE** Adding decision information to an undecided response reduces tokens per success | Not measured | In one set, 88% of sonnet's tokens went to nine sessions that received an undecided response |
-| **H-PROBE** A batch probe of candidate invariants that commits nothing reduces tokens per success | Not measured | |
-| **H-HISTORY** Starting each request as a new conversation with a one-line history keeps success and reduces tokens | Not measured | Estimated upper bound 0.34 times |
+| **H-UNDECIDE** Adding decision information to an undecided response reduces tokens per success | Closed without measurement | In one set, 88% of sonnet's tokens went to nine sessions that received an undecided response |
+| **H-PROBE** A batch probe of candidate invariants that commits nothing reduces tokens per success | Closed without measurement | |
+| **H-HISTORY** Starting each request as a new conversation with a one-line history keeps success and reduces tokens | Closed without measurement | Estimated upper bound 0.34 times |
 
 ## What changed a verdict
 

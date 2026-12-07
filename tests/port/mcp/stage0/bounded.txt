@@ -14,7 +14,7 @@ start ws --bounded
 > {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"query","arguments":{"name":"overview"}}}
 > {"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"query","arguments":{"name":"units","offset":-1}}}
 stop
-start ws --bounded-16k
+start ws --bounded
 > {"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}
 > {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"query","arguments":{"name":"units","offset":0}}}
 > {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"query","arguments":{"name":"units","offset":1}}}

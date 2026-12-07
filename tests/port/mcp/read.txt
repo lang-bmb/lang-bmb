@@ -1,7 +1,7 @@
 # The read tools on a workspace made of two corpus programs (tests/run/method_order.bmb and
 # tests/verify/pass/structs.bmb): every query with and without its arguments and each refusal of a query, the arguments
-# of the tool missing or of another type, every level of the map; then the same under --compact, under --bounded and
-# --bounded-16k with every form of `offset` and `limit`, and under --stats, where a file changed by another writer is
+# of the tool missing or of another type, every level of the map; then the same under --compact, under --bounded
+# with every form of `offset` and `limit`, and under --stats, where a file changed by another writer is
 # parsed again and the others are not. Then the workspace in the states a read can find it in: a source file that does
 # not parse, one that does not check, one that is not UTF-8, a directory named as a source, `src` a file, no `src`.
 sh "$bmb0" import ws "$root/tests/run/method_order.bmb" "$root/tests/verify/pass/structs.bmb"
@@ -239,7 +239,7 @@ start ws --bounded
 > {"jsonrpc":"2.0","id":50,"method":"tools/call","params":{"name":"verify","arguments":{"offset":-1}}}
 > {"jsonrpc":"2.0","id":51,"method":"tools/call","params":{"name":"tx_begin","arguments":{"limit":"x"}}}
 stop
-start ws --bounded-16k --compact
+start ws --bounded --compact
 > {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"query","arguments":{"name":"units"}}}
 > {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"map","arguments":{"level":"L1"}}}
 > {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"query","arguments":{"name":"units","offset":0}}}
@@ -292,7 +292,7 @@ start ws --bounded-16k --compact
 > {"jsonrpc":"2.0","id":50,"method":"tools/call","params":{"name":"verify","arguments":{"offset":-1}}}
 > {"jsonrpc":"2.0","id":51,"method":"tools/call","params":{"name":"tx_begin","arguments":{"limit":"x"}}}
 stop
-start ws --bounded --bounded-16k
+start ws --bounded
 > {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"query","arguments":{"name":"units"}}}
 > {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"map","arguments":{"level":"L1","offset":5}}}
 stop
@@ -337,7 +337,7 @@ sh rm ws/src/bad.bmb
 stop
 # Sources that cannot be read.
 sh printf 'mod \377' > ws/src/raw.bmb
-start ws --file-tools --ast-tools --write-tool --probe-tool
+start ws --write-tool
 > {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"query","arguments":{"name":"units"}}}
 > {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"map","arguments":{"level":"L0"}}}
 > {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"verify"}}
@@ -353,7 +353,7 @@ start ws --file-tools --ast-tools --write-tool --probe-tool
 > {"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"probe","arguments":{"def":"geo::pick","candidates":["true"]}}}
 stop
 sh rm ws/src/raw.bmb && mkdir ws/src/dir.bmb
-start ws --file-tools --ast-tools --write-tool --probe-tool
+start ws --write-tool
 > {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"query","arguments":{"name":"units"}}}
 > {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"map","arguments":{"level":"L0"}}}
 > {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"verify"}}
@@ -369,7 +369,7 @@ start ws --file-tools --ast-tools --write-tool --probe-tool
 > {"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"probe","arguments":{"def":"geo::pick","candidates":["true"]}}}
 stop
 sh rmdir ws/src/dir.bmb && mkdir filed empty && echo x > filed/src
-start filed --file-tools --ast-tools --write-tool --probe-tool
+start filed --write-tool
 > {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"query","arguments":{"name":"units"}}}
 > {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"map","arguments":{"level":"L0"}}}
 > {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"verify"}}
@@ -384,7 +384,7 @@ start filed --file-tools --ast-tools --write-tool --probe-tool
 > {"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"edit_ast","arguments":{"patch":[]}}}
 > {"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"probe","arguments":{"def":"geo::pick","candidates":["true"]}}}
 stop
-start empty --file-tools --ast-tools --write-tool --probe-tool --stats
+start empty --write-tool --stats
 > {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"query","arguments":{"name":"units"}}}
 > {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"map","arguments":{"level":"L0"}}}
 > {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"verify"}}

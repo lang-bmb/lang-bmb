@@ -1,7 +1,7 @@
 # `build`: a name that is missing, of another type or no plain file name, a workspace that is fully proved and has a
 # `main` (tests/run/swap.bmb; the executable is run), one whose proofs fail (with tests/verify/fail/loops.bmb beside
 # it), one without a `main` (tests/verify/pass/search.bmb), one that does not check, an empty one, `target` a file;
-# built again from the caches, under --compact, and under --undecided-info.
+# built again from the caches and under --compact.
 sh "$bmb0" import ws "$root/tests/run/swap.bmb"
 start ws
 > {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"build"}}
@@ -28,7 +28,7 @@ start ws --compact --stats
 > {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"build","arguments":{"name":"compact"}}}
 > {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"build","arguments":{"name":".x"}}}
 stop
-start ws --undecided-info
+start ws
 > {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"build","arguments":{"name":"bounded"}}}
 stop
 sh rm -r ws/target && echo x > ws/target
@@ -40,7 +40,7 @@ sh rm ws/target && "$bmb0" import fails "$root/tests/run/swap.bmb" "$root/tests/
 start fails
 > {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"build","arguments":{"name":"x"}}}
 stop
-start fails --compact --ast-tools
+start fails --compact
 > {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"build","arguments":{"name":"x"}}}
 stop
 sh "$bmb0" import nomain "$root/tests/verify/pass/search.bmb"

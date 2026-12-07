@@ -1,7 +1,0 @@
---- a/x
-+++ b/x
-@@ -1 +1 @@
--a
-+A
-
-Signed-off-by: someone

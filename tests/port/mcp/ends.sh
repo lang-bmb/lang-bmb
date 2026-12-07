@@ -36,7 +36,7 @@ echo "$ping" | "$bmb" mcp --compact
 echo "exit $?"
 printf '%s\n%s\n%s\n%s\n' "$begin" "$unit" "$commit" "$units" | "$bmb" mcp --compact
 echo "exit $?"
-printf '%s\n%s\n' "$ping" "$units" | "$bmb" mcp --write-tool --compact --tool-docs --file-tools --ast-tools --item-docs --stats --undecided-info --probe-tool --rename-ops --bounded --bounded-16k ws
+printf '%s\n%s\n' "$ping" "$units" | "$bmb" mcp --write-tool --compact --item-docs --stats --rename-ops --bounded ws
 echo "exit $?"
 printf '%s\n%s\n' "$ping" "$units" | "$bmb" mcp --stats --stats --compact --compact ws
 echo "exit $?"

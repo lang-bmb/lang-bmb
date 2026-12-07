@@ -1,10 +1,7 @@
 #[summary("The MCP server over standard input and output (port of stage0 compiler/src/mcp.rs and of FrontCache of lib.rs): `bmb mcp`. JSON-RPC 2.0, one message per line. The tools read the workspace through the maps and write it through transactions, unified diffs or JSON Patches; every flag of stage0 is here (FLAGS). The front-end results of the last call are kept: every call reads the workspace files again, an unchanged file is not parsed again and an unchanged program is neither checked nor indexed again")]
 mod mcp {
-    #[summary("A place where two trees differ: its pointer and what the second tree has there")]
-    struct Diff { at: String, got: json::Value }
-
-    #[summary("What the server was started with (stage0 Server's switches): the one-call write tool, the compact view of results, tool descriptions that document the tools on their own, the file diff and the JSON AST edit surfaces, descriptions that name every item, the counts of the front-end cache after each reply, the bounded search and the #[uses] search in verify and write, the probe tool, the rename and expect operations, and the window of a query or map result with its budget in bytes")]
-    struct Flags { write_tool: bool, compact: bool, tool_docs: bool, file_tools: bool, ast_tools: bool, item_docs: bool, stats: bool, undecided_info: bool, probe_tool: bool, rename_ops: bool, bounded: bool, budget: usize }
+    #[summary("What the server was started with (stage0 Server's switches): the one-call write tool, the compact view of results, descriptions that name every item, the counts of the front-end cache after each reply, the rename and expect operations, and the window of a query or map result with its budget in bytes. The port does not take the switches of stage0 that no measurement chose: --tool-docs, --file-tools, --ast-tools, --undecided-info, --probe-tool, --bounded-16k")]
+    struct Flags { write_tool: bool, compact: bool, item_docs: bool, stats: bool, rename_ops: bool, bounded: bool, budget: usize }
 
     #[summary("Front-end results kept between calls (stage0 FrontCache; the index itself is held beside it): the files as last read and parsed, the checked program of them, whether the map index of that program is built, and what the cache did so far: files parsed, files whose syntax tree was reused, checker runs and builds of the map index")]
     struct Front { files: Vec<ParsedFile>, fe: Option<Loaded>, indexed: bool, parsed: usize, reused: usize, checks: usize, indexes: usize }
@@ -14,9 +11,6 @@ mod mcp {
 
     #[summary("One workspace file as last read and parsed (stage0 ParsedFile): its top-level units, its lexer and parser diagnostics and the input aliases its parser took")]
     struct ParsedFile { name: String, text: String, mods: Vec<ast::Mod>, diags: Vec<diag::Diag>, aliases: Vec<diag::Diag> }
-
-    #[summary("A path taken apart: whether it ends in a name, the bytes of that name, and where the path of its directory ends")]
-    struct Parts { dir_end: usize, from: usize, to: usize, found: bool }
 
     #[summary("An open transaction (stage0 Tx): its operations and the workspace files at tx_begin, which a commit compares with the files then")]
     struct Tx { id: u64, ops: Vec<workspace::Op>, base: Vec<lib::Input> }
@@ -36,88 +30,6 @@ mod mcp {
         kv.push(member(name, json::Value::Object(p)));
     }
 
-    #[summary("The byte after the character that starts at i")]
-    #[effects(pure)]
-    fn after_char(b: &[u8], i: usize) -> (r: usize)
-        requires i < b.len(),
-        ensures i < r && r <= b.len(),
-    {
-        let mut j: usize = i + 1;
-        while j < b.len() && b[j] >= 128 && b[j] < 192
-            invariant i < j && j <= b.len(),
-            decreases b.len() - j,
-        {
-            j = j + 1;
-        }
-        j
-    }
-
-    #[summary("The files after diff (stage0 apply_diff): every file it names exists or is created by it, each at most once; a file left empty is removed. The error is stage0's message")]
-    #[effects(alloc)]
-    fn apply_diff(was_files: &[lib::Input], diff: &str) -> Result<Vec<lib::Input>, String> {
-        let patches: Vec<udiff::FilePatch> = udiff::parse(diff)?;
-        if patches.len() == 0 {
-            return Err(String::from("no file in the diff: each file starts with `--- a/src/UNIT.bmb` and `+++ b/src/UNIT.bmb`"));
-        }
-        let mut files: Vec<lib::Input> = Vec::new();
-        for i in 0..was_files.len()
-            invariant 0 <= i && i <= was_files.len(),
-        {
-            put_file(&mut files, was_files[i].name.as_str(), Some(was_files[i].text.clone()));
-        }
-        let mut seen: Vec<String> = Vec::new();
-        for k in 0..patches.len()
-            invariant 0 <= k && k <= patches.len(),
-        {
-            let old_name: Option<String> = match &patches[k].old_path {
-                None => None,
-                Some(op) => Some(file_name(op.as_str())?),
-            };
-            let new_name: Option<String> = match &patches[k].new_path {
-                None => None,
-                Some(np) => Some(file_name(np.as_str())?),
-            };
-            let name: String = match &new_name {
-                None => { match &old_name { None => { return Err(String::from("`--- /dev/null` with `+++ /dev/null`")); }, Some(a0) => a0.clone(), } },
-                Some(b) => { match &old_name { None => {}, Some(a) => { if a != b { return Err(types::cat5("`--- ", a.as_str(), "` and `+++ ", b.as_str(), "` name different files; a diff edits files in place")); } }, } b.clone() },
-            };
-            if types::has(seen.as_slice(), name.as_str()) {
-                return Err(types::cat2(name.as_str(), " appears twice; put all its hunks under one `---`/`+++` pair"));
-            }
-            seen.push(name.clone());
-            let was: Option<String> = text_of(files.as_slice(), name.as_str());
-            let text: String = match &old_name {
-                None => { match &was { None => String::new(), Some(t0) => { return Err(types::cat2(name.as_str(), " already exists")); }, } },
-                Some(o) => { match &was { None => { return Err(types::cat2(name.as_str(), " does not exist (create it with `--- /dev/null`)")); }, Some(t1) => t1.clone(), } },
-            };
-            let after: String = match udiff::apply(text.as_str(), patches[k].hunks.as_slice()) {
-                Ok(done) => done,
-                Err(e) => { return Err(types::cat3(name.as_str(), ": ", e.as_str())); },
-            };
-            let gone: bool = match &new_name {
-                None => true,
-                Some(kept) => fmt::trim(after.as_str()).len() == 0,
-            };
-            if gone {
-                put_file(&mut files, name.as_str(), None);
-            } else {
-                put_file(&mut files, name.as_str(), Some(after));
-            }
-        }
-        Ok(files)
-    }
-
-    #[summary("The workspace as a JSON syntax tree (stage0 ast_doc); the error is the syntax diagnostics and a line that says the files do not parse")]
-    #[effects(alloc, io, nondet)]
-    fn ast_doc(root: &str) -> Result<json::Value, String> {
-        let files: Vec<lib::Input> = workspace::relative_sources(root)?;
-        let parsed: workspace::Parsed = workspace::parse_files(files.as_slice());
-        if parsed.diags.has_errors() {
-            return Err(types::cat2(parsed.diags.to_jsonl(&parsed.sm).as_str(), "the workspace files do not parse"));
-        }
-        ast_json::export(&parsed.program)
-    }
-
     #[summary("Runs one tool (stage0 Server::call): Ok is a normal result, Err a tool error. The directories the tools read and write must not lead outside the workspace, so a link in place of one is refused first")]
     #[effects(alloc, io, nondet)]
     fn call(root: &str, fl: &Flags, txs: &mut Txs, front: &mut Front, idn: &mut map::Idents, pr: &mut fmt::Printer, ix: &mut map::Index, name: &str, a: &json::Value) -> Result<String, String> {
@@ -130,43 +42,19 @@ mod mcp {
         if name == "map" {
             return tool_map(root, fl, front, idn, pr, ix, a);
         }
-        if name == "probe" && fl.probe_tool {
-            return tool_probe(root, fl, a);
-        }
         if name == "verify" {
             load(root, front)?;
             let out: lib::Proved = verify(root, fl, front);
-            let text: String = positions(root, fl, out.output)?;
-            let shown: String = with_uses_search(root, fl, text, out.ok)?;
             if out.ok {
-                return Ok(shown);
+                return Ok(out.output);
             }
-            return Err(shown);
+            return Err(out.output);
         }
         if name == "build" {
             return tool_build(root, fl, front, idn, pr, ix, a);
         }
         if name == "write" && fl.write_tool {
             return tool_write(root, fl, front, idn, pr, ix, a);
-        }
-        if name == "read_file" && fl.file_tools {
-            return tool_read_file(root, a);
-        }
-        if name == "edit_file" && fl.file_tools {
-            return tool_edit_file(root, fl, front, idn, pr, ix, a);
-        }
-        if name == "read_ast" && fl.ast_tools {
-            let path: String = match json::get_str(a, "path") {
-                None => String::new(),
-                Some(p) => p,
-            };
-            let segs: Vec<String> = ast_json::pointer(path.as_str())?;
-            let doc: json::Value = ast_doc(root)?;
-            let at: json::Value = ast_json::resolve(&doc, segs.as_slice())?;
-            return Ok(json::to_json(&at));
-        }
-        if name == "edit_ast" && fl.ast_tools {
-            return tool_edit_ast(root, fl, front, idn, pr, ix, a);
         }
         if name == "tx_begin" {
             if txs.open.len() >= 64 {
@@ -246,32 +134,6 @@ mod mcp {
         }
     }
 
-    #[summary("A file path as the file diff surface names files (stage0 file_name): src/UNIT.bmb, from that, a/src/UNIT.bmb, UNIT.bmb or a path ending in /src/UNIT.bmb. The path is taken apart as Rust's Path does it: the last component that is a name, without the empty and `.` components before it")]
-    #[effects(alloc)]
-    fn file_name(path: &str) -> Result<String, String> {
-        let pp: Parts = parts(path.as_bytes());
-        let end: usize = pp.dir_end;
-        let from: usize = pp.from;
-        let to: usize = pp.to;
-        let found: bool = pp.found;
-        let dir: String = lexer::cut(path, 0, end);
-        let file: String = lexer::cut(path, from, to);
-        let mut dot_at: usize = 0;
-        for k in 0..file.len()
-            invariant 0 <= k && k <= file.len(), dot_at <= k,
-        {
-            if file.as_bytes()[k] == 46 {
-                dot_at = k;
-            }
-        }
-        let stem: String = lexer::cut(file.as_str(), 0, dot_at);
-        let ok_dir: bool = dir.len() == 0 || dir == "src" || std::str::ends_with(dir.as_str(), "/src");
-        if found && dot_at > 0 && ok_dir && lexer::cut(file.as_str(), dot_at + 1, file.len()) == "bmb" && workspace::is_ident(stem.as_str()) {
-            return Ok(types::cat3("src/", stem.as_str(), ".bmb"));
-        }
-        Err(types::cat3("`", path, "` is not a workspace file: files are src/UNIT.bmb, one per top-level unit"))
-    }
-
     #[summary("The workspace files as the tools read them (stage0 Server::files): none when the workspace has no src")]
     #[effects(alloc, io, nondet)]
     fn files(root: &str) -> Result<Vec<lib::Input>, String> {
@@ -282,38 +144,16 @@ mod mcp {
         }
     }
 
-    #[summary("The first place, in document order, where got differs from want (stage0 first_difference): its pointer and what got has there. An object that has a part only one side has is the place itself. f is fuel above the depth of the values")]
-    #[effects(alloc)]
-    fn first_difference(want: &json::Value, got: &json::Value, at: &mut Vec<String>, f: usize) -> Option<Diff>
-        decreases f,
-    {
-        if f == 0 {
-            return None;
-        }
-        match members(want) {
-            None => {},
-            Some(a) => { match members(got) { None => {}, Some(b) => { let mut lone: bool = false; for i in 0..a.len() invariant 0 <= i && i <= a.len(), { if !view::has(b.as_slice(), a[i].key.as_str()) { lone = true; } } for j in 0..b.len() invariant 0 <= j && j <= b.len(), { if !view::has(a.as_slice(), b[j].key.as_str()) { lone = true; } } if lone { return Some(Diff { at: here(at.as_slice()), got: got.clone() }); } for k in 0..a.len() invariant 0 <= k && k <= a.len(), { match json::get(got, a[k].key.as_str()) { None => { return None; }, Some(other) => { at.push(a[k].key.clone()); let d: Option<Diff> = first_difference(&a[k].value, &other, at, f - 1); let popped: Option<String> = at.pop(); if is_diff(&d) { return d; } }, } } return None; }, } },
-        }
-        match elements(want) {
-            None => {},
-            Some(xs) => { match elements(got) { None => {}, Some(ys) => { if xs.len() == ys.len() { for e in 0..xs.len() invariant 0 <= e && e <= xs.len(), xs.len() == ys.len(), { let mut seg: String = String::new(); std::num::push_u64(&mut seg, e as u64); at.push(seg); let d2: Option<Diff> = first_difference(&xs[e], &ys[e], at, f - 1); let popped2: Option<String> = at.pop(); if is_diff(&d2) { return d2; } } return None; } }, } },
-        }
-        if ast_json::same(want, got, 1000000000) {
-            return None;
-        }
-        Some(Diff { at: here(at.as_slice()), got: got.clone() })
-    }
-
-    #[summary("The flags `bmb mcp` takes before the workspace directory (stage0 FLAGS)")]
+    #[summary("The flags `bmb mcp` takes before the workspace directory (those of stage0 FLAGS that the port keeps)")]
     #[effects(alloc)]
     fn flag_names() -> Vec<String> {
-        encode_terms::split("--write-tool,--compact,--tool-docs,--file-tools,--ast-tools,--item-docs,--stats,--undecided-info,--probe-tool,--rename-ops,--bounded,--bounded-16k", 44)
+        encode_terms::split("--write-tool,--compact,--item-docs,--stats,--rename-ops,--bounded", 44)
     }
 
-    #[summary("The switches the flags given set (stage0 serve): --bounded-16k is the window of --bounded at half the budget")]
+    #[summary("The switches the flags given set (stage0 serve)")]
     #[effects(pure)]
     fn flags_of(given: &[String]) -> Flags {
-        let mut fl: Flags = Flags { write_tool: false, compact: false, tool_docs: false, file_tools: false, ast_tools: false, item_docs: false, stats: false, undecided_info: false, probe_tool: false, rename_ops: false, bounded: false, budget: 32768 };
+        let mut fl: Flags = Flags { write_tool: false, compact: false, item_docs: false, stats: false, rename_ops: false, bounded: false, budget: 32768 };
         for i in 0..given.len()
             invariant 0 <= i && i <= given.len(),
         {
@@ -323,26 +163,11 @@ mod mcp {
             if given[i] == "--compact" {
                 fl.compact = true;
             }
-            if given[i] == "--tool-docs" {
-                fl.tool_docs = true;
-            }
-            if given[i] == "--file-tools" {
-                fl.file_tools = true;
-            }
-            if given[i] == "--ast-tools" {
-                fl.ast_tools = true;
-            }
             if given[i] == "--item-docs" {
                 fl.item_docs = true;
             }
             if given[i] == "--stats" {
                 fl.stats = true;
-            }
-            if given[i] == "--undecided-info" {
-                fl.undecided_info = true;
-            }
-            if given[i] == "--probe-tool" {
-                fl.probe_tool = true;
             }
             if given[i] == "--rename-ops" {
                 fl.rename_ops = true;
@@ -350,10 +175,6 @@ mod mcp {
             if given[i] == "--bounded" {
                 fl.bounded = true;
             }
-        }
-        if types::has(given, "--bounded-16k") {
-            fl.bounded = true;
-            fl.budget = 16384;
         }
         fl
     }
@@ -422,31 +243,6 @@ mod mcp {
         Some(json::Value::Object(reply))
     }
 
-    #[summary("The pointer of the place at the segments, `/` for the document itself (the place of stage0 first_difference)")]
-    #[effects(alloc)]
-    fn here(at: &[String]) -> String {
-        if at.len() == 0 {
-            return String::from("/");
-        }
-        let mut p: String = String::new();
-        for i in 0..at.len()
-            invariant 0 <= i && i <= at.len(),
-        {
-            p.push_str("/");
-            p.push_str(ast_json::escape(at[i].as_str()).as_str());
-        }
-        p
-    }
-
-    #[summary("Whether there is a difference")]
-    #[effects(pure)]
-    fn is_diff(d: &Option<Diff>) -> bool {
-        match d {
-            None => false,
-            Some(x) => true,
-        }
-    }
-
     #[summary("Whether the front end has a program")]
     #[effects(pure)]
     fn is_loaded(fe: &Option<Loaded>) -> bool {
@@ -478,87 +274,12 @@ mod mcp {
         }
     }
 
-    #[summary("Where the last component of b[before..end] starts: after its last separator, before when it has none (Rust's parse_next_component_back)")]
-    #[effects(pure)]
-    fn last_start(b: &[u8], before: usize, end: usize) -> (r: usize)
-        requires before <= end, end <= b.len(),
-        ensures before <= r && r <= end,
-    {
-        let mut j: usize = end;
-        while j > before && b[j - 1] != 47
-            invariant before <= j && j <= end,
-            decreases j,
-        {
-            j = j - 1;
-        }
-        j
-    }
-
     #[summary("Reads the workspace and brings the front-end results up to date (stage0 Server::load)")]
     #[effects(alloc, io, nondet)]
     fn load(root: &str, front: &mut Front) -> Result<(), String> {
         let read: Vec<lib::Input> = files(root)?;
         update(front, read.as_slice());
         Ok(())
-    }
-
-    #[summary("Diagnostics (JSONL) with each position in files replaced by `at`, the JSON Pointer of the innermost syntax-tree node that holds it (stage0 locate). Rows whose position is in no node keep it")]
-    #[effects(alloc)]
-    fn locate(files: &[lib::Input], jsonl: &str) -> String {
-        let parsed: workspace::Parsed = workspace::parse_files(files);
-        let mut spans: Vec<ast_json::Mark> = Vec::new();
-        match ast_json::export_spans(&parsed.program, &mut spans) {
-            Ok(doc) => {},
-            Err(e) => { return String::from(jsonl); },
-        }
-        let rows: Vec<String> = cache::lines_of(jsonl);
-        let mut out: String = String::new();
-        for i in 0..rows.len()
-            invariant 0 <= i && i <= rows.len(),
-        {
-            match located(files, spans.as_slice(), rows[i].as_str()) {
-                None => out.push_str(rows[i].as_str()),
-                Some(t) => out.push_str(t.as_str()),
-            }
-            out.push_str("\n");
-        }
-        out
-    }
-
-    #[summary("One row of diagnostics with its position replaced by `at` (the closure of stage0 locate); None for a row that is no object, names no file of files, has no whole position or one that is in no node")]
-    #[effects(alloc)]
-    fn located(files: &[lib::Input], spans: &[ast_json::Mark], row: &str) -> Option<String> {
-        let v: json::Value = match json::parse(row) {
-            Ok(read) => read,
-            Err(e) => { return None; },
-        };
-        let name: String = json::get_str(&v, "file")?;
-        let mut file: usize = files.len();
-        for i in 0..files.len()
-            invariant 0 <= i && i <= files.len(), file <= files.len(),
-        {
-            if files[i].name == name {
-                file = i;
-            }
-        }
-        if file >= files.len() || file >= 4294967295 {
-            return None;
-        }
-        let lo: u32 = offset(files[file].text.as_bytes(), num_of(&v, "line")?, num_of(&v, "col")?)?;
-        let hi: u32 = offset(files[file].text.as_bytes(), num_of(&v, "end_line")?, num_of(&v, "end_col")?)?;
-        let p: String = ast_json::node_at(spans, file as u32, lo, hi)?;
-        let kv: Vec<json::Member> = members(&v)?;
-        let mut out: Vec<json::Member> = Vec::new();
-        for k in 0..kv.len()
-            invariant 0 <= k && k <= kv.len(),
-        {
-            if kv[k].key == "file" {
-                out.push(member("at", json::Value::Str(p.clone())));
-            } else if !(kv[k].key == "line" || kv[k].key == "col" || kv[k].key == "end_line" || kv[k].key == "end_col") {
-                out.push(json::Member { key: kv[k].key.clone(), value: kv[k].value.clone() });
-            }
-        }
-        Some(json::to_json(&json::Value::Object(out)))
     }
 
     #[summary("One member of an object")]
@@ -617,37 +338,6 @@ mod mcp {
         json::Value::Object(kv)
     }
 
-    #[summary("The byte offset in the bytes of a text of line and column (both from 1, the column in characters), as stage0 locate computes it: past the lines before it, then past the characters before it on what is left; None for a line or column below 1 or an offset above 32 bits")]
-    #[effects(pure)]
-    fn offset(b: &[u8], line: i64, col: i64) -> Option<u32> {
-        if line < 1 || col < 1 {
-            return None;
-        }
-        let mut i: usize = 0;
-        let mut left: i64 = line - 1;
-        while i < b.len() && left > 0
-            invariant i <= b.len(), left >= 0,
-            decreases b.len() - i,
-        {
-            if b[i] == 10 {
-                left = left - 1;
-            }
-            i = i + 1;
-        }
-        let mut chars: i64 = col - 1;
-        while i < b.len() && chars > 0
-            invariant i <= b.len(), chars >= 0,
-            decreases b.len() - i,
-        {
-            i = after_char(b, i);
-            chars = chars - 1;
-        }
-        if i > 4294967295 {
-            return None;
-        }
-        Some(i as u32)
-    }
-
     #[summary("The pairs of the member key of the arguments of write (stage0 pairs): the texts def and other of each object of the array; none when the member is no array. The error is stage0's message")]
     #[effects(alloc)]
     fn pairs(a: &json::Value, key: &str, other: &str) -> Result<Vec<encode_terms::Pair>, String> {
@@ -674,138 +364,6 @@ mod mcp {
         add_prop(&mut props, b, "string", bd);
         kv.push(member("items", schema(props, types::cat3(a, ",", b).as_str())));
         json::Value::Object(kv)
-    }
-
-    #[summary("A path taken apart as Rust's Path does it (file_name and parent): whether its last component is a name, where that name is, and where the path of its directory ends: the empty and `.` components before the name are no part of it, the root or a leading `.` is")]
-    #[effects(pure)]
-    fn parts(b: &[u8]) -> Parts {
-        let n: usize = b.len();
-        let mut before: usize = 0;
-        if n > 0 && b[0] == 47 {
-            before = 1;
-        } else if n > 0 && b[0] == 46 && (n == 1 || b[1] == 47) {
-            before = 1;
-        }
-        let mut end: usize = n;
-        let mut from: usize = n;
-        let mut to: usize = n;
-        let mut found: bool = false;
-        let mut stop: bool = false;
-        while end > before && !found && !stop
-            invariant before <= end && end <= n, from <= to && to <= n,
-            decreases end,
-        {
-            let j: usize = last_start(b, before, end);
-            let next: usize = if j > before {
-                j - 1
-            } else {
-                j
-            };
-            let dot: bool = end - j == 1 && b[j] == 46;
-            let dots: bool = end - j == 2 && b[j] == 46 && b[j + 1] == 46;
-            if dots {
-                stop = true;
-            } else if end > j && !dot {
-                found = true;
-                from = j;
-                to = end;
-            }
-            end = next;
-        }
-        while end > before
-            invariant before <= end && end <= n,
-            decreases end,
-        {
-            let j2: usize = last_start(b, before, end);
-            let dot2: bool = end - j2 == 1 && b[j2] == 46;
-            if end == j2 || dot2 {
-                end = if j2 > before {
-                    j2 - 1
-                } else {
-                    j2
-                };
-            } else {
-                return Parts { dir_end: end, from: from, to: to, found: found };
-            }
-        }
-        Parts { dir_end: end, from: from, to: to, found: found }
-    }
-
-    #[summary("The schema of the arguments of edit_ast: the JSON Patch operations (stage0 tools)")]
-    #[effects(alloc)]
-    fn patch_schema() -> json::Value {
-        let mut op: Vec<json::Member> = Vec::new();
-        op.push(member("type", s("string")));
-        op.push(member("enum", strs("add,remove,replace,move,copy,test")));
-        let mut props: Vec<json::Member> = Vec::new();
-        props.push(member("op", json::Value::Object(op)));
-        props.push(member("path", typed("string")));
-        props.push(member("from", typed("string")));
-        props.push(member("value", json::Value::Object(Vec::new())));
-        let mut item: Vec<json::Member> = Vec::new();
-        item.push(member("type", s("object")));
-        item.push(member("properties", json::Value::Object(props)));
-        item.push(member("required", strs("op,path")));
-        let mut patch: Vec<json::Member> = Vec::new();
-        patch.push(member("type", s("array")));
-        patch.push(member("description", s("the JSON Patch operations, applied in order")));
-        patch.push(member("items", json::Value::Object(item)));
-        let mut top: Vec<json::Member> = Vec::new();
-        top.push(member("type", s("object")));
-        top.push(member("properties", obj1("patch", json::Value::Object(patch))));
-        top.push(member("required", strs("patch")));
-        json::Value::Object(top)
-    }
-
-    #[summary("In the JSON AST surface, the positions of diagnostics as pointers into the tree (stage0 positions); otherwise the text as it is")]
-    #[effects(alloc, io, nondet)]
-    fn positions(root: &str, fl: &Flags, text: String) -> Result<String, String> {
-        if !fl.ast_tools {
-            return Ok(text);
-        }
-        let read: Vec<lib::Input> = files(root)?;
-        Ok(locate(read.as_slice(), text.as_str()))
-    }
-
-    #[summary("The commit line, then the proof of the whole workspace (stage0 prove_after)")]
-    #[effects(alloc, io, nondet)]
-    fn prove_after(root: &str, fl: &Flags, front: &mut Front, idn: &mut map::Idents, pr: &mut fmt::Printer, ix: &mut map::Index, line: &str) -> Result<String, String> {
-        load(root, front)?;
-        let out: lib::Proved = verify(root, fl, front);
-        let text: String = types::cat3(line, "\n", positions(root, fl, out.output)?.as_str());
-        if out.ok {
-            Ok(text)
-        } else {
-            Err(text)
-        }
-    }
-
-    #[summary("Sets the text of the file name in files, which are in name order, or removes it for None")]
-    #[effects(alloc)]
-    fn put_file(files: &mut Vec<lib::Input>, name: &str, text: Option<String>) -> () {
-        let mut out: Vec<lib::Input> = Vec::new();
-        let mut placed: bool = false;
-        for i in 0..files.len()
-            invariant 0 <= i && i <= files.len(),
-        {
-            if !placed && files[i].name.as_str() >= name {
-                placed = true;
-                match &text {
-                    None => {},
-                    Some(t) => out.push(lib::Input { name: String::from(name), text: t.clone() }),
-                }
-            }
-            if files[i].name != name {
-                out.push(lib::Input { name: files[i].name.clone(), text: files[i].text.clone() });
-            }
-        }
-        if !placed {
-            match &text {
-                None => {},
-                Some(t2) => out.push(lib::Input { name: String::from(name), text: t2.clone() }),
-            }
-        }
-        *files = out;
     }
 
     #[summary("An error response (stage0 rpc_error)")]
@@ -950,19 +508,6 @@ mod mcp {
         }
     }
 
-    #[summary("The text of the file name of files, when there is one")]
-    #[effects(alloc)]
-    fn text_of(files: &[lib::Input], name: &str) -> Option<String> {
-        for i in 0..files.len()
-            invariant 0 <= i && i <= files.len(),
-        {
-            if files[i].name == name {
-                return Some(files[i].text.clone());
-            }
-        }
-        None
-    }
-
     #[summary("One tool of the list: its name, its description and the schema of its arguments")]
     #[effects(alloc)]
     fn tool(name: &str, desc: &str, input: json::Value) -> json::Value {
@@ -993,7 +538,7 @@ mod mcp {
         let dir: Option<String> = Some(cache::within(root, ".bmb-cache"));
         let out: lib::Emitted = match &front.fe {
             None => { return Err(String::new()); },
-            Some(l) => { let mut d: diag::Diags = l.diags.clone(); lib::emit_checked(&l.ck, &l.sm, &mut d, false, &dir, false, false, fl.undecided_info) },
+            Some(l) => { let mut d: diag::Diags = l.diags.clone(); lib::emit_checked(&l.ck, &l.sm, &mut d, false, &dir, false, false, false) },
         };
         warn(&dir, &out.cache_error, &out.incr_error);
         if !out.ok || out.checks > 0 || !out.has_main {
@@ -1019,66 +564,6 @@ mod mcp {
         Ok(text)
     }
 
-    #[summary("The tool edit_ast (stage0 call): a JSON Patch on the syntax tree of the workspace, committed as the files the patched tree prints as, then the proof. The patch may come as JSON text. The tree must be what the printed program parses back to, in the form that writes a method call by path as a method call; otherwise the first part that has no text of its own is the error and nothing is written")]
-    #[effects(alloc, io, nondet)]
-    fn tool_edit_ast(root: &str, fl: &Flags, front: &mut Front, idn: &mut map::Idents, pr: &mut fmt::Printer, ix: &mut map::Index, a: &json::Value) -> Result<String, String> {
-        let given: json::Value = match json::get(a, "patch") {
-            None => { return Err(String::from("missing `patch`")); },
-            Some(p) => p,
-        };
-        let patch: json::Value = match json::as_str(&given) {
-            None => given,
-            Some(t) => { match json::parse(t.as_str()) { Ok(read) => read, Err(e) => { return Err(types::cat2("`patch` is not JSON: ", e.as_str())); }, } },
-        };
-        let doc: json::Value = ast_doc(root)?;
-        let patched: json::Value = ast_json::apply_patch(&doc, &patch)?;
-        let program: ast::Program = ast_json::import(&patched)?;
-        let printed: Vec<fmt::Unit> = fmt::format_units(&program);
-        let now: Vec<lib::Input> = unit_files(printed.as_slice());
-        let before: Vec<lib::Input> = workspace::relative_sources(root)?;
-        let pl: workspace::Planned = workspace::plan_files(before.as_slice(), now.as_slice());
-        let line: String = commit_line(&pl.commit, now.as_slice(), &pl.units, false);
-        if !pl.commit.ok {
-            return Err(types::cat2(locate(now.as_slice(), pl.commit.diagnostics.as_str()).as_str(), line.as_str()));
-        }
-        let units: Vec<fmt::Unit> = match &pl.units {
-            None => Vec::new(),
-            Some(us) => us.clone(),
-        };
-        let back: workspace::Parsed = workspace::parse_files(unit_files(units.as_slice()).as_slice());
-        let mut d: diag::Diags = diag::Diags { items: Vec::new(), aliases: Vec::new() };
-        let ck: body::Checked = body::check_resolved(program.clone(), &mut d);
-        let normal: ast::Program = methodize::methodize(&program, &ck.program, &ck.b.c.fns, &ck.b.c.adts, &ck.b.types);
-        let want: json::Value = ast_json::export(&normal)?;
-        let got: json::Value = ast_json::export(&back.program)?;
-        let mut at: Vec<String> = Vec::new();
-        match first_difference(&want, &got, &mut at, 1000000000) {
-            None => {},
-            Some(df) => { return Err(types::cat4(df.at.as_str(), ": this part of the tree has no text of its own: it prints and parses back as ", json::to_json(&df.got).as_str(), "; write it that way (nothing written)")); },
-        }
-        workspace::write_units(root, units.as_slice())?;
-        prove_after(root, fl, front, idn, pr, ix, line.as_str())
-    }
-
-    #[summary("The tool edit_file (stage0 call): a unified diff on the workspace files, committed as a whole, then the proof")]
-    #[effects(alloc, io, nondet)]
-    fn tool_edit_file(root: &str, fl: &Flags, front: &mut Front, idn: &mut map::Idents, pr: &mut fmt::Printer, ix: &mut map::Index, a: &json::Value) -> Result<String, String> {
-        let diff: String = str_arg(a, "diff")?;
-        let before: Vec<lib::Input> = workspace::relative_sources(root)?;
-        let now: Vec<lib::Input> = apply_diff(before.as_slice(), diff.as_str())?;
-        let pl: workspace::Planned = workspace::plan_files(before.as_slice(), now.as_slice());
-        let line: String = commit_line(&pl.commit, now.as_slice(), &pl.units, true);
-        if !pl.commit.ok {
-            return Err(types::cat2(pl.commit.diagnostics.as_str(), line.as_str()));
-        }
-        let units: Vec<fmt::Unit> = match &pl.units {
-            None => Vec::new(),
-            Some(us) => us.clone(),
-        };
-        workspace::write_units(root, units.as_slice())?;
-        prove_after(root, fl, front, idn, pr, ix, line.as_str())
-    }
-
     #[summary("The tool map (stage0 call and FrontCache::map_request): the standard map of the level, all without one, through the window of the call with --bounded")]
     #[effects(alloc, io, nondet)]
     fn tool_map(root: &str, fl: &Flags, front: &mut Front, idn: &mut map::Idents, pr: &mut fmt::Printer, ix: &mut map::Index, a: &json::Value) -> Result<String, String> {
@@ -1094,38 +579,10 @@ mod mcp {
         let dir: Option<String> = Some(cache::within(root, ".bmb-cache"));
         let got: map::Mapped = match &front.fe {
             None => { return Err(String::new()); },
-            Some(l) => map::rows(&l.ck, &l.diags, idn, pr, ix, level.as_str(), &dir, fl.undecided_info),
+            Some(l) => map::rows(&l.ck, &l.diags, idn, pr, ix, level.as_str(), &dir, false),
         };
         warn(&dir, &got.cache_error, &got.incr_error);
         window(fl, got.text, a)
-    }
-
-    #[summary("The tool probe (stage0 call): candidate invariants for one loop of one function, tried without writing anything")]
-    #[effects(alloc, io, nondet)]
-    fn tool_probe(root: &str, fl: &Flags, a: &json::Value) -> Result<String, String> {
-        let def: String = str_arg(a, "def")?;
-        let at: i64 = match json::get(a, "loop") {
-            None => 0,
-            Some(v) => { match json::as_i64(&v) { None => 0, Some(n) => n, } },
-        };
-        if at < 0 {
-            return Err(String::from("`loop` counts from 0"));
-        }
-        let listed: Vec<json::Value> = match json::get(a, "candidates") {
-            None => { return Err(String::from("missing `candidates`")); },
-            Some(c) => { match elements(&c) { None => { return Err(String::from("missing `candidates`")); }, Some(xs) => xs, } },
-        };
-        let mut cands: Vec<String> = Vec::new();
-        for i in 0..listed.len()
-            invariant 0 <= i && i <= listed.len(),
-        {
-            match json::as_str(&listed[i]) {
-                None => { return Err(String::from("`candidates` holds expressions")); },
-                Some(t) => cands.push(t),
-            }
-        }
-        let files: Vec<lib::Input> = workspace::relative_sources(root)?;
-        probe::probe(files.as_slice(), def.as_str(), at as usize, cands.as_slice(), fl.undecided_info)
     }
 
     #[summary("The tool query (stage0 call and FrontCache::map_request): a read query with its text arguments, through the window of the call with --bounded")]
@@ -1142,24 +599,13 @@ mod mcp {
         let dir: Option<String> = Some(cache::within(root, ".bmb-cache"));
         let got: query::Answer = match &front.fe {
             None => { return Err(String::new()); },
-            Some(l) => query::asked(&l.ck, &l.diags, idn, pr, ix.clone(), req.as_slice(), &dir, fl.undecided_info),
+            Some(l) => query::asked(&l.ck, &l.diags, idn, pr, ix.clone(), req.as_slice(), &dir, false),
         };
         warn(&dir, &got.cache_error, &got.incr_error);
         if got.kind != 0 {
             return Err(got.text);
         }
         window(fl, got.text, a)
-    }
-
-    #[summary("The tool read_file (stage0 call): the text of one workspace file; the error lists the files there are")]
-    #[effects(alloc, io, nondet)]
-    fn tool_read_file(root: &str, a: &json::Value) -> Result<String, String> {
-        let name: String = file_name(str_arg(a, "path")?.as_str())?;
-        let files: Vec<lib::Input> = workspace::relative_sources(root)?;
-        match text_of(files.as_slice(), name.as_str()) {
-            None => { let mut m: String = types::cat3("no file ", name.as_str(), "; the files are: "); for i in 0..files.len() invariant 0 <= i && i <= files.len(), { if i > 0 { m.push_str(", "); } m.push_str(files[i].name.as_str()); } Err(m) },
-            Some(text) => Ok(text),
-        }
     }
 
     #[summary("The tool tx_commit (stage0 call): commits a transaction, which is closed whatever comes of it. Refused when the workspace files are not those of tx_begin")]
@@ -1286,15 +732,14 @@ mod mcp {
         load(root, front)?;
         let out: lib::Proved = verify(root, fl, front);
         let text: String = types::cat3(line.as_str(), "\n", out.output.as_str());
-        let shown: String = with_uses_search(root, fl, text, out.ok)?;
         if out.ok {
-            Ok(shown)
+            Ok(text)
         } else {
-            Err(shown)
+            Err(text)
         }
     }
 
-    #[summary("The tool list (stage0 tools, probe_tool and add_rename_ops). write is offered only with --write-tool, the edit surfaces only with their flags, after build; probe comes last; tx_rename and tx_expect stand before tx_commit. With --compact the read and proof tools describe the compact view; with --tool-docs the descriptions document the tools on their own; with --item-docs tx_put, tx_remove and write name every item they take; with --bounded query and map take the window and say so")]
+    #[summary("The tool list (stage0 tools and add_rename_ops). write is offered only with --write-tool, after build; tx_rename and tx_expect stand before tx_commit. With --compact the read and proof tools describe the compact view; with --item-docs tx_put, tx_remove and write name every item they take; with --bounded query and map take the window and say so")]
     #[effects(alloc)]
     fn tools(fl: &Flags) -> Vec<json::Value> {
         let statuses: String = if fl.compact {
@@ -1307,11 +752,7 @@ mod mcp {
         } else {
             String::from("Returns JSONL.")
         };
-        let mut query: String = if fl.tool_docs {
-            types::cat2("Read the workspace. Start with `units` (units and their definitions), then narrow down: `surface DEF` (signature, contract, proof status), `edges DEF [out|in|both] [depth]` (resolved calls, contract uses, #[uses], &mut writes), `slice DEF` (the definition and the contracts it depends on), `find NAME`, `contracts PRED`, `status`. ", query_form.as_str())
-        } else {
-            types::cat2("Read query on the standard maps (ADR-0020): units, surface DEF, edges DEF [out|in|both] [depth], slice DEF, find NAME, contracts PRED, status. ", query_form.as_str())
-        };
+        let mut query: String = types::cat2("Read query on the standard maps (ADR-0020): units, surface DEF, edges DEF [out|in|both] [depth], slice DEF, find NAME, contracts PRED, status. ", query_form.as_str());
         let mut map_desc: String = if fl.compact {
             String::from("Standard map as Rust-shaped text: level L0 (units and definitions), L1 (surfaces: each definition without its body, after a `// PATH: STATUS` line), L2 (edges, `FROM KIND TO`) or all.")
         } else {
@@ -1350,20 +791,6 @@ mod mcp {
         list.push(tool("build", "Build an executable from a fully proved workspace into target/NAME. Refused if any obligation is unproved.", schema(build_args, "name")));
         if fl.write_tool {
             list.push(write_tool(fl, statuses.as_str()));
-        }
-        if fl.file_tools {
-            let mut read_args: Vec<json::Member> = Vec::new();
-            add_prop(&mut read_args, "path", "string", "the file, e.g. src/calc.bmb");
-            list.push(tool("read_file", "Read one workspace file. `src/UNIT.bmb` holds the top-level unit UNIT (with its nested units) in normal form. Returns the file's text exactly, to write diffs against.", schema(read_args, "path")));
-            let mut diff_args: Vec<json::Member> = Vec::new();
-            add_prop(&mut diff_args, "diff", "string", "the unified diff");
-            list.push(tool("edit_file", types::cat3("The only way to write: apply a unified diff to one or more files, then commit and prove the whole workspace. Each file starts with `--- a/src/UNIT.bmb` and `+++ b/src/UNIT.bmb` (`--- /dev/null` creates a file, `+++ /dev/null` deletes one; `src/UNIT.bmb` holds exactly the top-level unit UNIT), then hunks `@@ -LINE,COUNT +LINE,COUNT @@` whose lines start with ' ' (context), '-' (remove) or '+' (add). Counts are recounted and LINE is where a hunk is looked for first; context and removed lines must match the file exactly. Rejected as a whole if a hunk does not apply or on any structural or type error (diagnostics returned, nothing written). Committed files are stored in normal form: `reformatted` lists the files whose text the normal form changed, to read again before the next diff. After a commit, returns the commit line and the proof result (diagnostics with counterexamples, ", statuses.as_str(), "), as an error when a proof fails.").as_str(), schema(diff_args, "diff")));
-        }
-        if fl.ast_tools {
-            let mut ast_args: Vec<json::Member> = Vec::new();
-            add_prop(&mut ast_args, "path", "string", "JSON Pointer, e.g. /calc/fns/twice (empty: the whole workspace)");
-            list.push(tool("read_ast", "Read the workspace's syntax tree as JSON, at a JSON Pointer `path` (default: the whole workspace). The document is keyed by top-level unit name; a unit has `summary` and, keyed by name, `units`, `types`, `traits`, `impls` and `fns`, so `/calc/fns/twice` is function `calc::twice` and `/calc/fns/twice/body/tail` its body's last expression. Every other node is an object with a `kind` (`fn`, `let`, `while`, `call`, `binary`, `var`, `int`, `i64`, `ref`, ..) and its parts by name; empty parts are left out.", schema(ast_args, "")));
-            list.push(tool("edit_ast", types::cat3("The only way to write: apply a JSON Patch (RFC 6902: `add`, `remove`, `replace`, `move`, `copy`, `test`, each at a JSON Pointer `path`) to the syntax tree `read_ast` shows, then commit and prove the whole workspace. `add` at `/UNIT/fns/NAME` adds or replaces a function, at `/UNIT` a unit; any node can be replaced in place. Rejected as a whole if an operation does not apply, the result is not a syntax tree, or on any structural or type error (diagnostics returned with `at`, the pointer of the node, nothing written). After a commit, returns the commit line and the proof result (diagnostics with counterexamples and `at`, ", statuses.as_str(), "), as an error when a proof fails.").as_str(), patch_schema()));
         }
         list.push(tool("tx_begin", "Start a write transaction. Returns its id.", no_args()));
         let mut unit_args: Vec<json::Member> = Vec::new();
@@ -1405,13 +832,6 @@ mod mcp {
         }
         list.push(tool("tx_commit", "Commit a transaction. Rejected as a whole on any structural or type error (diagnostics returned, nothing written) or if the workspace changed since tx_begin. Proofs are not required to commit.", tx_only()));
         list.push(tool("tx_abort", "Discard a transaction.", tx_only()));
-        if fl.probe_tool {
-            let mut probe_args: Vec<json::Member> = Vec::new();
-            add_prop(&mut probe_args, "def", "string", "the function's full path, e.g. unit::f");
-            add_prop(&mut probe_args, "loop", "integer", "which loop of the function, from 0 in source order (default 0)");
-            add_prop(&mut probe_args, "candidates", "array", "candidate invariants, each a boolean expression (at most 16)");
-            list.push(tool("probe", "Try candidate invariants for one loop of one function without writing anything. Each candidate is added to the loop's invariants and the function alone is proved; candidates that fail on entry, are not kept by the body, are undecided there or do not check are dropped, and the rest are tried again until none drops (the largest set that holds together). Returns one line per candidate (kept, or where it failed with a counterexample, or its error), then the kept set and whether the function proves with it.", schema(probe_args, "def,candidates")));
-        }
         list
     }
 
@@ -1436,18 +856,6 @@ mod mcp {
     #[effects(alloc)]
     fn typed(ty: &str) -> json::Value {
         obj1("type", s(ty))
-    }
-
-    #[summary("The units as the workspace files they are stored in: src/UNIT.bmb")]
-    #[effects(alloc)]
-    fn unit_files(units: &[fmt::Unit]) -> Vec<lib::Input> {
-        let mut out: Vec<lib::Input> = Vec::new();
-        for i in 0..units.len()
-            invariant 0 <= i && i <= units.len(),
-        {
-            out.push(lib::Input { name: types::cat3("src/", units[i].name.as_str(), ".bmb"), text: units[i].text.clone() });
-        }
-        out
     }
 
     #[summary("Brings the front-end results to the files as just read, in program order (stage0 FrontCache::update), redoing only what they changed: a file whose name, position and text are those of the last call is not lexed or parsed again; any change runs the checker over the whole program again and drops the map index. When nothing changed, everything is kept")]
@@ -1511,7 +919,7 @@ mod mcp {
         let only: Vec<String> = Vec::new();
         match &front.fe {
             None => lib::Proved { ok: false, output: String::new(), scripts: Vec::new(), hits: 0, misses: 0, missing: Vec::new(), cache_error: None, incr: None, incr_error: None },
-            Some(l) => { let mut d: diag::Diags = l.diags.clone(); let out: lib::Proved = lib::verify_checked(&l.ck, &l.sm, &mut d, &dir, only.as_slice(), fl.undecided_info, false, true, false, false); warn(&dir, &out.cache_error, &out.incr_error); out },
+            Some(l) => { let mut d: diag::Diags = l.diags.clone(); let out: lib::Proved = lib::verify_checked(&l.ck, &l.sm, &mut d, &dir, only.as_slice(), false, false, true, false, false); warn(&dir, &out.cache_error, &out.incr_error); out },
         }
     }
 
@@ -1576,40 +984,15 @@ mod mcp {
         Ok(())
     }
 
-    #[summary("The text and, with --undecided-info when the proof failed and a diagnostic suggests #[uses(..)], the rows of that search on the workspace, at most 4 verifications per definition (stage0 with_uses_search). The workspace is not changed")]
-    #[effects(alloc, io, nondet)]
-    fn with_uses_search(root: &str, fl: &Flags, text: String, ok: bool) -> Result<String, String> {
-        if !fl.undecided_info || ok || !workspace::contains(text.as_str(), "add to #[uses(") {
-            return Ok(text);
-        }
-        let files: Vec<lib::Input> = workspace::relative_sources(root)?;
-        let dir: Option<String> = Some(cache::within(root, ".bmb-cache"));
-        match uses_fill::fill_uses_limited(files.as_slice(), &dir, 4, true) {
-            Ok(u) => Ok(types::cat2(text.as_str(), uses_fill::tried_rows(&u, files.as_slice()).as_str())),
-            Err(e) => Ok(text),
-        }
-    }
-
-    #[summary("The tool write of the list (stage0 tools and add_rename_ops): with --tool-docs what each argument does is said once, in the schema; with --rename-ops it takes the lists rename and expect and requires no unit")]
+    #[summary("The tool write of the list (stage0 tools and add_rename_ops): with --item-docs it names every item it takes; with --rename-ops it takes the lists rename and expect and requires no unit")]
     #[effects(alloc)]
     fn write_tool(fl: &Flags, statuses: &str) -> json::Value {
         let mut what: String = String::from("Write in one call (backlog 2D-24): when `summary` is given, create unit UNIT or replace its summary; add or replace the definitions in `code` (one or more, with attributes) in UNIT; remove the definitions in `remove` (full paths); commit; then prove the workspace.");
         let mut code: String = String::from("definitions to add or replace");
         let mut remove: String = String::from("definition paths to remove");
-        if fl.tool_docs && !fl.item_docs {
-            what = String::from("The only way to write: add, replace and remove definitions in one unit, then commit and prove the whole workspace.");
-            code = String::from("one or more complete definitions (with attributes) to add or replace");
-            remove = String::from("full paths of definitions to remove");
-        }
-        if fl.tool_docs && fl.item_docs {
-            what = String::from("The only way to write: add, replace and remove items (functions, types, `impl` functions, traits, trait impls) in one unit, then commit and prove the whole workspace. A function, type, trait or trait impl replaces the one at the same path; the functions of an `impl T { .. }` block are added to or replace those of T's block.");
-            code = String::from("one or more complete items (with attributes) to add or replace");
-        }
-        if !fl.tool_docs && fl.item_docs {
+        if fl.item_docs {
             what = String::from("Write in one call: when `summary` is given, create unit UNIT or replace its summary; add or replace the items in `code` (functions, types, `impl` functions, traits, trait impls, with attributes) in UNIT; remove the items in `remove`; commit; then prove the workspace. A function, type, trait or trait impl replaces the one at the same path; the functions of an `impl T { .. }` block are added to or replace those of T's block.");
             code = String::from("items to add or replace");
-        }
-        if fl.item_docs {
             remove = String::from("item paths to remove: `unit::f`, `unit::T` (with its `impl` block), `unit::T::f`, `unit::Trait`, `<unit::T as unit::Trait>`");
         }
         let mut desc: String = types::cat4(what.as_str(), " Rejected as a whole on any structural or type error (diagnostics returned, nothing written). After a commit, returns the commit line and the proof result (diagnostics with counterexamples, ", statuses, "), as an error when a proof fails.");

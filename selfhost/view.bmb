@@ -1,5 +1,33 @@
 #[summary("The compact agent view of tool output (port of stage0 compiler/src/view.rs, ADR-0068): a projection of the JSONL text for the model, computed from it alone. A map header is dropped; an L1 row is the definition's normal form without its body after a line with its path and proof status; an L0 row is a unit's summary or a definition's kind and path; an L2 row is its edge; a slice is the texts under their paths; diagnostics stay as they are; the status lines of verified definitions become one count and the others lose their proof cost; any other row loses level, empty values and all but 12 digits of its hashes. A line that is no JSON object passes through")]
 mod view {
+    #[summary("Whether k is one of the names of list, which are joined by a comma and a space")]
+    #[effects(pure)]
+    fn allows(list: &str, k: &str) -> bool {
+        allows_of(list.as_bytes(), k.as_bytes())
+    }
+
+    #[summary("allows, with the bytes of the text")]
+    #[effects(pure)]
+    fn allows_of(b: &[u8], w: &[u8]) -> bool {
+        let mut start: usize = 0;
+        let mut i: usize = 0;
+        while i <= b.len()
+            invariant start <= i,
+            decreases b.len() + 1 - i,
+        {
+            if i == b.len() || b[i] == 44 {
+                if i - start == w.len() && same_bytes(b, start, w) {
+                    return true;
+                }
+                start = i.saturating_add(2);
+                i = start;
+            } else {
+                i = i + 1;
+            }
+        }
+        false
+    }
+
     #[summary("The compact view of a tool result (stage0 compact)")]
     #[effects(alloc)]
     fn compact(text: &str) -> String {
@@ -119,7 +147,7 @@ mod view {
         for i in 0..kv.len()
             invariant 0 <= i && i <= kv.len(),
         {
-            if ast_json::allows(keys, kv[i].key.as_str()) {
+            if allows(keys, kv[i].key.as_str()) {
                 out.push(json::Member { key: kv[i].key.clone(), value: kv[i].value.clone() });
             }
         }
@@ -264,6 +292,22 @@ mod view {
             out.push_str("\n");
         }
         false
+    }
+
+    #[summary("Whether the bytes w are in b from a on")]
+    #[effects(pure)]
+    fn same_bytes(b: &[u8], a: usize, w: &[u8]) -> bool {
+        if a > b.len() || b.len() - a < w.len() {
+            return false;
+        }
+        for k in 0..w.len()
+            invariant 0 <= k && k <= w.len(),
+        {
+            if b[a + k] != w[k] {
+                return false;
+            }
+        }
+        true
     }
 
     #[summary("A slice row: the definition's text under its path, then each dependency's text under its path, with a line end at the end")]

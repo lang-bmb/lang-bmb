@@ -4,14 +4,24 @@
 # before a file is read (its arguments missing, a flag without its value, a
 # value that is no number, flags that exclude each other, more or fewer
 # arguments than it takes), each with what it writes and its exit code.
-#   usage.sh BMB FILE
+#   usage.sh BMB FILE [kept]
 # FILE is a program that checks; it stands where a command needs a file to
-# get as far as the error.
+# get as far as the error. With `kept`, which the Rust compiler's side of
+# the case passes, what a command writes (both streams, in the order
+# written) goes through kept.py of this directory, which takes out of the
+# usage text what the port does not have.
 bmb=$1
 file=$2
+filter=cat
+if [ "${3:-}" = kept ]; then
+  filter="python3 $(dirname "$0")/kept.py"
+fi
 run() {
-  "$bmb" "$@"
-  echo "exit $?"
+  out=$("$bmb" "$@" 2>&1)
+  code=$?
+  # shellcheck disable=SC2086
+  printf '%s\n' "$out" | $filter
+  echo "exit $code"
 }
 run
 run nothing
@@ -57,16 +67,6 @@ run examples --count 3
 run examples a::f
 run examples a::f --
 run examples -- "$file"
-run probe
-run probe --def a::f
-run probe --def a::f --candidate
-run probe --def a::f --candidate true
-run probe --candidate true "$file"
-run probe --def a::f --loop x --candidate true "$file"
-run probe --def a::f --loop -1 --candidate true "$file"
-run probe --def a::f --loop 18446744073709551616 --candidate true "$file"
-run probe --def a::f --loop 0 "$file"
-run probe --def a::f --loop
 run weaken
 run weaken "$file"
 run weaken "$file" "$file" "$file"
@@ -98,5 +98,4 @@ run dump
 run dump runtime extra
 run dump tokens
 run dump nothing "$file"
-run ast
 run doctor extra > /dev/null

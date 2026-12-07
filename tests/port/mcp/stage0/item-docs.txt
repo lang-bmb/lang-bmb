@@ -5,10 +5,10 @@ stop
 start ws --write-tool --item-docs
 > {"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}
 stop
-start ws --write-tool --tool-docs
+start ws --write-tool
 > {"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}
 stop
-start ws --write-tool --tool-docs --item-docs
+start ws --write-tool --item-docs
 > {"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}
 stop
 start ws --item-docs
