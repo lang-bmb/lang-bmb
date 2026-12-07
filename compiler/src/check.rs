@@ -4324,6 +4324,21 @@ impl<'a> Checker<'a> {
             .or_else(|| find(&self.rejected_impls).map(|i| (i, true)))
     }
 
+    /// `T`, when the type is `T`, `&T` or `&mut T` for a type `T` of unit `mp`.
+    fn own_type(ty: &TypeKind, mp: &str) -> Option<String> {
+        let t = match ty {
+            TypeKind::Ref { inner, .. } => &inner.kind,
+            t => t,
+        };
+        match t {
+            TypeKind::Named { path, .. } => {
+                let (name, unit) = path.split_last()?;
+                (unit.join("::") == mp).then(|| name.clone())
+            }
+            _ => None,
+        }
+    }
+
     /// `self` names the receiver: the first parameter of an `impl T` function
     /// whose type is `T`, `&T` or `&mut T`; that parameter is named `self`
     /// (ADR-0026 §3).
@@ -4362,7 +4377,17 @@ impl<'a> Checker<'a> {
                         p.name.span,
                         "`self` names only the receiver: the first parameter of an `impl T` function, typed `T`, `&T` or `&mut T`",
                     )
-                    .fix("choose another name", None),
+                    .fix(
+                        // A method written outside its block: where it goes
+                        // (ADR-0182 §2).
+                        match (impl_ty, k, Self::own_type(&ty, mp)) {
+                            (None, 0, Some(t)) => {
+                                format!("write the function inside `impl {t} {{ .. }}`")
+                            }
+                            _ => "choose another name".to_string(),
+                        },
+                        None,
+                    ),
                 );
             }
         }

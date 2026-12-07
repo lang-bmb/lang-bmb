@@ -47,7 +47,7 @@ mod query {
             if lk >= idn.defs.len() {
                 return Ok(String::new());
             }
-            return Ok(slice(cx, idn, &cx.ix.defs.items[ld], &idn.defs[lk].d));
+            return Ok(slice(cx, &ck.program, idn, &cx.ix.defs.items[ld], &idn.defs[lk].d));
         }
         if name == "find" {
             if args.len() == 0 {
@@ -804,6 +804,45 @@ mod query {
         out
     }
 
+    #[summary("Head of the impl block among the modules (and those inside them) that holds the function at position key (body::span_key), empty text if none (stage0 Model::impl_of and the head of fmt::impl_fn_text)")]
+    #[effects(alloc)]
+    fn impl_head_in(mods: &[ast::Mod], key: &str, f: usize) -> String
+        decreases f,
+    {
+        if f == 0 {
+            return String::new();
+        }
+        for i in 0..mods.len()
+            invariant 0 <= i && i <= mods.len(),
+        {
+            for j in 0..mods[i].impls.len()
+                invariant 0 <= j && j <= mods[i].impls.len(),
+            {
+                for k in 0..mods[i].impls[j].fns.len()
+                    invariant 0 <= k && k <= mods[i].impls[j].fns.len(),
+                {
+                    if body::span_key(mods[i].impls[j].fns[k].span) == key {
+                        let mut head: String = String::from("impl");
+                        head.push_str(fmt::generics_str(mods[i].impls[j].generics.as_slice()).as_str());
+                        head.push_str(" ");
+                        head.push_str(mods[i].impls[j].ty.name.as_str());
+                        if mods[i].impls[j].ty_args.len() > 0 {
+                            head.push_str("<");
+                            head.push_str(fmt::types_str(mods[i].impls[j].ty_args.as_slice()).as_str());
+                            head.push_str(">");
+                        }
+                        return head;
+                    }
+                }
+            }
+            let sub: String = impl_head_in(mods[i].mods.as_slice(), key, f - 1);
+            if sub.len() > 0 {
+                return sub;
+            }
+        }
+        String::new()
+    }
+
     #[summary("Whether path names a unit, definition or type of the index or has one under it (stage0 Index::scope)")]
     #[effects(alloc)]
     fn known(ix: &map::Index, path: &str) -> bool {
@@ -893,7 +932,7 @@ mod query {
         {
             match cx.ix.units.nth(u) {
                 None => {},
-                Some(ua) => { if map::within(scope_in, cx.ix.units.items[ua].path.as_str(), cx.ix.units.items[ua].path.as_str()) { out.push_str("{\"kind\":\"unit\",\"path\":"); std::json::push_string(&mut out, cx.ix.units.items[ua].path.as_str()); out.push_str(",\"summary\":"); std::json::push_string(&mut out, cx.ix.units.items[ua].summary.as_str()); out.push_str(",\"units\":"); std::num::push_u64(&mut out, cx.ix.units.items[ua].units.len() as u64); out.push_str(",\"defs\":"); std::num::push_u64(&mut out, cx.ix.units.items[ua].defs.len() as u64); out.push_str(",\"types\":"); match types_of.find(cx.ix.units.items[ua].path.as_str()) { None => out.push_str("0"), Some(tn) => std::num::push_u64(&mut out, types_of.items[tn] as u64), } map::push_library(&mut out, cx.ix.units.items[ua].path.as_str()); out.push_str("}\n"); } },
+                Some(ua) => { if map::within(scope_in, cx.ix.units.items[ua].path.as_str(), cx.ix.units.items[ua].path.as_str()) { out.push_str("{\"kind\":\"unit\",\"path\":"); std::json::push_string(&mut out, cx.ix.units.items[ua].path.as_str()); out.push_str(",\"summary\":"); std::json::push_string(&mut out, unit_summary_head(cx.ix.units.items[ua].summary.as_str()).as_str()); out.push_str(",\"units\":"); std::num::push_u64(&mut out, cx.ix.units.items[ua].units.len() as u64); out.push_str(",\"defs\":"); std::num::push_u64(&mut out, cx.ix.units.items[ua].defs.len() as u64); out.push_str(",\"types\":"); match types_of.find(cx.ix.units.items[ua].path.as_str()) { None => out.push_str("0"), Some(tn) => std::num::push_u64(&mut out, types_of.items[tn] as u64), } map::push_library(&mut out, cx.ix.units.items[ua].path.as_str()); out.push_str("}\n"); } },
             }
         }
         out
@@ -997,8 +1036,8 @@ mod query {
 
     #[summary("`slice DEF` (stage0 Model::slice): one row with the definition's normal form, its dependencies by path (what its edges other than `writes` and those to itself lead to, each with the text dep gives), the bytes of all of it and about how many tokens that is (a quarter, rounded up)")]
     #[effects(alloc)]
-    fn slice(cx: &Ctx, idn: &map::Idents, e: &map::Entry, d: &ast::FnDef) -> String {
-        let code: String = def_text(d, true);
+    fn slice(cx: &Ctx, p: &ast::Program, idn: &map::Idents, e: &map::Entry, d: &ast::FnDef) -> String {
+        let code: String = slice_code(p, d);
         let mut deps: table::Table<String> = table::new::<String>();
         match cx.out.find(e.path.as_str()) {
             None => {},
@@ -1029,6 +1068,22 @@ mod query {
         std::num::push_u64(&mut row, tokens as u64);
         row.push_str("}\n");
         row
+    }
+
+    #[summary("The text a slice shows of definition d (ADR-0182 §1): an impl function inside the head of its block, so that the text writes back as it is (stage0 fmt::impl_fn_text); any other definition its normal form")]
+    #[effects(alloc)]
+    fn slice_code(p: &ast::Program, d: &ast::FnDef) -> String {
+        let head: String = impl_head_in(p.mods.as_slice(), body::span_key(d.span).as_str(), 100000);
+        if head.len() == 0 {
+            return def_text(d, true);
+        }
+        let mut pr: fmt::Printer = fmt::plain();
+        let mut open: String = head;
+        open.push_str(" {");
+        pr.line(0, open.as_str());
+        pr.function(d, 1, "", true, 1000000000);
+        pr.line(0, "}");
+        pr.out.clone()
     }
 
     #[summary("r, if it is a slot, is less than n")]
@@ -1371,6 +1426,24 @@ mod query {
             }
         }
         false
+    }
+
+    #[summary("A unit's summary as overview shows it (ADR-0182 §3, stage0 unit_summary_head): whole up to 120 bytes, otherwise its longest prefix of whole characters of at most 117 bytes and `...`")]
+    #[effects(alloc)]
+    fn unit_summary_head(s: &str) -> String {
+        if s.len() <= 120 {
+            return String::from(s);
+        }
+        let mut k: usize = 117;
+        while k > 0 && s.as_bytes()[k] >= 128 && s.as_bytes()[k] < 192
+            invariant k <= 117,
+            decreases k,
+        {
+            k = k - 1;
+        }
+        let mut out: String = lexer::cut(s, 0, k);
+        out.push_str("...");
+        out
     }
 
     #[summary("Whether a value of one of the affected types passes through the definition at path (stage0 Model::type_impact): one of its locals, or a parameter or the result of its own signature or of a function it calls, mentions one")]

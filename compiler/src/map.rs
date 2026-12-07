@@ -198,6 +198,23 @@ pub struct DefEffects {
 }
 
 /// The maps of one program with one proof outcome.
+/// The longest summary `overview` shows whole, in bytes (ADR-0182 §3).
+const OVERVIEW_SUMMARY: usize = 120;
+
+/// A unit's summary as `overview` shows it: whole up to `OVERVIEW_SUMMARY`
+/// bytes, otherwise its longest prefix of whole characters that leaves room
+/// for the `...` that marks the cut. `units` gives the whole summary.
+fn unit_summary_head(s: &str) -> String {
+    if s.len() <= OVERVIEW_SUMMARY {
+        return s.to_string();
+    }
+    let mut k = OVERVIEW_SUMMARY - 3;
+    while !s.is_char_boundary(k) {
+        k -= 1;
+    }
+    format!("{}...", &s[..k])
+}
+
 pub struct Model<'p> {
     ix: Cow<'p, Index>,
     /// The program's definitions in walk order (`Entry::idx`).
@@ -1427,7 +1444,7 @@ impl<'p> Model<'p> {
             vec![
                 ("kind", J::S("unit".into())),
                 ("path", J::S(u.path.clone())),
-                ("summary", J::S(u.summary.clone())),
+                ("summary", J::S(unit_summary_head(&u.summary))),
                 ("units", J::N(u.units.len() as u64)),
                 ("defs", J::N(u.defs.len() as u64)),
                 ("types", J::N(types as u64)),
@@ -2475,8 +2492,26 @@ impl<'p> Model<'p> {
         seen
     }
 
+    /// The `impl` block that holds `f`, when it is an `impl` function.
+    fn impl_of(&self, f: &FnDef) -> Option<&'p Impl> {
+        fn walk<'p>(ms: &'p [Mod], f: &FnDef) -> Option<&'p Impl> {
+            ms.iter().find_map(|m| {
+                m.impls
+                    .iter()
+                    .find(|i| i.fns.iter().any(|g| std::ptr::eq(g, f)))
+                    .or_else(|| walk(&m.mods, f))
+            })
+        }
+        walk(&self.p.mods, f)
+    }
+
     fn slice(&self, d: &Def) -> J {
-        let code = crate::fmt::def_text(d.f);
+        // An `impl` function is shown inside its block's head, so that the
+        // text writes back as it is (ADR-0182 §1).
+        let code = match self.impl_of(d.f) {
+            Some(i) => crate::fmt::impl_fn_text(i, d.f),
+            None => crate::fmt::def_text(d.f),
+        };
         let mut deps: BTreeMap<String, String> = BTreeMap::new();
         for e in self
             .out_edges(&d.path)

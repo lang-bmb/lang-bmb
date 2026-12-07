@@ -1909,6 +1909,21 @@ pub fn def_text(f: &FnDef) -> String {
     pr.out
 }
 
+/// An `impl` function inside the head of its block: the text that writes the
+/// function back as it is (ADR-0182 §1).
+pub fn impl_fn_text(i: &Impl, f: &FnDef) -> String {
+    let mut pr = plain();
+    let head = format!(
+        "impl{} {} {{",
+        generics_str(&i.generics),
+        applied(&i.ty.name, &i.ty_args)
+    );
+    pr.line(0, &head);
+    pr.function(f, 1, None, true);
+    pr.line(0, "}");
+    pr.out
+}
+
 /// An expression in normal form on one line (the text of a fix).
 pub fn expr_text(e: &Expr) -> String {
     plain().expr(e, 0)

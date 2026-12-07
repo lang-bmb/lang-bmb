@@ -730,6 +730,62 @@ fn write_tool_commits_and_proves_in_one_call() {
 /// file holding another unit, writes nothing; the stored file is the normal
 /// form and the call says when that differs from the diff's text.
 #[test]
+fn a_slice_of_an_impl_function_writes_back_as_it_is() {
+    // ADR-0182: what `slice` shows of an `impl` function is the function
+    // inside its block's head, the text `write` takes.
+    let root = temp_root("slice-impl");
+    let mut c = Client::start_with(&root, &["--write-tool", "--compact"]);
+    c.request("initialize", r#"{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}"#);
+    let code = "struct Acc { n: u32 }\n\nimpl Acc {\n    #[effects(pure)]\n    fn get(self: &Acc) -> u32 { self.n }\n\n    #[effects(pure)]\n    fn zero(self: &Acc) -> bool { self.n == 0 }\n}\n\nstruct Pair<T> { a: T, b: T }\n\nimpl<T: Copy> Pair<T> {\n    #[effects(pure)]\n    fn first(self: &Pair<T>) -> T { self.a }\n}";
+    let (t, err) = c.tool(
+        "write",
+        &format!(
+            "{{\"unit\":\"calc\",\"summary\":{},\"code\":{}}}",
+            q("calc"),
+            q(code)
+        ),
+    );
+    assert!(!err && t.contains("\"committed\":true"), "{t}");
+    let before = snapshot(&root);
+    for (path, head) in [
+        ("calc::Acc::get", "impl Acc {\n"),
+        ("calc::Acc::zero", "impl Acc {\n"),
+        ("calc::Pair::first", "impl<T: Copy> Pair<T> {\n"),
+    ] {
+        let (t, err) = c.tool(
+            "query",
+            &format!("{{\"name\":\"slice\",\"args\":[{}]}}", q(path)),
+        );
+        assert!(!err, "{t}");
+        // The definition's text: after its `// PATH` line, up to the next one.
+        let shown = t.strip_prefix(&format!("// {path}\n")).expect(&t);
+        let shown = &shown[..shown.find("\n// ").map_or(shown.len(), |k| k + 1)];
+        assert!(shown.starts_with(head), "{shown}");
+        let (t, err) = c.tool(
+            "write",
+            &format!("{{\"unit\":\"calc\",\"code\":{}}}", q(shown)),
+        );
+        assert!(!err && t.contains("\"committed\":true"), "{path}: {t}");
+        // The other functions of the block stay.
+        assert_eq!(snapshot(&root), before, "{path}");
+    }
+    // A method written outside its block is told where it goes.
+    let (t, err) = c.tool(
+        "write",
+        &format!(
+            "{{\"unit\":\"calc\",\"code\":{}}}",
+            q("#[effects(pure)]\nfn get(self: &Acc) -> u32 { self.n }")
+        ),
+    );
+    assert!(
+        err && t.contains("E0310") && t.contains("write the function inside `impl Acc { .. }`"),
+        "{t}"
+    );
+    drop(c.child.stdin.take());
+    c.child.wait().unwrap();
+}
+
+#[test]
 fn file_tools_edit_by_unified_diff() {
     let root = temp_root("file-tools");
     for flags in [&[][..], &["--write-tool"][..]] {

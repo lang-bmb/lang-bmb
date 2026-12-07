@@ -1472,7 +1472,7 @@ mod decls {
                 if k == 0 && receiver_type && !is_self {
                     self.help("E0310", f.params[k].name.span, types::cat3("the receiver of `", f.name.name.as_str(), "` is named `self`").as_str(), types::cat3("rename `", f.params[k].name.name.as_str(), "` to `self` in the signature and the body").as_str());
                 } else if is_self && (k != 0 || !receiver_type) && !types::is_error(&ty) {
-                    self.help("E0310", f.params[k].name.span, "`self` names only the receiver: the first parameter of an `impl T` function, typed `T`, `&T` or `&mut T`", "choose another name");
+                    self.help("E0310", f.params[k].name.span, "`self` names only the receiver: the first parameter of an `impl T` function, typed `T`, `&T` or `&mut T`", outside_fix(&v, has, k, mp).as_str());
                 }
             }
         }
@@ -2541,6 +2541,18 @@ mod decls {
         }
     }
 
+    #[summary("Fix of a `self` that is no receiver (ADR-0182 §2): the first parameter (k is 0) of a function outside an impl (has is false) whose type v is a type T of unit mp names the block the function is written in, `impl T { .. }`; any other is told to choose another name")]
+    #[effects(alloc)]
+    fn outside_fix(v: &ast::TypeKind, has: bool, k: usize, mp: &str) -> String {
+        if has || k != 0 {
+            return String::from("choose another name");
+        }
+        match types::named_path(v) {
+            None => String::from("choose another name"),
+            Some(np) => { let at: usize = own_type_at(np.as_str(), mp); if at == 0 || at > np.len() { String::from("choose another name") } else { types::cat3("write the function inside `impl ", lexer::cut(np.as_str(), at, np.len()).as_str(), " { .. }`") } },
+        }
+    }
+
     #[summary("Key of the arguments written as its own parameters unchanged (compared with Use.args)")]
     #[effects(alloc)]
     fn own_key(gs: &[types::TParam]) -> String {
@@ -2553,6 +2565,33 @@ mod decls {
             key.push_str("\n");
         }
         key
+    }
+
+    #[summary("Where the last segment of path np starts when what precedes it is unit mp, 0 when np is not a path of one more segment than mp: whether the type np names is one of unit mp")]
+    #[effects(pure)]
+    fn own_type_at(np: &str, mp: &str) -> usize {
+        let n: usize = mp.len();
+        if np.len() < n || np.len() - n < 3 {
+            return 0;
+        }
+        for k in 0..n
+            invariant 0 <= k && k <= n,
+        {
+            if np.as_bytes()[k] != mp.as_bytes()[k] {
+                return 0;
+            }
+        }
+        if np.as_bytes()[n] != 58 || np.as_bytes()[n + 1] != 58 {
+            return 0;
+        }
+        for j in n + 2..np.len()
+            invariant n + 2 <= j && j <= np.len(),
+        {
+            if np.as_bytes()[j] == 58 {
+                return 0;
+            }
+        }
+        n + 2
     }
 
     #[effects(alloc)]
