@@ -1,6 +1,6 @@
 # BMB design principles
 
-> Status: settled version v1.4 · 2026-11-26 (ADR-0155 the anchor and the roads kept open) · 2026-11-16 (ADR-0142 the model of the language, ADR-0143 the standing of the surface succession) · 2026-11-11 (ADR-0114 the proof context of closures, ADR-0117 the summary of a definition) · 2026-11-09 (ADR-0102 the unit of judgement and the scope of principle 4) · 2026-10-26 (ADR-0045 judgement criteria, ADR-0046~0051 revisions of the language surface and the ledger. v1.1: ADR-0040 revision of premises E1~E3 and principle 4)
+> Status: settled version v1.4 · 2026-12-07 (ADR-0181 premise E3 was not shown at gate D) · 2026-11-26 (ADR-0155 the anchor and the roads kept open) · 2026-11-16 (ADR-0142 the model of the language, ADR-0143 the standing of the surface succession) · 2026-11-11 (ADR-0114 the proof context of closures, ADR-0117 the summary of a definition) · 2026-11-09 (ADR-0102 the unit of judgement and the scope of principle 4) · 2026-10-26 (ADR-0045 judgement criteria, ADR-0046~0051 revisions of the language surface and the ledger. v1.1: ADR-0040 revision of premises E1~E3 and principle 4)
 > This document holds only the design that is settled now. The reasons for the decisions are in [`adr/`](adr/).
 
 ## 1. Definition
@@ -29,7 +29,7 @@
 - **E2.** The bottleneck of AI coding is not generation but verification and navigation.
   - Verification: (a) the lack of an oracle, in that passing tests does not guarantee a correct answer, (b) review cost that cannot keep up with the output, (c) test cost that is run again on every change and accumulates as number of changes × number of tests (it grows as AI raises the frequency of PRs and pushes), (d) whether the specification matches the intent (specification validity).
   - Navigation: the cost of finding where to fix and what is affected in a large codebase.
-- **E3.** A trade that pays a cost once at writing time (writing specifications and proofs, including the cost of a surface that was not learned) to reduce the verification cost repeated on every change and the defects that escape is a gain. Profit and loss are measured by total tokens, accumulated execution cost and defect rate.
+- **E3.** A trade that pays a cost once at writing time (writing specifications and proofs, including the cost of a surface that was not learned) to reduce the verification cost repeated on every change and the defects that escape is a gain. Profit and loss are measured by total tokens, accumulated execution cost and defect rate. State: not shown. Judged at gate D on the compiler twins, the total tokens of histories of changes were 1.65 times Rust's with the same number left unfinished (ADR-0181); the accumulated verification cost is below Rust's on generated histories. The premise is kept as the trade the design makes, and no document claims that it pays in total.
 
 The decision that revised the premises against external evidence is ADR-0040.
 

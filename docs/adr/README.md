@@ -231,3 +231,4 @@ appears as (a), (b), (c), or as (i), (ii), (iii) where the record already used L
 | [0178](0178-the-key-of-the-proof-cache-is-the-digest-of-its-text-by-contract.md) | The key of the proof cache is the digest of its text by contract | Accepted |
 | [0179](0179-the-rows-of-the-ir-key-are-not-built.md) | The rows of the IR key are not built | Accepted |
 | [0180](0180-functional-theorems-wait-for-the-specification-side.md) | Functional theorems are not a closing criterion of layer 9 until the specification side can carry them | Accepted |
+| [0181](0181-gate-d-the-economic-premise-was-not-shown.md) | Gate D: the economic premise was not shown, and the claims are narrowed | Accepted |

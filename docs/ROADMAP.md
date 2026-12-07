@@ -27,7 +27,7 @@ This document says what BMB has to become, where it stands, and what comes next.
 | G8 Least test code | Test code needed to pass the same hidden judge | ≤ 1/10 of Rust |
 | G9 Least binary size | Stripped size against safe Rust (`panic=abort`) | ≤ 1/10 |
 
-Where each goal stands is in [`CLAIMS.md`](CLAIMS.md).
+Where each goal stands is in [`CLAIMS.md`](CLAIMS.md). The mission is the target the measurements are held against, not a statement of what is shown: the comparison with Rust with tests on total cost was judged at gate D and not shown.
 
 ## The whole sequence
 
@@ -76,11 +76,11 @@ flowchart LR
 ```mermaid
 flowchart LR
     A{{"A Freeze<br/>passed"}} --> B0{{"B0 Port cost<br/>passed"}} --> P3["Port: checker"]
-    P3 --> B{{"B Economics<br/>open"}}
+    P3 --> B{{"B Economics<br/>carried to D"}}
     P3 --> C{{"C Early fixed point<br/>passed"}}
     B --> P5["Port: back half"]
     C --> P5
-    P5 --> D{{"D Full fixed point<br/>open"}} --> SP["Self-proof, retirement"] --> E{{"E Ecosystem"}}
+    P5 --> D{{"D Full fixed point<br/>premise not shown"}} --> SP["Self-proof, retirement"] --> E{{"E Ecosystem"}}
 ```
 
 | Gate | Question | State |
@@ -89,12 +89,14 @@ flowchart LR
 | B0 Port cost | Does the measured cost of the first components keep the whole port within the estimate? | Passed. The lexer and parser came to 1.00 times the Rust lines; the whole port was estimated at 66,000 to 75,000 lines. With every command ported it is about 85,000 lines, 1.2 times the Rust compiler's 70,000: above the estimate |
 | B Economics | On a real codebase (the Rust compiler and its BMB port as twins), does an agent understand, refactor and extend BMB at no more cost than Rust with tests? | **Carried over to gate D** ([ADR-0149](adr/0149-gate-b-verdict-carried-over.md)): it cannot be judged yet. Understanding meets its criterion once the BMB side has text search; task replay costs 1.07 to 1.30 times Rust in tokens with text search (one run; the interval contains 1), against 1.9 to 3.7 times without; refactoring was refuted on tokens without text search and has not been measured again. The verdict is made at gate D with the measurements that follow. See [`CLAIMS.md`](CLAIMS.md) |
 | C Early fixed point | Does the ported front half build itself to a fixed point, and how fast is it? | Passed. Stage 1 checks its own source in 1.2 to 1.5 s against 1.1 s for the Rust compiler in release mode |
-| D Full fixed point | Does the whole compiler build itself byte-identically and pass the whole gate, and do the claims hold at full size? | Open. The first two hold: the compiler built by itself is the same executable at stage 1, 2 and 3, and the gate's jobs pass through stage 2 (one job cannot run there, layer 8). Stage 2 takes 1.1 to 1.3 times the Rust compiler in release mode on its own source: `check` 2.7 s against 2.2 s, `emit-llvm` with the proof gate from a full proof cache 362 s against 323 s, the proof from empty caches in four processes 256 s against 239 s. Left for the verdict: the measurements of the claims at full size (Now, item 1) |
-| E Ecosystem | Are the claims the ecosystem rests on shown? | After layer 9 |
+| D Full fixed point | Does the whole compiler build itself byte-identically and pass the whole gate, and do the claims hold at full size? | **Judged** ([ADR-0181](adr/0181-gate-d-the-economic-premise-was-not-shown.md)). The compiler built by itself is the same executable at stage 1, 2 and 3, and the gate's jobs pass through stage 2 (one job cannot run there, layer 8); stage 2 takes 1.1 to 1.3 times the Rust compiler in release mode on its own source. The economic premise was not shown: on the compiler twins at full size, histories of five changes cost 1.65 times Rust's tokens (median of per-task ratios, 95% interval 1.58 to 2.58, two runs of eight tasks) and as many ended unfinished on both sides (12 of 16). Comprehension costs 0.29 times and succeeds more often. The claims are narrowed (below) |
+| E Ecosystem | Is the claim the ecosystem rests on shown: changes and merges decided by proof, measured on real material? | After layer 9 |
 
 Registered actions for gate B: if the claim holds, the port goes on as planned. If it is refuted, the back half does not start; the failure is attributed to a layer (language, compiler, tools, harness) and a direction is decided: repair that layer and measure once more, revise the premise, or limit the claims to what was shown. If it cannot be judged, the verdict is carried to gate D once.
 
 Registered actions for gate D ([ADR-0154](adr/0154-gate-d-outcomes-and-the-north-star-measures.md)): three measures judge the economic premise (cumulative verification cost over a replayed history, life-cycle tokens on the compiler twins, concurrent work on one trunk), with a control arm that separates the cost of being unlearned from the cost of the design. If the premise holds, the plan goes on. If it is refuted or cannot be judged, there is no further carry-over: the documents say that it was not shown, the claims are narrowed to what was shown (a higher first-attempt success rate than a verified language, a gate that is not gamed, changes and merges decided by proof), and gate E is judged on the third of these.
+
+The verdict of gate D is the second of these ([ADR-0181](adr/0181-gate-d-the-economic-premise-was-not-shown.md)). What BMB claims after it: a first-attempt success rate at the level of a verified language, a gate that is not gamed, and changes and merges decided by proof. That an agent reaches the same result in BMB at no more total cost than in Rust with tests is not claimed. The cost of writing is accepted by design; what the measurements report is how much of it is recovered elsewhere.
 
 Layer 9 closes on the conditions of [ADR-0153](adr/0153-what-self-proof-means-and-the-oracle-after-retirement.md): every definition proved, the named soundness properties proved (the verdict's discipline, the condition of dropping a check and the reuse of a cached proof are, each as a chain of contracts with the steps between them read. For the cache, [ADR-0162](adr/0162-the-values-of-self-proof-after-the-minimal-experiment.md): a proof or a stored result is given only under a key equal to the one asked, a proof is stored only for a proved verdict, and the text the proof cache's key is the digest of is the solver's version, the memory limit and the query, with no byte more and one reading. That the key is the digest of that text is a contract since [ADR-0178](adr/0178-the-key-of-the-proof-cache-is-the-digest-of-its-text-by-contract.md); that no two keyed texts share a digest is the one assumption named there. That a definition's key covers everything its encoding reads is not a statement a contract makes: it is measured by `bmb verify --audit`), unproved area under its bounds (no escape hatch, and a closed list of trusted steps, nine since ADR-0178, which took one of the ten of [ADR-0163](adr/0163-the-steps-read-after-the-cache-was-proved.md) off; the gate holds the bound and the places a text check can find, `scripts/trusted_steps.py`), frozen expected outputs in place of the Rust compiler as oracle, the soundness fuzzers running against the binary, and the chain of releases reproduced from the seed. Theorems about what a function computes are not among these conditions ([ADR-0180](adr/0180-functional-theorems-wait-for-the-specification-side.md)): one was proved and its cost measured (the escape of a cache line reads back: 3.2 times the lines of its bodies, 61 times the solver resource of their safety proof), and the measurement is repeated when the specification side can carry such a theorem more cheaply.
 
@@ -111,7 +113,7 @@ The design is held against a long-run picture ([ADR-0155](adr/0155-the-anchor-an
 
 ## Now
 
-1. **Finish the gate D measurements.** Of the three measures of [ADR-0154](adr/0154-gate-d-outcomes-and-the-north-star-measures.md): the cumulative verification cost is measured on generated histories; the tasks on the compiler twins have one run of the reference model of three, with the history tasks drawn again after their statements were found to ask for text the task did not give; the replay of concurrent work on one trunk has its harness and verdict lines frozen. Where each stands is in [`CLAIMS.md`](CLAIMS.md).
+1. **After gate D.** The verdict is made ([ADR-0181](adr/0181-gate-d-the-economic-premise-was-not-shown.md)). What follows it: the cause of the writing cost is separated by layer (language, compiler, tools, harness) on a few diagnosed sessions; the specification side of the surface is measured on one prototype (a proof function using what a contract says of a result symbol); and the claim that an agent writes less as the codebase grows, because what it needs is found by contract, is registered with its line of refutation before anything is counted.
 2. **Finish the repository split.** The benchmarks, their harnesses, frozen sets and result rows are in [`bmb-bench`](https://github.com/lang-bmb/bmb-bench), which checks itself against a checkout of this repository. The programs the compiler's own tests read stay here as `tests/corpus`. Still to move: the measurement reports, in English.
 3. **Build the first official packages.** Programs needed for development and measurement are built as real packages in [`bmb-packages`](https://github.com/lang-bmb/bmb-packages), ported from existing libraries with their tests as the judge, together with a tool that rewrites Rust source toward BMB and the package manager [`gotgan`](https://github.com/lang-bmb/gotgan) ([ADR-0156](adr/0156-packages-as-working-material-before-gate-e.md)).
 
