@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Runs the gate's independent checks concurrently.
 
-  gate_jobs.py [--slots N] [--timeout S] [--prefix TEXT] [--cargo-json FILE] [--job NAME=CMD]...
+  gate_jobs.py [--slots N] [--timeout S] [--limit NAME=S]... [--prefix TEXT] [--cargo-json FILE] [--job NAME=CMD]...
 
 --cargo-json reads `cargo test --no-run --message-format=json` output and adds
 one job per test executable (integration tests, unit tests of the lib and the
 bin), run from the package directory the way `cargo test` runs them.
 --job adds a shell command (bash, `set -euo pipefail`) run from the repository
 root. --prefix is put before every job's name (a second run of the same jobs
-under other conditions keeps its own durations).
+under other conditions keeps its own durations). --timeout is every job's time
+limit in seconds; --limit gives one job (by its name without the prefix) its
+own, and a name that is no job is an error.
 
 Every job runs to the end; output goes to a log that is printed only when the
 job fails. The exit code is non-zero when any job fails or times out, and the
@@ -55,6 +57,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--slots", type=int, default=os.cpu_count() or 2)
     ap.add_argument("--timeout", type=float, default=1800)
+    ap.add_argument("--limit", action="append", default=[])
     ap.add_argument("--prefix", default="")
     ap.add_argument("--cargo-json")
     ap.add_argument("--job", action="append", default=[])
@@ -64,6 +67,12 @@ def main():
     for spec in args.job:
         name, cmd = spec.split("=", 1)
         jobs.append((name, ["bash", "-c", "set -euo pipefail\n" + cmd], ROOT))
+    limits = {}
+    for spec in args.limit:
+        name, secs = spec.rsplit("=", 1)
+        if name not in [j[0] for j in jobs]:
+            sys.exit(f"--limit {name}: no such job")
+        limits[args.prefix + name] = float(secs)
     jobs = [(args.prefix + name, cmd, cwd) for name, cmd, cwd in jobs]
     try:
         last = json.load(open(TIMES))
@@ -91,7 +100,7 @@ def main():
                 p = subprocess.Popen(cmd, cwd=cwd, stdout=out, stderr=subprocess.STDOUT,
                                      stdin=subprocess.DEVNULL, start_new_session=True)
                 # A timed-out job is killed with everything it started (its own session).
-                timer = threading.Timer(args.timeout, os.killpg, (p.pid, signal.SIGKILL))
+                timer = threading.Timer(limits.get(name, args.timeout), os.killpg, (p.pid, signal.SIGKILL))
                 timer.start()
                 with lock:
                     running.add(p.pid)

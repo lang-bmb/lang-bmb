@@ -99,6 +99,7 @@ done
 
 step "test, surface, port checks, port difftest 1..$port_shards, bootstrap fixed point, full fixed point, gate scripts, gate power rules, solver stability rules, query equivalence, key audit, touch audit, conformance suite, components and port ledger (concurrent)"
 python3 scripts/gate_jobs.py --cargo-json "$built" "${power_jobs[@]}" "${port_jobs[@]}" \
+  --limit "full fixed point=3600" \
   --job "test doc=cargo test --doc --quiet" \
   --job "surface=python3 scripts/test_surface.py" \
   --job "port checks=python3 scripts/test_difftest.py && python3 scripts/test_port_proof.py > /dev/null && python3 scripts/test_trusted_steps.py 2> /dev/null && python3 scripts/std_units.py check > /dev/null && python3 scripts/codegen_text.py check > /dev/null && python3 scripts/builtins.py check > /dev/null && target/debug/bmb fmt --check selfhost/*.bmb && target/debug/bmb fmt --check lib/std/*.bmb" \

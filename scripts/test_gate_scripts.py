@@ -78,6 +78,18 @@ def test_one_gate_at_a_time():
         assert open(out).read().strip() == "1"
 
 
+def test_one_job_can_have_its_own_time_limit():
+    """--timeout stops every job; --limit gives one job more, and names a job that exists."""
+    run = lambda *a: subprocess.run([sys.executable, str(ROOT / "scripts" / "gate_jobs.py"), "--prefix", "limit test ",
+                                     "--timeout", "1", *a], capture_output=True, text=True, timeout=60)
+    r = run("--job", "long=sleep 3", "--job", "other=sleep 3", "--limit", "long=30")
+    assert r.returncode != 0, r.stdout
+    assert re.search(r"(?m)^ +ok .* limit test long$", r.stdout), r.stdout
+    assert re.search(r"(?m)^ +FAILED \(timeout\) .* limit test other$", r.stdout), r.stdout
+    r = run("--job", "long=true", "--limit", "lnog=30")
+    assert r.returncode != 0 and "no such job" in r.stderr, r.stdout + r.stderr
+
+
 def test_a_run_that_leaves_a_file_shows():
     with tempfile.TemporaryDirectory() as t:
         root = Path(t)
