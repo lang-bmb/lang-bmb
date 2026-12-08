@@ -602,13 +602,19 @@ fn the_query_dump_is_what_emit_smt_writes_before_the_first_answer() {
         .filter(|p| p.extension().is_some_and(|x| x == "bmb"))
         .collect();
     files.sort();
-    // The queries of a script that are sent before any answer.
+    // The queries of a script that are sent before any answer: not a
+    // retry, nor the whole query asked where a narrowed one had a model
+    // (ADR-0191).
+    let later = |line: &str| {
+        line.starts_with("; retry of obligation ")
+            || line.starts_with("; whole query of obligation ")
+    };
     let first = |script: &str| -> String {
         let mut out = String::new();
         let mut keep = true;
         for line in script.split_inclusive('\n') {
             if line.starts_with("; ") && script.contains(&format!("{line}(reset)\n")) {
-                keep = !line.starts_with("; retry of obligation ");
+                keep = !later(line);
             }
             if keep {
                 out.push_str(line);
@@ -643,7 +649,7 @@ fn the_query_dump_is_what_emit_smt_writes_before_the_first_answer() {
             let path = dir.join(format!("{}.smt2", def.replace("::", ".")));
             let script = std::fs::read_to_string(&path).unwrap();
             let legend = std::fs::read_to_string(path.with_extension("smt2.legend")).unwrap();
-            if script.contains("; retry of obligation ") {
+            if script.lines().any(later) {
                 assert_eq!(field("script"), first(&script), "{def} of {file:?}");
                 retried += 1;
             } else {

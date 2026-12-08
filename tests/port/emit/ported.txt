@@ -465,6 +465,7 @@ tests/verify/fail/trait_contracts.bmb
 tests/verify/fail/trait_defaults.bmb
 tests/verify/fail/traits.bmb
 tests/verify/fail/tries.bmb
+tests/verify/fail/unread_facts_refute.bmb
 tests/verify/fail/utf8_facts.bmb
 tests/verify/fail/vec_recursion.bmb
 tests/verify/fail/vecs.bmb

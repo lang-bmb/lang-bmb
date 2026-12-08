@@ -44,8 +44,8 @@ SYM = re.compile(r"\|[^|]*\||\bbmb_[A-Za-z0-9_]+\b")
 SEED = re.compile(r"\(set-option :(smt|sat)\.random_seed \d+\)")
 
 
-STAGE = re.compile(r"^; (probe of obligation|obligation|exact query of obligation|retry of obligation) (\d+)",
-                   re.M)
+STAGE = re.compile(r"^; (probe of obligation|obligation|exact query of obligation|retry of obligation"
+                   r"|whole query of obligation) (\d+)", re.M)
 
 
 def blocks(script):
@@ -55,7 +55,8 @@ def blocks(script):
     before the full query (`; obligation k`), or after the abstracted
     attempt of a bit obligation (whose header is `; obligation k`) and
     before its exact query (`; exact query of obligation k`); a retry
-    (`; retry of obligation k`) follows."""
+    (`; retry of obligation k`) follows, and where a query had a model, the
+    query with the facts it left out (`; whole query of obligation k`)."""
     heads, stages = {}, {}
     marks = list(STAGE.finditer(script))
     for n, m in enumerate(marks):

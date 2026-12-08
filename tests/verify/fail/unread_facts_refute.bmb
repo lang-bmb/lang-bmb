@@ -1,0 +1,34 @@
+#[summary("An obligation whose query has a model stands when the facts the query left out cannot hold with it (ADR-0191): no value of `P` exists, and the queries of `first` do not read the field its invariant is about. A value of `Q` exists, so the model of `open` is a counterexample")]
+mod refuted {
+    #[invariant(never)]
+    struct P { a: i64, b: i64 }
+
+    #[invariant(some)]
+    struct Q { a: i64, b: i64 }
+
+    #[effects(pure)]
+    #[uses(never)]
+    fn both(q: P) -> (r: i64) {
+        37 + -q.a + q.b
+    }
+
+    #[effects(pure)]
+    #[uses(never)]
+    fn first(q: P) -> (r: i64) {
+        37 + -q.a
+    }
+
+    spec fn never(p: &P) -> bool {
+        !(p.b <= p.b)
+    }
+
+    #[effects(pure)]
+    #[uses(some)]
+    fn open(q: Q) -> (r: i64) {
+        37 + -q.a
+    }
+
+    spec fn some(q: &Q) -> bool {
+        q.b >= 7
+    }
+}

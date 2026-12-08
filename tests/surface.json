@@ -1029,6 +1029,10 @@
    "out": "53db026e7f32f33e",
    "src": "ef59518c8bdcd294"
   },
+  "tests/verify/fail/unread_facts_refute.bmb": {
+   "out": "930c04e54406ef18",
+   "src": "a8567c715fba4dcb"
+  },
   "tests/verify/fail/utf8_facts.bmb": {
    "out": "063c665e1be73eea",
    "src": "c31ac972e27306c6"

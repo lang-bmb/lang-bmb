@@ -9424,19 +9424,24 @@ fn declared_in(answered: &str, line: &str) -> bool {
 /// declared after the answer with the facts of their own (`left_out`,
 /// after the declarations and definitions `more` those need), so a
 /// counterexample shows whole inputs with values their types allow. When
-/// those facts cannot be added (they cannot hold, or the solver does not
-/// decide them; the obligation fails all the same: it does not read
-/// them), the constants are declared without them. `candidate`: the
-/// answer was `unknown`, and so may this one be.
+/// the solver does not decide those facts, the constants are declared
+/// without them. `candidate`: the answer was `unknown`, and so may this
+/// one be.
+///
+/// With `decide`, the second result is true when the facts left out cannot
+/// hold with the model (`unsat`, ADR-0191): the text asked is then the
+/// whole query, so the obligation holds, and the solver is left without a
+/// model.
 fn whole_model(
     sol: &mut Solver,
     answered: &str,
     more: &str,
     left_out: &str,
     candidate: bool,
-) -> String {
+    decide: bool,
+) -> (String, bool) {
     if left_out.is_empty() {
-        return answered.to_string();
+        return (answered.to_string(), false);
     }
     // At the limit of a full query: the answer may have come at the
     // probe's share, which the facts left out need not fit in.
@@ -9446,7 +9451,10 @@ fn whole_model(
         .and_then(|_| sol.run(left_out))
         .and_then(|_| sol.check_sat());
     if matches!(a, Ok(Answer::Sat)) || (candidate && matches!(a, Ok(Answer::Unknown(_)))) {
-        return format!("{answered}\n{more}\n{left_out}");
+        return (format!("{answered}\n{more}\n{left_out}"), false);
+    }
+    if decide && matches!(a, Ok(Answer::Unsat)) {
+        return (format!("{answered}\n{more}\n{left_out}"), true);
     }
     let bare: Vec<&str> = left_out
         .lines()
@@ -9457,7 +9465,7 @@ fn whole_model(
         .run("(reset)")
         .and_then(|_| sol.run(&text))
         .and_then(|_| sol.check_sat());
-    text
+    (text, false)
 }
 
 /// Whether the facts of `enc` (its path condition) can hold together, as
@@ -10345,20 +10353,22 @@ fn verify_pass(
             // (`whole_model`): their facts with what those name (validity
             // instances, struct facts, revealed definitions, declarations),
             // less what the answered query already has.
-            let whole = |sol: &mut Solver, answered: &str, more: &str, candidate: bool| {
-                if left_out.is_empty() {
-                    return answered.to_string();
-                }
-                let lo = valid_instances(&enc.valid_defs, format!("{left_out}\n{more}"));
-                let lo = format!("{lo}\n{}", prog.struct_facts(&lo));
-                let rel = relevant_axioms(&axioms, &lo);
-                let more = format!(
-                    "{}{rel}",
-                    needed_decls(&spec_decls, &dts, &format!("{rel}{lo}"))
-                );
-                let more: Vec<&str> = more.lines().filter(|l| !declared_in(answered, l)).collect();
-                whole_model(sol, answered, &more.join("\n"), &lo, candidate)
-            };
+            let whole =
+                |sol: &mut Solver, answered: &str, more: &str, candidate: bool, decide: bool| {
+                    if left_out.is_empty() {
+                        return (answered.to_string(), false);
+                    }
+                    let lo = valid_instances(&enc.valid_defs, format!("{left_out}\n{more}"));
+                    let lo = format!("{lo}\n{}", prog.struct_facts(&lo));
+                    let rel = relevant_axioms(&axioms, &lo);
+                    let more = format!(
+                        "{}{rel}",
+                        needed_decls(&spec_decls, &dts, &format!("{rel}{lo}"))
+                    );
+                    let more: Vec<&str> =
+                        more.lines().filter(|l| !declared_in(answered, l)).collect();
+                    whole_model(sol, answered, &more.join("\n"), &lo, candidate, decide)
+                };
             let q = format!(
                 "{}\n(assert (not {}))",
                 assumptions
@@ -10766,12 +10776,39 @@ fn verify_pass(
                     }
                 }
             }
+            // A model of the query is a counterexample when the facts the
+            // query left out can hold with it. When they cannot, the whole
+            // query is unsatisfiable and the obligation holds (ADR-0191).
+            // The model of a search within bounds is under those bounds,
+            // which says nothing of the whole query.
+            let mut whole_text = None;
+            let mut by_left_out = false;
+            if matches!(answer, Ok(Answer::Sat)) && !bounded_found && !left_out.is_empty() {
+                let (text, refuted) = whole(sol, &answered, "", false, true);
+                if refuted {
+                    if let Ok(used) = sol.rlimit_used() {
+                        rlimit_total += used;
+                        rlimit_max = rlimit_max.max(used);
+                        ob_max = ob_max.max(used);
+                    }
+                    script.push_str(&format!(
+                        "; whole query of obligation {k}\n(reset)\n{text}\n(check-sat)\n"
+                    ));
+                    answer = Ok(Answer::Unsat);
+                    by_left_out = true;
+                } else {
+                    whole_text = Some(text);
+                }
+            }
             failed += 1;
             if matches!(answer, Ok(Answer::Unsat)) {
                 proved_keys.insert(key);
                 def_proved.push(key);
+                // The key of the proof cache is the text of the query, which
+                // does not hold the facts left out.
                 if let (Some(c), Some(ck)) = (cache.as_mut(), cache_key)
                     && sol.timeouts() == ended
+                    && !by_left_out
                 {
                     c.insert(ck, rlimit_total - total_before, ob_max, stages);
                 }
@@ -10781,12 +10818,19 @@ fn verify_pass(
             match answer {
                 Ok(Answer::Unsat) => failed -= 1,
                 Ok(Answer::Sat) => {
-                    let answered = whole(
-                        sol,
-                        &answered,
-                        if bounded_found { &left_bounds } else { "" },
-                        false,
-                    );
+                    let answered = match whole_text {
+                        Some(text) => text,
+                        None => {
+                            whole(
+                                sol,
+                                &answered,
+                                if bounded_found { &left_bounds } else { "" },
+                                false,
+                                false,
+                            )
+                            .0
+                        }
+                    };
                     // An `f64` model is shown only when IEEE arithmetic
                     // agrees with it (G1), else one is searched for with
                     // IEEE arithmetic (ADR-0061 §5).
@@ -10865,7 +10909,7 @@ fn verify_pass(
                 Ok(Answer::Unknown(why)) => {
                     let why = smt::unknown_reason(&why);
                     let mut msg = format!("{} in `{path}`: solver could not decide ({why})", o.msg);
-                    let answered = whole(sol, &answered, "", true);
+                    let answered = whole(sol, &answered, "", true, false).0;
                     // Z3 often keeps a candidate model; show it, marked as
                     // unconfirmed (and only when its `f64` values are IEEE's).
                     let cex = match f64_model_check(sol, &answered) {

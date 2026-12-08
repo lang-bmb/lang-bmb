@@ -1,0 +1,5 @@
+{"code":"E0803","severity":"error","message":"`+` may overflow `i64` in `refuted::open`; counterexample: q = Q { a: -9223372036854775771, b: 7 }","file":"fail/unread_facts_refute.bmb","line":28,"col":9,"end_line":28,"end_col":18}
+{"code":"E0803","severity":"error","message":"negation may overflow in `refuted::open`; counterexample: q = Q { a: -9223372036854775808, b: 7 }","file":"fail/unread_facts_refute.bmb","line":28,"col":14,"end_line":28,"end_col":18}
+{"def":"refuted::both","status":"verified","obligations":3,"failed":0,"rlimit":3151,"rlimit_max":1110}
+{"def":"refuted::first","status":"verified","obligations":2,"failed":0,"rlimit":2874,"rlimit_max":1110}
+{"def":"refuted::open","status":"failed","obligations":2,"failed":2,"rlimit":958,"rlimit_max":603}

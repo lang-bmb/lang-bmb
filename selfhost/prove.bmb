@@ -24,9 +24,12 @@ mod prove {
     #[summary("The count of one definition while its obligations are decided: how many failed, the resource units, the script, whether the solver is down for the rest of the definition (it could not start, or could not be read), the obligations proved (stage0 def_proved: those that hold by their own text, then each one proved or found in the proof cache), which the per-definition cache stores, and the obligations that failed with an answer or with no translation (stage0 failed_keys: one that fails for want of a solver is not among them)")]
     struct Tally { failed: usize, total: u64, max: u64, script: String, down: bool, proved: Vec<encode_spec::Trivial>, lost: Vec<encode_spec::Trivial> }
 
-    #[summary("What the solver decided of one obligation: whether it is proved, the kind of the answer that decided it (by: an Ans kind, 9 while there is none; proved only by 0, unsat: ADR-0153, P1), the largest single run among its queries, the retries that ran (cache stage bits), and whether the solver can no longer be read")]
+    #[summary("What the solver decided of one obligation: whether it is proved, the kind of the answer that decided it (by: an Ans kind, 9 while there is none; proved only by 0, unsat: ADR-0153, P1), the largest single run among its queries, the retries that ran (cache stage bits), whether the solver can no longer be read, and whether the facts the query left out decided it (left, ADR-0191: such a proof is not kept under the key of the query's text)")]
     #[invariant(unsat_only)]
-    struct Verdict { proved: bool, by: u8, ob_max: u64, stages: u8, broken: bool }
+    struct Verdict { proved: bool, by: u8, ob_max: u64, stages: u8, broken: bool, left: bool }
+
+    #[summary("What whole gives: the query text the solver holds, and whether the facts left out refuted the model (the pair of stage0 whole_model)")]
+    struct Whole { text: String, refuted: bool }
 
     #[summary("Adds a query's resource units to the definition's total, and to its largest run and the obligation's when the query counts there")]
     #[effects(pure)]
@@ -175,7 +178,7 @@ mod prove {
     #[effects(alloc, io, nondet)]
     #[uses(unsat_only)]
     fn decide(sol: &mut solver::Solver, cx: &encode_query::Ctx, pg: &encode_spec::Prog, o: &encode_spec::Obl, k: usize, pl: &encode_query::Plan, inputs: &[encode_spec::Shown], path: &str, unit: &str, names: &table::Table<String>, opts: &Opts, t: &mut Tally, diags: &mut diag::Diags) -> Verdict {
-        let mut v: Verdict = Verdict { proved: false, by: 9, ob_max: 0, stages: 0, broken: false };
+        let mut v: Verdict = Verdict { proved: false, by: 9, ob_max: 0, stages: 0, broken: false, left: false };
         let num: String = encode_terms::dec(k as u64);
         let mut answer: Option<Ans> = None;
         let mut answered: String = types::cat3(pl.base.as_str(), "\n", pl.q.as_str());
@@ -275,6 +278,21 @@ mod prove {
                 }
             }
         }
+        let mut whole_asked: bool = false;
+        if last.kind == 1 && !bounded_found && pl.left_out.len() > 0 {
+            let w: Whole = whole(sol, cx, pg, pl, answered.as_str(), "", false, true, opts.query);
+            if w.refuted {
+                add(t, &mut v, spent(sol, &Ans { kind: 0, text: String::new() }), true);
+                t.script.push_str(types::cat3("; whole query of obligation ", num.as_str(), "\n(reset)\n").as_str());
+                t.script.push_str(types::cat2(w.text.as_str(), "\n(check-sat)\n").as_str());
+                v.by = 0;
+                v.proved = true;
+                v.left = true;
+                return v;
+            }
+            answered = w.text.clone();
+            whole_asked = true;
+        }
         if last.kind == 0 {
             v.by = last.kind;
             v.proved = true;
@@ -287,7 +305,9 @@ mod prove {
             } else {
                 String::new()
             };
-            answered = whole(sol, cx, pg, pl, answered.as_str(), extra.as_str(), false, opts.query);
+            if !whole_asked {
+                answered = whole(sol, cx, pg, pl, answered.as_str(), extra.as_str(), false, false, opts.query).text.clone();
+            }
             let confirmed: Result<(), String> = match model::f64_model_check(sol, answered.as_str()) {
                 Ok(u) => Ok(()),
                 Err(why) => { let exact: String = model::f64_interpreted(answered.as_str()); let mut ps7: Vec<String> = Vec::new(); ps7.push(exact.clone()); let a7: Ans = asked(sol, ps7.as_slice()); if a7.kind == 1 { model::f64_model_check(sol, exact.as_str()) } else if a7.kind == 0 { Err(String::from("it holds with IEEE 754 arithmetic, which only `by (bit_vector)` uses")) } else { Err(why) } },
@@ -300,7 +320,7 @@ mod prove {
         }
         if last.kind == 2 {
             msg.push_str(types::cat3(": solver could not decide (", solver::unknown_reason(last.text.as_str(), opts.who).as_str(), ")").as_str());
-            answered = whole(sol, cx, pg, pl, answered.as_str(), "", true, opts.query);
+            answered = whole(sol, cx, pg, pl, answered.as_str(), "", true, false, opts.query).text.clone();
             let cex2: String = match model::f64_model_check(sol, answered.as_str()) {
                 Ok(u2) => model::counterexample(sol, shown.as_slice(), &pg.pr.t, names),
                 Err(why3) => String::new(),
@@ -330,7 +350,7 @@ mod prove {
     #[effects(alloc, io, nondet)]
     #[uses(unsat_only)]
     fn decide_sub(sol: &mut solver::Solver, o: &encode_spec::Obl, q: &encode_sub::Query, base: &str, neg: &str, path: &str, who: solver::Asker, t: &mut Tally, diags: &mut diag::Diags) -> Verdict {
-        let mut v: Verdict = Verdict { proved: false, by: 9, ob_max: 0, stages: 0, broken: false };
+        let mut v: Verdict = Verdict { proved: false, by: 9, ob_max: 0, stages: 0, broken: false, left: false };
         let mut ps: Vec<String> = Vec::new();
         ps.push(String::from(base));
         ps.push(String::from(neg));
@@ -772,7 +792,7 @@ mod prove {
         start(slot, z3, at, opts.who, t, diags);
         match std::mem::replace(slot, None) {
             None => { t.failed = t.failed.saturating_add(1); },
-            Some(held) => { let mut sol: solver::Solver = held; let before: u64 = t.total; let ended: u64 = sol.timeouts; let v: Verdict = decide(&mut sol, &e.cx, pg, &e.obls[k], k, &pl, e.inputs.as_slice(), path, unit, names, opts, t, diags); if v.proved { t.proved.push(encode_spec::Trivial { code: e.obls[k].code.clone(), span: e.obls[k].span }); if sol.timeouts == ended { remember(store, key.as_str(), &v, t.total.saturating_sub(before), v.ob_max, v.stages); } } else { t.failed = t.failed.saturating_add(1); t.lost.push(encode_spec::Trivial { code: e.obls[k].code.clone(), span: e.obls[k].span }); } if v.broken { let status: Option<i32> = solver::close(&mut sol); t.down = true; } else { *slot = Some(sol); } },
+            Some(held) => { let mut sol: solver::Solver = held; let before: u64 = t.total; let ended: u64 = sol.timeouts; let v: Verdict = decide(&mut sol, &e.cx, pg, &e.obls[k], k, &pl, e.inputs.as_slice(), path, unit, names, opts, t, diags); if v.proved { t.proved.push(encode_spec::Trivial { code: e.obls[k].code.clone(), span: e.obls[k].span }); if sol.timeouts == ended && !v.left { remember(store, key.as_str(), &v, t.total.saturating_sub(before), v.ob_max, v.stages); } } else { t.failed = t.failed.saturating_add(1); t.lost.push(encode_spec::Trivial { code: e.obls[k].code.clone(), span: e.obls[k].span }); } if v.broken { let status: Option<i32> = solver::close(&mut sol); t.down = true; } else { *slot = Some(sol); } },
         }
     }
 
@@ -1327,11 +1347,11 @@ mod prove {
         lexer::cut(s, a, b)
     }
 
-    #[summary("The model of a failed obligation with the constants its query left out, and the query text the solver then holds (the whole closure of stage0 verify_pass over whole_model, ADR-0164): after the answer, the declarations and definitions the facts left out need and the answered text lacks, then the declarations left out with their facts (and more, the bounds of a bounded search), so that a counterexample shows whole inputs with values their types allow. When those facts cannot be added (they cannot hold, or the solver does not decide them), the query is asked again with the constants declared and no fact of theirs. The facts are asked at query, the limit of a full query: the answer may have come at the probe's share. candidate: the answer was unknown, and so may this one be")]
+    #[summary("The model of a failed obligation with the constants its query left out, and the query text the solver then holds (the whole closure of stage0 verify_pass over whole_model, ADR-0164): after the answer, the declarations and definitions the facts left out need and the answered text lacks, then the declarations left out with their facts (and more, the bounds of a bounded search), so that a counterexample shows whole inputs with values their types allow. When the solver does not decide those facts, the query is asked again with the constants declared and no fact of theirs. With decide, refuted says that the facts cannot hold with the model (unsat, ADR-0191): the text asked is then the whole query, so the obligation holds, and the solver is left without a model. The facts are asked at query, the limit of a full query: the answer may have come at the probe's share. candidate: the answer was unknown, and so may this one be")]
     #[effects(alloc, io, nondet)]
-    fn whole(sol: &mut solver::Solver, cx: &encode_query::Ctx, pg: &encode_spec::Prog, pl: &encode_query::Plan, answered: &str, more: &str, candidate: bool, query: u64) -> String {
+    fn whole(sol: &mut solver::Solver, cx: &encode_query::Ctx, pg: &encode_spec::Prog, pl: &encode_query::Plan, answered: &str, more: &str, candidate: bool, decide: bool, query: u64) -> Whole {
         if pl.left_out.len() == 0 {
-            return String::from(answered);
+            return Whole { text: String::from(answered), refuted: false };
         }
         let lo1: String = encode_query::valid_instances(cx.valid.as_slice(), types::cat3(pl.left_out.as_str(), "\n", more));
         let lo: String = types::cat3(lo1.as_str(), "\n", encode_spec::struct_facts(pg, lo1.as_str()).as_str());
@@ -1352,7 +1372,10 @@ mod prove {
             Err(e0) => Ans { kind: 3, text: e0 },
         };
         if a.kind == 1 || candidate && a.kind == 2 {
-            return types::cat5(answered, "\n", extra.as_str(), "\n", lo.as_str());
+            return Whole { text: types::cat5(answered, "\n", extra.as_str(), "\n", lo.as_str()), refuted: false };
+        }
+        if decide && a.kind == 0 {
+            return Whole { text: types::cat5(answered, "\n", extra.as_str(), "\n", lo.as_str()), refuted: true };
         }
         let los: Vec<String> = encode_query::lines_of(lo.as_str());
         let mut bare: Vec<String> = Vec::new();
@@ -1367,7 +1390,7 @@ mod prove {
         let mut ps: Vec<String> = Vec::new();
         ps.push(text.clone());
         let again: Ans = asked(sol, ps.as_slice());
-        text
+        Whole { text: text, refuted: false }
     }
 
     #[summary("Attaches the deterministic hints that apply to a failed obligation (stage0 with_hint): the spec fns it sees only by name, and nonlinear arithmetic")]
