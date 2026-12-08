@@ -42,7 +42,7 @@ Three means of automation were then tried on the writer:
 
 ## Open
 
-- The proofs of the theorem in the compiler depend on the solver's seed. Under seeds 0 to 4 the writer (`incremental::escape_with`) is not proved within the limit at seeds 1 and 3, and the reader (`incremental::unescape`) at seed 3; the gate proves under seed 0, and every number above is that seed's. This was measured for ADR-0186 and is the same before and after it. A text of the theorem that is proved under every seed is part of what the next measurement has to show.
+- The proofs of the theorem in the compiler depend on the solver's seed. Under seeds 0 to 4 the writer (`incremental::escape_with`) is not proved within the limit at seeds 1 and 3, and the reader (`incremental::unescape`) at seed 3; the gate proves under seed 0, and every number above is that seed's. This was measured for ADR-0186 and is the same before and after it. A text of the theorem that is proved under every seed is part of what the next measurement has to show. (ADR-0188 gives such a text of the proofs in the compiler: no definition's verdict depends on the seed under seeds 0 to 4.)
 - One theorem, one author. The minimized counts depend on the order in which assertions are removed.
 - Whether 9 is the right reading of "without a chain of assertions". At 12 against 13 the two texts are equal on that count; what the ghost parameters changed is the lines and the resource.
 - Whether the writer can be written so that the buffer's facts need not be restated (a ghost result that names the text written so far). This is part of the next measurement.

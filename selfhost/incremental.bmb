@@ -328,7 +328,7 @@ mod incremental {
     }
 
     #[summary("What escape_with writes is read token by token at the places it wrote (by induction on m)")]
-    #[uses(esc_cell, esc_cells, esc_code, esc_pos, esc_same_at, esc_tok, esc_width, escapes)]
+    #[uses(esc_at, esc_cell, esc_cells, esc_code, esc_pos, esc_same_at, esc_tok, esc_width, escapes)]
     proof fn esc_agrees(e: &[u8], s: &[u8], m: usize, spaces: bool)
         requires escapes(e, s, spaces), m <= s.len(),
         ensures esc_agree(e, s, m, spaces),
@@ -347,13 +347,18 @@ mod incremental {
         esc_tok(e, a) + (b - a) <= esc_tok(e, b)
     }
 
+    #[summary("Names a cell by its index alone, so that a fact about the cells of a buffer can be opened for the same cell of a longer buffer")]
+    spec fn esc_at(k: usize) -> bool {
+        k == k
+    }
+
     #[summary("Token n of e is a backslash without one of its letters")]
     spec fn esc_bad_at(e: &[u8], n: usize) -> bool {
         esc_tok(e, n) < e.len() && e[esc_tok(e, n)] == 92 && (esc_tok(e, n) + 1 >= e.len() || !esc_valid(e[esc_tok(e, n) + 1]))
     }
 
     #[summary("Reading what escape_with wrote gives the bytes of s back, up to m (by induction on m)")]
-    #[uses(esc_agree, esc_cell, esc_cells, esc_code, esc_dcell, esc_dcells, esc_plainly, esc_pos, esc_same_at, esc_tok, esc_valid, esc_width, escapes, unescapes)]
+    #[uses(esc_agree, esc_at, esc_cell, esc_cells, esc_code, esc_dcell, esc_dcells, esc_plainly, esc_pos, esc_same_at, esc_tok, esc_valid, esc_width, escapes, unescapes)]
     proof fn esc_bytes_back(e: &[u8], s: &[u8], o: &[u8], m: usize, spaces: bool)
         requires escapes(e, s, spaces), unescapes(e, o), m <= s.len(), m <= o.len(),
         ensures esc_prefix_eq(o, s, m),
@@ -375,7 +380,7 @@ mod incremental {
 
     #[summary("Every byte of s before n is written in e at its place")]
     spec fn esc_cells(e: &[u8], s: &[u8], n: usize, spaces: bool) -> bool {
-        n <= s.len() && (forall|k: usize| k < n ==> #[trigger] esc_cell(e, s, k, spaces))
+        n <= s.len() && (forall|k: usize| #[trigger] esc_at(k) && k < n ==> esc_cell(e, s, k, spaces))
     }
 
     #[summary("The letter after the backslash for an escaped byte")]
@@ -401,7 +406,7 @@ mod incremental {
 
     #[summary("Every byte of o before n is read from its token of e")]
     spec fn esc_dcells(e: &[u8], o: &[u8], n: usize) -> bool {
-        n <= o.len() && (forall|k: usize| k < n ==> #[trigger] esc_dcell(e, o, k))
+        n <= o.len() && (forall|k: usize| #[trigger] esc_at(k) && k < n ==> esc_dcell(e, o, k))
     }
 
     #[summary("The tokens from base on begin one byte after another from `from` to i")]
@@ -529,7 +534,7 @@ mod incremental {
     }
 
     #[summary("What escape_with writes is never refused: no token of it is a backslash without its letter")]
-    #[uses(esc_agree, esc_ahead, esc_bad_at, esc_cell, esc_cells, esc_code, esc_pos, esc_same_at, esc_tok, esc_valid, esc_width, escapes)]
+    #[uses(esc_agree, esc_ahead, esc_at, esc_bad_at, esc_cell, esc_cells, esc_code, esc_pos, esc_same_at, esc_tok, esc_valid, esc_width, escapes)]
     proof fn escape_never_bad(e: &[u8], s: &[u8], n: usize, spaces: bool)
         requires escapes(e, s, spaces),
         ensures !esc_bad_at(e, n),
@@ -575,7 +580,7 @@ mod incremental {
 
     #[summary("s with each backslash and line feed escaped, and with spaces each space as `\\s` (stage0 escape and escape_path). What it writes is s byte for byte with those bytes as two (escapes), which unescape reads back as s (escape_round_trip) and never refuses (escape_never_bad)")]
     #[effects(alloc)]
-    #[uses(esc_cell, esc_cells, esc_code, esc_copied, esc_plain, esc_run, esc_stepped, esc_width)]
+    #[uses(esc_at, esc_cell, esc_cells, esc_code, esc_copied, esc_plain, esc_run, esc_stepped, esc_width)]
     fn escape_with(s: &str, spaces: bool) -> (r: String)
         ensures escapes(r.as_bytes(), s.as_bytes(), spaces),
     {
@@ -3153,7 +3158,7 @@ mod incremental {
 
     #[summary("s with the escapes of escape_path undone (stage0 unescape): `\\\\`, `\\n` and `\\s`; None for any other backslash. The result is s read token by token (esc_undone)")]
     #[effects(alloc)]
-    #[uses(esc_bad_at, esc_copied, esc_dcell, esc_dcells, esc_drun, esc_malformed, esc_no_slash, esc_plainly, esc_tok, esc_valid, unescapes)]
+    #[uses(esc_at, esc_bad_at, esc_copied, esc_dcell, esc_dcells, esc_drun, esc_malformed, esc_no_slash, esc_plainly, esc_tok, esc_valid, unescapes)]
     fn unescape(s: &str) -> (r: Option<String>)
         ensures esc_undone(s.as_bytes(), r),
     {

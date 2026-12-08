@@ -238,3 +238,4 @@ appears as (a), (b), (c), or as (i), (ii), (iii) where the record already used L
 | [0185](0185-the-round-trip-theorem-stands-by-13-assertions.md) | The round-trip theorem stands by 13 assertions, not 36 | Accepted |
 | [0186](0186-the-full-query-stops-at-a-tenth-before-the-ground-instances.md) | The full query of an obligation with ground instances stops at a tenth of the limit, and is asked again after them | Accepted |
 | [0187](0187-prover-automation-did-not-bring-the-round-trip-theorem-under-its-line.md) | Prover automation did not bring the round-trip theorem under its line; what remains is the specification side | Accepted |
+| [0188](0188-the-round-trip-theorem-is-proved-under-every-seed-by-a-trigger-that-names-the-cell-alone.md) | The round-trip theorem is proved under every seed by a trigger that names the cell alone | Accepted |
