@@ -10,14 +10,10 @@ mod body {
         #[summary("Records that caller calls callee")]
         #[effects(alloc)]
         fn add_call(self: &mut Body, caller: &str, callee: &str) -> () {
-            let mut set: Vec<String> = match self.calls.find(caller) {
-                None => Vec::new(),
-                Some(at) => self.calls.items[at].clone(),
-            };
-            if !types::has(set.as_slice(), callee) {
-                set.push(String::from(callee));
+            match self.calls.find(caller) {
+                None => { let mut set: Vec<String> = Vec::new(); set.push(String::from(callee)); self.calls.insert(caller, set); },
+                Some(at) => { if !types::has(self.calls.items[at].as_slice(), callee) { self.calls.items[at].push(String::from(callee)); } },
             }
-            self.calls.insert(caller, set);
         }
 
         #[summary("Records that a specification of definition caller names the result symbol of executable function callee (stage0 Checker::result_names, ADR-0177): in a clause of its contract, or elsewhere in it")]
@@ -1003,14 +999,13 @@ mod body {
                 self.expr(cx, a, &no, mode, f - 1);
                 return;
             }
-            let pt0: ast::TypeKind = sig.params[i].clone();
-            if infer && unbound(sig.generics.as_slice(), tm, &pt0) {
-                if self.arg_infer(cx, sig, tm, a, i, &pt0, mode, deferred, f) {
+            if infer && unbound(sig.generics.as_slice(), tm, &sig.params[i]) {
+                if self.arg_infer(cx, sig, tm, a, i, &sig.params[i], mode, deferred, f) {
                     return;
                 }
             }
-            let pt: ast::TypeKind = types::subst(&pt0, tm);
-            if is_trait && is_ref(&pt) && unbound(sig.generics.as_slice(), tm, &pt0) {
+            let pt: ast::TypeKind = types::subst(&sig.params[i], tm);
+            if is_trait && is_ref(&pt) && unbound(sig.generics.as_slice(), tm, &sig.params[i]) {
                 return;
             }
             match ref_inner(&pt) {
@@ -6083,12 +6078,10 @@ mod body {
 
     #[effects(alloc)]
     fn add_edge(edges: &mut table::Table<Vec<Edge>>, from: &str, e: Edge) -> () {
-        let mut es: Vec<Edge> = match edges.find(from) {
-            None => Vec::new(),
-            Some(at) => edges.items[at].clone(),
-        };
-        es.push(e);
-        edges.insert(from, es);
+        match edges.find(from) {
+            None => { let mut es: Vec<Edge> = Vec::new(); es.push(e); edges.insert(from, es); },
+            Some(at) => { edges.items[at].push(e); },
+        }
     }
 
     #[summary("Field types of a struct or payload types of an enum")]
@@ -6479,31 +6472,39 @@ mod body {
     #[summary("The components in order of their first element (components are disjoint and each is sorted, so this is stage0's Vec<Vec<String>> sort)")]
     #[effects(alloc)]
     fn by_first(xs: &[Vec<String>]) -> Vec<Vec<String>> {
-        let mut out: Vec<Vec<String>> = Vec::new();
+        let mut ord: Vec<usize> = Vec::new();
         for i in 0..xs.len()
             invariant 0 <= i && i <= xs.len(),
         {
-            let mut at: usize = out.len();
-            for j in 0..out.len()
-                invariant 0 <= j && j <= out.len() && at <= out.len(),
+            let mut at: usize = ord.len();
+            for j in 0..ord.len()
+                invariant 0 <= j && j <= ord.len() && at <= ord.len(),
             {
-                if at == out.len() && comp_lt(xs[i].as_slice(), out[j].as_slice()) {
+                if at == ord.len() && ord[j] < xs.len() && comp_lt(xs[i].as_slice(), xs[ord[j]].as_slice()) {
                     at = j;
                 }
             }
-            let mut next: Vec<Vec<String>> = Vec::new();
-            for j in 0..out.len()
-                invariant 0 <= j && j <= out.len(),
+            let mut next: Vec<usize> = Vec::new();
+            for j in 0..ord.len()
+                invariant 0 <= j && j <= ord.len(),
             {
                 if j == at {
-                    next.push(xs[i].clone());
+                    next.push(i);
                 }
-                next.push(out[j].clone());
+                next.push(ord[j]);
             }
-            if at == out.len() {
-                next.push(xs[i].clone());
+            if at == ord.len() {
+                next.push(i);
             }
-            out = next;
+            ord = next;
+        }
+        let mut out: Vec<Vec<String>> = Vec::new();
+        for j in 0..ord.len()
+            invariant 0 <= j && j <= ord.len(),
+        {
+            if ord[j] < xs.len() {
+                out.push(xs[ord[j]].clone());
+            }
         }
         out
     }

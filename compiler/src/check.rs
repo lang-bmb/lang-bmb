@@ -12492,12 +12492,20 @@ fn elem_params(p: &Program) -> BTreeSet<(u32, u32, u32)> {
             }
         }
     }
+    /// The names the functions `fs` use, when `wanted` (by the type
+    /// parameters of the `impl` around them). A function's names are used
+    /// for its own type parameters and for those: a function without type
+    /// parameters whose names are not wanted is not walked.
     fn of_fns<'a>(
         fs: impl Iterator<Item = &'a FnDef>,
         out: &mut BTreeSet<(u32, u32, u32)>,
+        wanted: bool,
     ) -> BTreeSet<String> {
         let mut all = BTreeSet::new();
         for f in fs {
+            if f.generics.is_empty() && !wanted {
+                continue;
+            }
             let mut used = BTreeSet::new();
             for t in crate::ast::fn_types(f) {
                 names(&t, &mut used);
@@ -12521,16 +12529,16 @@ fn elem_params(p: &Program) -> BTreeSet<(u32, u32, u32)> {
             }
             mark(&t.generics, &used, out);
         }
-        of_fns(m.fns.iter(), out);
+        of_fns(m.fns.iter(), out, false);
         for t in &m.traits {
-            of_fns(t.fns.iter().map(|t| &t.f), out);
+            of_fns(t.fns.iter().map(|t| &t.f), out, false);
         }
         for i in &m.impls {
-            let used = of_fns(i.fns.iter(), out);
+            let used = of_fns(i.fns.iter(), out, !i.generics.is_empty());
             mark(&i.generics, &used, out);
         }
         for i in &m.trait_impls {
-            let mut used = of_fns(i.fns.iter(), out);
+            let mut used = of_fns(i.fns.iter(), out, !i.generics.is_empty());
             names(&i.self_ty, &mut used);
             mark(&i.generics, &used, out);
         }

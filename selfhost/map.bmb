@@ -447,7 +447,7 @@ mod map {
     #[summary("The identities of checked program ck, nothing hashed yet, and its definitions in walk order")]
     #[effects(alloc)]
     fn idents(ck: &body::Checked) -> Idents {
-        let mut w: identity::Walk = identity::Walk { ctx: table::new::<identity::Ctx>(), fns: table::new::<ast::FnDef>(), blocks: Vec::new(), traits: Vec::new() };
+        let mut w: identity::Walk = identity::Walk { blocks: Vec::new(), traits: Vec::new() };
         let ids: identity::Ids = identity::new(&ck.program, &ck.b.c.fns, &ck.b.c.adts, &mut w);
         let mut by_span: table::Table<ast::FnDef> = table::new::<ast::FnDef>();
         for i in 0..ck.program.mods.len()

@@ -382,7 +382,7 @@ mod weaken {
         if d.has_errors() {
             return out;
         }
-        let mut w: identity::Walk = identity::Walk { ctx: table::new::<identity::Ctx>(), fns: table::new::<ast::FnDef>(), blocks: Vec::new(), traits: Vec::new() };
+        let mut w: identity::Walk = identity::Walk { blocks: Vec::new(), traits: Vec::new() };
         let mut ids: identity::Ids = identity::new(&ck2.program, &ck2.b.c.fns, &ck2.b.c.adts, &mut w);
         let mut pr: fmt::Printer = fmt::identity(ck2.b.c.fns.clone(), ck2.b.c.adts.clone(), ck2.b.types.clone(), w.traits.clone());
         let rows: Vec<body::DefRow> = body::defs_of(&ck2.program, &ck2.b.c.fns);
@@ -428,10 +428,10 @@ mod weaken {
         if ndg.has_errors() {
             return Err(ndg.to_jsonl(&nsm));
         }
-        let mut ow: identity::Walk = identity::Walk { ctx: table::new::<identity::Ctx>(), fns: table::new::<ast::FnDef>(), blocks: Vec::new(), traits: Vec::new() };
+        let mut ow: identity::Walk = identity::Walk { blocks: Vec::new(), traits: Vec::new() };
         let mut io: identity::Ids = identity::new(&fo.ck.program, &fo.ck.b.c.fns, &fo.ck.b.c.adts, &mut ow);
         let mut opr: fmt::Printer = fmt::identity(fo.ck.b.c.fns.clone(), fo.ck.b.c.adts.clone(), fo.ck.b.types.clone(), ow.traits.clone());
-        let mut nw: identity::Walk = identity::Walk { ctx: table::new::<identity::Ctx>(), fns: table::new::<ast::FnDef>(), blocks: Vec::new(), traits: Vec::new() };
+        let mut nw: identity::Walk = identity::Walk { blocks: Vec::new(), traits: Vec::new() };
         let mut inw: identity::Ids = identity::new(&fnw.ck.program, &fnw.ck.b.c.fns, &fnw.ck.b.c.adts, &mut nw);
         let mut npr: fmt::Printer = fmt::identity(fnw.ck.b.c.fns.clone(), fnw.ck.b.c.adts.clone(), fnw.ck.b.types.clone(), nw.traits.clone());
         let od: table::Table<Def> = defs(&fo.ck, &mut io, &mut opr);
@@ -1662,7 +1662,7 @@ mod weaken {
         let mut csm: source::SourceMap = source::SourceMap { files: Vec::new() };
         let mut cdg: diag::Diags = diag::Diags { items: Vec::new(), aliases: Vec::new() };
         let fc: lib::Front = lib::frontend(al.files.as_slice(), &mut csm, &mut cdg);
-        let mut cw: identity::Walk = identity::Walk { ctx: table::new::<identity::Ctx>(), fns: table::new::<ast::FnDef>(), blocks: Vec::new(), traits: Vec::new() };
+        let mut cw: identity::Walk = identity::Walk { blocks: Vec::new(), traits: Vec::new() };
         let mut ic: identity::Ids = identity::new(&fc.ck.program, &fc.ck.b.c.fns, &fc.ck.b.c.adts, &mut cw);
         let mut cpr: fmt::Printer = fmt::identity(fc.ck.b.c.fns.clone(), fc.ck.b.c.adts.clone(), fc.ck.b.types.clone(), cw.traits.clone());
         let ready: Option<String> = if cdg.has_errors() {

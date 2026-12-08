@@ -445,7 +445,7 @@ mod workspace {
     #[summary("The identity of every definition, type and trait, by path (ADR-0059 §1). As in stage0's map, a path that is both a definition and a type or trait keeps the last of them in that order")]
     #[effects(alloc)]
     fn identities(ck: &body::Checked) -> table::Table<String> {
-        let mut w: identity::Walk = identity::Walk { ctx: table::new::<identity::Ctx>(), fns: table::new::<ast::FnDef>(), blocks: Vec::new(), traits: Vec::new() };
+        let mut w: identity::Walk = identity::Walk { blocks: Vec::new(), traits: Vec::new() };
         let mut ids: identity::Ids = identity::new(&ck.program, &ck.b.c.fns, &ck.b.c.adts, &mut w);
         let mut pr: fmt::Printer = fmt::identity(ck.b.c.fns.clone(), ck.b.c.adts.clone(), ck.b.types.clone(), w.traits.clone());
         let mut keys: Vec<String> = Vec::new();

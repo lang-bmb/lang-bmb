@@ -468,8 +468,8 @@ mod identity {
     #[summary("Head of a trait impl: type parameters, the trait path as written, the type")]
     struct TraitHead { generics: Vec<ast::TypeParam>, trait_path: Vec<ast::Ident>, self_ty: ast::Type }
 
-    #[summary("Collected while walking: for each position of a function's name (the position of body::DefRow is that) where it sits (ctx) and its syntax (fns), the trait impl blocks, the full paths of traits")]
-    struct Walk { ctx: table::Table<Ctx>, fns: table::Table<ast::FnDef>, blocks: Vec<Block>, traits: Vec<String> }
+    #[summary("Collected while walking: the trait impl blocks, the full paths of traits")]
+    struct Walk { blocks: Vec<Block>, traits: Vec<String> }
 
     #[summary("Number of distinct values")]
     #[effects(alloc)]
@@ -486,9 +486,9 @@ mod identity {
         n
     }
 
-    #[summary("Walks unit m and its inner units, collecting types and traits into ents, and where functions sit, their syntax and trait impl blocks into w")]
+    #[summary("Walks unit m and its inner units, collecting into ents the types, the traits and each function that has a row in defs (row_at gives the row of the position of a function's name) with where it sits, and the trait impl blocks into w")]
     #[effects(alloc)]
-    fn collect(m: &ast::Mod, prefix: &str, ents: &mut table::Table<Ent>, w: &mut Walk, f: usize) -> ()
+    fn collect(m: &ast::Mod, prefix: &str, ents: &mut table::Table<Ent>, w: &mut Walk, defs: &[body::DefRow], row_at: &table::Table<usize>, f: usize) -> ()
         decreases f,
     {
         if f == 0 {
@@ -499,12 +499,12 @@ mod identity {
         for s in 0..m.mods.len()
             invariant 0 <= s && s <= m.mods.len(),
         {
-            collect(&m.mods[s], inner.as_str(), ents, w, f - 1);
+            collect(&m.mods[s], inner.as_str(), ents, w, defs, row_at, f - 1);
         }
         for i in 0..m.fns.len()
             invariant 0 <= i && i <= m.fns.len(),
         {
-            w.fns.insert(body::span_key(m.fns[i].name.span).as_str(), m.fns[i].clone());
+            put_def(ents, defs, row_at, &m.fns[i], &Ctx::Free);
         }
         for i in 0..m.impls.len()
             invariant 0 <= i && i <= m.impls.len(),
@@ -512,9 +512,7 @@ mod identity {
             for j in 0..m.impls[i].fns.len()
                 invariant 0 <= j && j <= m.impls[i].fns.len(),
             {
-                let at: String = body::span_key(m.impls[i].fns[j].name.span);
-                w.ctx.insert(at.as_str(), Ctx::Impl(ImplHead { generics: m.impls[i].generics.clone(), name: m.impls[i].ty.name.clone(), args: m.impls[i].ty_args.clone() }));
-                w.fns.insert(at.as_str(), m.impls[i].fns[j].clone());
+                put_def(ents, defs, row_at, &m.impls[i].fns[j], &Ctx::Impl(ImplHead { generics: m.impls[i].generics.clone(), name: m.impls[i].ty.name.clone(), args: m.impls[i].ty_args.clone() }));
             }
         }
         for i in 0..m.trait_impls.len()
@@ -525,9 +523,7 @@ mod identity {
             for j in 0..m.trait_impls[i].fns.len()
                 invariant 0 <= j && j <= m.trait_impls[i].fns.len(),
             {
-                let at: String = body::span_key(m.trait_impls[i].fns[j].name.span);
-                w.ctx.insert(at.as_str(), Ctx::TraitImpl(TraitHead { generics: m.trait_impls[i].generics.clone(), trait_path: m.trait_impls[i].trait_path.clone(), self_ty: m.trait_impls[i].self_ty.clone() }));
-                w.fns.insert(at.as_str(), m.trait_impls[i].fns[j].clone());
+                put_def(ents, defs, row_at, &m.trait_impls[i].fns[j], &Ctx::TraitImpl(TraitHead { generics: m.trait_impls[i].generics.clone(), trait_path: m.trait_impls[i].trait_path.clone(), self_ty: m.trait_impls[i].self_ty.clone() }));
                 spans.push(m.trait_impls[i].fns[j].name.span);
                 names.push(m.trait_impls[i].fns[j].name.name.clone());
             }
@@ -547,9 +543,7 @@ mod identity {
                 invariant 0 <= j && j <= m.traits[i].fns.len(),
             {
                 if m.traits[i].fns[j].has_body {
-                    let at: String = body::span_key(m.traits[i].fns[j].f.name.span);
-                    w.ctx.insert(at.as_str(), Ctx::Default(path.clone()));
-                    w.fns.insert(at.as_str(), m.traits[i].fns[j].f.clone());
+                    put_def(ents, defs, row_at, &m.traits[i].fns[j].f, &Ctx::Default(path.clone()));
                 }
             }
             w.traits.push(path.clone());
@@ -589,7 +583,7 @@ mod identity {
         {
             type_paths(&p.mods[i], "", &mut keys, 100000);
         }
-        let mut w: Walk = Walk { ctx: table::new::<Ctx>(), fns: table::new::<ast::FnDef>(), blocks: Vec::new(), traits: Vec::new() };
+        let mut w: Walk = Walk { blocks: Vec::new(), traits: Vec::new() };
         let mut ids: Ids = new(p, fns, adts, &mut w);
         let mut pr: fmt::Printer = fmt::identity(fns.clone(), adts.clone(), tys.clone(), w.traits.clone());
         let mut rows: Vec<DefHash> = Vec::new();
@@ -670,26 +664,20 @@ mod identity {
     #[effects(alloc)]
     fn new(p: &ast::Program, fns: &table::Table<types::FnSig>, adts: &table::Table<types::Adt>, w: &mut Walk) -> Ids {
         let mut ids: Ids = Ids { ents: table::new::<Ent>(), impls: Vec::new(), impls_of_type: table::new::<Vec<usize>>(), impls_of_trait: table::new::<Vec<usize>>(), edges: table::new::<Vec<String>>(), done: table::new::<Done>() };
-        for i in 0..p.mods.len()
-            invariant 0 <= i && i <= p.mods.len(),
-        {
-            collect(&p.mods[i], "", &mut ids.ents, w, 100000);
-        }
         let mut path_at: table::Table<String> = table::new::<String>();
+        let mut row_at: table::Table<usize> = table::new::<usize>();
         let defs: Vec<body::DefRow> = body::defs_of(p, fns);
         for i in 0..defs.len()
             invariant 0 <= i && i <= defs.len(),
         {
             let at: String = body::span_key(defs[i].span);
             path_at.insert(at.as_str(), defs[i].path.clone());
-            let c: Ctx = match w.ctx.find(at.as_str()) {
-                None => Ctx::Free,
-                Some(x) => w.ctx.items[x].clone(),
-            };
-            match w.fns.find(at.as_str()) {
-                None => {},
-                Some(x) => ids.ents.insert(types::cat3("0", ":", defs[i].path.as_str()).as_str(), Ent { unit: defs[i].unit.clone(), kind: EntKind::Def(w.fns.items[x].clone(), c) }),
-            }
+            row_at.insert(at.as_str(), i);
+        }
+        for i in 0..p.mods.len()
+            invariant 0 <= i && i <= p.mods.len(),
+        {
+            collect(&p.mods[i], "", &mut ids.ents, w, defs.as_slice(), &row_at, 100000);
         }
         for i in 0..w.blocks.len()
             invariant 0 <= i && i <= w.blocks.len(),
@@ -770,6 +758,15 @@ mod identity {
         };
         list.push(v);
         t.insert(k, list);
+    }
+
+    #[summary("Records function d as a definition where c says it sits, if the position of its name has a row in defs (a function without a row is not a definition)")]
+    #[effects(alloc)]
+    fn put_def(ents: &mut table::Table<Ent>, defs: &[body::DefRow], row_at: &table::Table<usize>, d: &ast::FnDef, c: &Ctx) -> () {
+        match row_at.find(body::span_key(d.name.span).as_str()) {
+            None => {},
+            Some(x) => { let k: usize = row_at.items[x]; if k < defs.len() { ents.insert(types::cat3("0", ":", defs[k].path.as_str()).as_str(), Ent { unit: defs[k].unit.clone(), kind: EntKind::Def(d.clone(), c.clone()) }); } },
+        }
     }
 
     #[summary("Hash of text s")]

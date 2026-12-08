@@ -2010,9 +2010,12 @@ mod decls {
         out
     }
 
-    #[summary("One function: marks its own parameters and adds the names used to all")]
+    #[summary("One function: marks its own parameters and adds the names used to all. The names are used for the function's own type parameters and, when wanted, by the caller (the type parameters of the impl around it): a function without type parameters whose names are not wanted is not walked")]
     #[effects(alloc)]
-    fn elem_fn(d: &ast::FnDef, out: &mut Vec<source::Span>, all: &mut Vec<String>) -> () {
+    fn elem_fn(d: &ast::FnDef, out: &mut Vec<source::Span>, all: &mut Vec<String>, wanted: bool) -> () {
+        if d.generics.len() == 0 && !wanted {
+            return;
+        }
         let mut c: ast::FnDef = d.clone();
         let mut v: Names = Names { used: Vec::new() };
         ast::fn_types_mut::<Names>(&mut c, "", &mut v);
@@ -2024,13 +2027,14 @@ mod decls {
         }
     }
 
+    #[summary("The functions fs in order (elem_fn): the names they use, when wanted")]
     #[effects(alloc)]
-    fn elem_fns(fs: &[ast::FnDef], out: &mut Vec<source::Span>) -> Vec<String> {
+    fn elem_fns(fs: &[ast::FnDef], out: &mut Vec<source::Span>, wanted: bool) -> Vec<String> {
         let mut all: Vec<String> = Vec::new();
         for i in 0..fs.len()
             invariant 0 <= i && i <= fs.len(),
         {
-            elem_fn(&fs[i], out, &mut all);
+            elem_fn(&fs[i], out, &mut all, wanted);
         }
         all
     }
@@ -2057,7 +2061,7 @@ mod decls {
             }
             mark(m.types[t].generics.as_slice(), used.as_slice(), out);
         }
-        let free: Vec<String> = elem_fns(m.fns.as_slice(), out);
+        let free: Vec<String> = elem_fns(m.fns.as_slice(), out, false);
         for t in 0..m.traits.len()
             invariant 0 <= t && t <= m.traits.len(),
         {
@@ -2065,19 +2069,19 @@ mod decls {
             for k in 0..m.traits[t].fns.len()
                 invariant 0 <= k && k <= m.traits[t].fns.len() && t < m.traits.len(),
             {
-                elem_fn(&m.traits[t].fns[k].f, out, &mut all);
+                elem_fn(&m.traits[t].fns[k].f, out, &mut all, false);
             }
         }
         for i in 0..m.impls.len()
             invariant 0 <= i && i <= m.impls.len(),
         {
-            let used: Vec<String> = elem_fns(m.impls[i].fns.as_slice(), out);
+            let used: Vec<String> = elem_fns(m.impls[i].fns.as_slice(), out, m.impls[i].generics.len() > 0);
             mark(m.impls[i].generics.as_slice(), used.as_slice(), out);
         }
         for i in 0..m.trait_impls.len()
             invariant 0 <= i && i <= m.trait_impls.len(),
         {
-            let mut used: Vec<String> = elem_fns(m.trait_impls[i].fns.as_slice(), out);
+            let mut used: Vec<String> = elem_fns(m.trait_impls[i].fns.as_slice(), out, m.trait_impls[i].generics.len() > 0);
             elem_names(&m.trait_impls[i].self_ty.kind, &mut used, 100000);
             mark(m.trait_impls[i].generics.as_slice(), used.as_slice(), out);
         }
