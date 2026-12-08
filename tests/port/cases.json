@@ -2078,7 +2078,7 @@
       "component": "C6",
       "a": [
         "env",
-        "BMB_Z3_BACKSTOP_MS=200",
+        "BMB_Z3_BACKSTOP_MS=50",
         "{bmb}",
         "verify",
         "--def",
@@ -2087,7 +2087,7 @@
       ],
       "b": [
         "env",
-        "BMB_Z3_BACKSTOP_MS=200",
+        "BMB_Z3_BACKSTOP_MS=50",
         "{build:stage1}",
         "verify",
         "--def",
