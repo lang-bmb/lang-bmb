@@ -593,5 +593,7 @@ fn f64_builds_proofs_and_counterexamples_agree_with_the_interpreter() {
         "soundness (f64): {} values compared over both builds, {} assertions, {} verified, {} counterexamples replayed, {} undecided",
         stats.runs, stats.claims, stats.verified, stats.cexes, stats.undecided
     );
-    assert!(stats.runs > 0 && stats.verified > 0 && stats.cexes > 0);
+    if common::coverage_expected() {
+        assert!(stats.runs > 0 && stats.verified > 0 && stats.cexes > 0);
+    }
 }

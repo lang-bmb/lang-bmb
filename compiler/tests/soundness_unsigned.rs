@@ -699,5 +699,7 @@ fn unsigned_proofs_counterexamples_and_builds_agree_with_the_interpreter() {
         stats.compiled_runs,
         stats.traps
     );
-    assert!(stats.verified > 0 && stats.cexes > 0 && stats.traps > 0);
+    if common::coverage_expected() {
+        assert!(stats.verified > 0 && stats.cexes > 0 && stats.traps > 0);
+    }
 }

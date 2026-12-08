@@ -478,5 +478,7 @@ fn call_proofs_and_builds_agree_with_the_interpreter() {
         "soundness (calls): {} callers, {} checked with verified callees ({} runs), {} counterexamples, {} compiled runs, {} traps confirmed",
         stats.callers, stats.checked, stats.runs, stats.cexes, stats.compiled_runs, stats.traps
     );
-    assert!(stats.checked > 0 && stats.cexes > 0 && stats.traps > 0);
+    if common::coverage_expected() {
+        assert!(stats.checked > 0 && stats.cexes > 0 && stats.traps > 0);
+    }
 }

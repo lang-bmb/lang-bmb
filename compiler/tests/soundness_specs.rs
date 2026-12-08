@@ -2287,5 +2287,7 @@ fn spec_proofs_counterexamples_and_builds_agree_with_the_interpreter() {
         stats.lemmas, stats.lemmas_verified, stats.lemma_runs, stats.lemma_replayed
     );
     eprintln!("failures by kind: {:#?}", stats.codes);
-    assert!(stats.verified > 0 && stats.cexes > 0 && stats.traps > 0);
+    if common::coverage_expected() {
+        assert!(stats.verified > 0 && stats.cexes > 0 && stats.traps > 0);
+    }
 }

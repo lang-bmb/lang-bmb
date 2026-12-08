@@ -238,5 +238,7 @@ fn proofs_counterexamples_and_builds_agree_with_the_interpreter() {
         stats.traps
     );
     // The generator must actually reach every outcome.
-    assert!(stats.verified > 0 && stats.cexes > 0 && stats.traps > 0);
+    if common::coverage_expected() {
+        assert!(stats.verified > 0 && stats.cexes > 0 && stats.traps > 0);
+    }
 }

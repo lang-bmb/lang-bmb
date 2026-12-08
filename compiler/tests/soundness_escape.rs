@@ -447,6 +447,10 @@ fn false_trusted_facts_end_in_a_trap_never_a_wrong_value() {
         stats.traps
     );
     // The generator must reach every outcome.
-    assert!(stats.proved > 0 && stats.assumed > 0 && stats.external > 0);
-    assert!(stats.traps > 0 && stats.checked_bodies > 0);
+    if common::coverage_expected() {
+        assert!(stats.proved > 0 && stats.assumed > 0 && stats.external > 0);
+    }
+    if common::coverage_expected() {
+        assert!(stats.traps > 0 && stats.checked_bodies > 0);
+    }
 }

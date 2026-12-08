@@ -16,3 +16,12 @@ pub fn bmb() -> &'static str {
         std::env::var("BMB_UNDER_TEST").unwrap_or_else(|_| env!("CARGO_BIN_EXE_bmb").to_string())
     })
 }
+
+/// Whether a soundness fuzzer's run is one whose statistics must show
+/// every kind of outcome: the default seed (the per-push gate's, which is
+/// known to) or a run of a chosen number of batches. A few batches at a
+/// chosen seed (the nightly `queries` job, which only keeps the programs)
+/// show whichever kinds chance gives them.
+pub fn coverage_expected() -> bool {
+    std::env::var("BMB_SOUND_SEED").is_err() || std::env::var("BMB_SOUND_ITERS").is_ok()
+}

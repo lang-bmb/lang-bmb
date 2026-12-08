@@ -1354,5 +1354,7 @@ fn widths_and_bit_operations_agree_with_the_interpreter() {
         stats.compared,
         stats.traps
     );
-    assert!(stats.verified > 0 && stats.cexes > 0 && stats.traps > 0);
+    if common::coverage_expected() {
+        assert!(stats.verified > 0 && stats.cexes > 0 && stats.traps > 0);
+    }
 }

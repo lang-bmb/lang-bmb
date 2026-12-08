@@ -662,5 +662,7 @@ fn bit_vector_sub_proofs_agree_with_the_interpreter() {
         "soundness (bit_vector): {} assertions, {} verified, {} counterexamples replayed, {} with a guard (a divisor or spec fn argument), {} undecided",
         stats.asserts, stats.verified, stats.cexes, stats.guarded, stats.undecided
     );
-    assert!(stats.verified > 0 && stats.cexes > 0);
+    if common::coverage_expected() {
+        assert!(stats.verified > 0 && stats.cexes > 0);
+    }
 }

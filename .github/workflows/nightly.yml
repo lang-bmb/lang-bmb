@@ -1,8 +1,9 @@
 name: nightly
 
-# Long fuzzing runs, and the differential cases of the port too long for the
-# per-push gate. Each fuzzing run uses new seeds (the run number), so the
-# nightly runs together cover far more inputs than the per-push gate.
+# Long fuzzing runs, the differential cases of the port too long for the
+# per-push gate, and the port's proofs under five solver seeds. Each fuzzing
+# run uses new seeds (the run number), so the nightly runs together cover far
+# more inputs than the per-push gate.
 on:
   schedule:
     - cron: "17 18 * * *"
@@ -41,17 +42,71 @@ jobs:
           BMB_MCP_FUZZ_CALLS: "200"
           BMB_MCP_FUZZ_SEED: ${{ github.run_number }}
         run: cargo test --release --test fmt_fuzz --test mcp_fuzz -- --nocapture
-      - name: Soundness fuzzing
-        env:
-          BMB_SOUND_ITERS: "200"
-          BMB_SOUND_SEED: ${{ github.run_number }}000
-        run: cargo test --release --test soundness --test soundness_loops --test soundness_calls --test soundness_rec --test soundness_unsigned --test soundness_specs --test soundness_data --test soundness_vec -- --nocapture
       - name: Keep the failing input
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: fuzz-crash
           path: /tmp/bmb-fuzz-crash.bmb
+          if-no-files-found: ignore
+
+  # The soundness fuzzers at 200 batches each, on a runner of their own:
+  # after the front-end fuzzing they did not fit in that job's two hours
+  # (the first two took 47 minutes of them).
+  soundness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (pinned by rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Pinned tools (z3, LLVM)
+        run: sudo ./scripts/setup.sh
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: cargo-release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: Soundness fuzzing
+        env:
+          BMB_SOUND_ITERS: "200"
+          BMB_SOUND_SEED: ${{ github.run_number }}000
+        run: cargo test --release --test soundness --test soundness_loops --test soundness_calls --test soundness_rec --test soundness_unsigned --test soundness_specs --test soundness_data --test soundness_vec -- --nocapture
+
+  # The port's proofs under five solver seeds (`bmb stability`): a proof
+  # that stands under one seed and not another stands by chance, and the
+  # per-push gate proves under seed 0 only.
+  seeds:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (pinned by rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Pinned tools (z3, LLVM)
+        run: sudo ./scripts/setup.sh
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: cargo-release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: The port under five seeds
+        run: |
+          cargo build --release --quiet
+          target/release/bmb stability --seeds 5 selfhost/*.bmb > target/stability.jsonl || {
+            grep '"stable":false' target/stability.jsonl
+            tail -n 1 target/stability.jsonl
+            exit 1
+          }
+          tail -n 1 target/stability.jsonl
+      - name: Keep the verdicts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: port-stability
+          path: target/stability.jsonl
           if-no-files-found: ignore
 
   # The port's differential cases too long for the per-push gate
