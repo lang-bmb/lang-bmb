@@ -449,11 +449,14 @@ mod lib {
     fn hash(files: &[Input]) -> Outcome {
         let mut sm: source::SourceMap = source::SourceMap { files: Vec::new() };
         let mut diags: diag::Diags = diag::Diags { items: Vec::new(), aliases: Vec::new() };
-        let fe: Front = frontend(files, &mut sm, &mut diags);
+        let mut fe: Front = frontend(files, &mut sm, &mut diags);
         if diags.has_errors() {
             return Outcome { ok: false, text: diags.to_jsonl(&sm) };
         }
-        let rows: Vec<identity::DefHash> = identity::hashes(&fe.ck.program, &fe.ck.b.c.fns, &fe.ck.b.c.adts, &fe.ck.b.types);
+        let fns: table::Table<types::FnSig> = std::mem::replace(&mut fe.ck.b.c.fns, table::new::<types::FnSig>());
+        let adts: table::Table<types::Adt> = std::mem::replace(&mut fe.ck.b.c.adts, table::new::<types::Adt>());
+        let tys: table::Table<ast::TypeKind> = std::mem::replace(&mut fe.ck.b.types, table::new::<ast::TypeKind>());
+        let rows: Vec<identity::DefHash> = identity::hashes_of(&fe.ck.program, fns, adts, tys);
         let mut out: String = String::new();
         for i in 0..rows.len()
             invariant 0 <= i && i <= rows.len(),

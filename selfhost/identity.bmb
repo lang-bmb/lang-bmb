@@ -568,11 +568,17 @@ mod identity {
         pr.reset_binders();
     }
 
-    #[summary("Identity hashes of all definitions and type declarations, in path order (ADR-0059 §1: bmb hash). p is the checked program, the tables are that checker's")]
+    #[summary("Identity hashes of all definitions and type declarations, in path order (ADR-0059 §1: bmb hash). p is the checked program, the tables are that checker's: hashes_of over copies of them, for a caller that reads the tables afterwards")]
     #[effects(alloc)]
     fn hashes(p: &ast::Program, fns: &table::Table<types::FnSig>, adts: &table::Table<types::Adt>, tys: &table::Table<ast::TypeKind>) -> Vec<DefHash> {
+        hashes_of(p, fns.clone(), adts.clone(), tys.clone())
+    }
+
+    #[summary("hashes, taking the checker's tables: the identity printer holds them, so a caller that is done with them gives them without a copy")]
+    #[effects(alloc)]
+    fn hashes_of(p: &ast::Program, fns: table::Table<types::FnSig>, adts: table::Table<types::Adt>, tys: table::Table<ast::TypeKind>) -> Vec<DefHash> {
         let mut keys: Vec<String> = Vec::new();
-        let defs: Vec<body::DefRow> = body::defs_of(p, fns);
+        let defs: Vec<body::DefRow> = body::defs_of(p, &fns);
         for i in 0..defs.len()
             invariant 0 <= i && i <= defs.len(),
         {
@@ -584,8 +590,8 @@ mod identity {
             type_paths(&p.mods[i], "", &mut keys, 100000);
         }
         let mut w: Walk = Walk { blocks: Vec::new(), traits: Vec::new() };
-        let mut ids: Ids = new(p, fns, adts, &mut w);
-        let mut pr: fmt::Printer = fmt::identity(fns.clone(), adts.clone(), tys.clone(), w.traits.clone());
+        let mut ids: Ids = new(p, &fns, &adts, &mut w);
+        let mut pr: fmt::Printer = fmt::identity(fns, adts, tys, w.traits.clone());
         let mut rows: Vec<DefHash> = Vec::new();
         let mut paths: Vec<String> = Vec::new();
         for i in 0..keys.len()
