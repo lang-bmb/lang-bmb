@@ -910,6 +910,14 @@ mod lib {
                 Some(at) => { out.push_str("{\"recursive\":"); std::json::push_string(out, ck.b.recursive.key(n).as_str()); out.push_str(",\"scc\":"); std::num::push_u64(out, ck.b.recursive.items[at] as u64); out.push_str("}\n"); },
             }
         }
+        let triggers: usize = ck.b.trigger_fns.len();
+        for n in 0..triggers
+            invariant 0 <= n && n <= triggers,
+        {
+            out.push_str("{\"trigger\":");
+            std::json::push_string(out, ck.b.trigger_fns.key(n).as_str());
+            out.push_str("}\n");
+        }
         let external: Vec<String> = decls::sorted(ck.b.external.as_slice());
         for i in 0..external.len()
             invariant 0 <= i && i <= external.len(),

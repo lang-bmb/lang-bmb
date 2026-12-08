@@ -525,6 +525,7 @@ tests/verify/pass/text_ord.bmb
 tests/verify/pass/trait_contracts.bmb
 tests/verify/pass/traits.bmb
 tests/verify/pass/tries.bmb
+tests/verify/pass/trigger_index_alone.bmb
 tests/verify/pass/unbounded_push.bmb
 tests/verify/pass/unsigned_elems.bmb
 tests/verify/pass/uses_impl_path.bmb

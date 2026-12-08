@@ -1286,7 +1286,7 @@ mod encode_spec {
     struct Payload { vals: Vec<encode_terms::Val>, facts: Vec<String> }
 
     #[summary("The program as the encoder holds it (stage0 Prog): the definitions and instances by path, the encoder's tables, the recursion component of each recursive definition, the constructor of every datatype selector, the constructors of recursive structs, the leaf of every recursive struct selector, each spec fn's path with what marks it in a query text (stage0 computes the marks where it reads them), and for each spec fn whose body gives its value, which of its parameter leaves it reads (ADR-0164)")]
-    struct Prog { defs: table::Table<Def>, pr: encode_decls::Prepared, recursive: table::Table<usize>, selectors: table::Table<String>, struct_ctors: table::Table<bool>, struct_sels: table::Table<encode_decls::Leaf>, keys: Vec<encode_terms::Pair>, spec_reads: table::Table<Vec<bool>>, whole: bool, params: table::Table<ParamTys>, payloads: table::Table<ast::TypeKind> }
+    struct Prog { defs: table::Table<Def>, pr: encode_decls::Prepared, recursive: table::Table<usize>, selectors: table::Table<String>, struct_ctors: table::Table<bool>, struct_sels: table::Table<encode_decls::Leaf>, keys: Vec<encode_terms::Pair>, spec_reads: table::Table<Vec<bool>>, whole: bool, params: table::Table<ParamTys>, payloads: table::Table<ast::TypeKind>, trigger_fns: table::Table<bool> }
 
     #[summary("What a base that constants are named from holds (stage0 Root): a value of type ty, or with elems the element arrays of a slice of ty")]
     struct Root { base: String, elems: bool, ty: ast::TypeKind }
@@ -1917,6 +1917,15 @@ mod encode_spec {
         }
     }
 
+    #[summary("Whether some #[trigger] term of the program applies spec fn path, or the generic one it is an instance of: such a spec fn takes every parameter, as written, so that the pattern holds the argument with the bound variable (stage0 Prog::project_specs)")]
+    #[effects(alloc)]
+    fn in_trigger(pg: &Prog, path: &str) -> bool {
+        match pg.pr.insts.find(path) {
+            None => pg.trigger_fns.has(path),
+            Some(inst) => pg.trigger_fns.has(pg.pr.insts.items[inst].base.as_str()),
+        }
+    }
+
     #[summary("Whether the specification value of e is a value of its type syntactically (stage0 in_type): a literal, a variable, a place, a method result, or a bit operation. Arithmetic, calls and branches may leave the type (ADR-0022)")]
     #[effects(pure)]
     fn in_type(e: &ast::Expr, f: usize) -> bool
@@ -2243,7 +2252,7 @@ mod encode_spec {
                 Some(at) => { if body::is_spec(pr.t.fns.items[at].kind) { let q: String = pr.t.fns.key(n); keys.push(encode_terms::Pair { a: q.clone(), b: encode_decls::spec_key(q.as_str(), &pr.t) }); } },
             }
         }
-        let mut pg: Prog = Prog { defs: defs, pr: pr, recursive: ck.b.recursive.clone(), selectors: selectors, struct_ctors: struct_ctors, struct_sels: struct_sels, keys: keys, spec_reads: table::new::<Vec<bool>>(), whole: whole, params: table::new::<ParamTys>(), payloads: dts.payloads.clone() };
+        let mut pg: Prog = Prog { defs: defs, pr: pr, recursive: ck.b.recursive.clone(), selectors: selectors, struct_ctors: struct_ctors, struct_sels: struct_sels, keys: keys, spec_reads: table::new::<Vec<bool>>(), whole: whole, params: table::new::<ParamTys>(), payloads: dts.payloads.clone(), trigger_fns: ck.b.trigger_fns.clone() };
         pg.params = param_types(&pg);
         let paths: Vec<String> = if whole {
             Vec::new()
@@ -2292,7 +2301,7 @@ mod encode_spec {
         out
     }
 
-    #[summary("The spec fns whose parameters are projected, in path order (the paths of stage0 Prog::project_specs): not generic, and not a trait's own spec method or an instance of one, whose value comes from an impl the proof may not know")]
+    #[summary("The spec fns whose parameters are projected, in path order (the paths of stage0 Prog::project_specs): not generic, not a trait's own spec method or an instance of one, whose value comes from an impl the proof may not know, and not one a #[trigger] term applies")]
     #[effects(alloc)]
     fn projected(pg: &Prog) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
@@ -2301,7 +2310,7 @@ mod encode_spec {
         {
             match pg.defs.nth(n) {
                 None => {},
-                Some(at) => { let path: String = pg.defs.key(n); match pg.pr.t.fns.find(path.as_str()) { None => {}, Some(sig) => { if body::is_spec(pg.defs.items[at].d.kind) && pg.pr.t.fns.items[sig].generics.len() == 0 && !of_trait(pg, path.as_str()) { out.push(path.clone()); } }, } },
+                Some(at) => { let path: String = pg.defs.key(n); match pg.pr.t.fns.find(path.as_str()) { None => {}, Some(sig) => { if body::is_spec(pg.defs.items[at].d.kind) && pg.pr.t.fns.items[sig].generics.len() == 0 && !of_trait(pg, path.as_str()) && !in_trigger(pg, path.as_str()) { out.push(path.clone()); } }, } },
             }
         }
         out

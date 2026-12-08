@@ -548,6 +548,9 @@ pub fn dump_tables(
     for (path, scc) in &t.recursive {
         out.push_str(&format!("{{\"recursive\":{},\"scc\":{scc}}}\n", q(path)));
     }
+    for path in &t.trigger_fns {
+        out.push_str(&format!("{{\"trigger\":{}}}\n", q(path)));
+    }
     for path in &t.external {
         out.push_str(&format!("{{\"external\":{}}}\n", q(path)));
     }
@@ -1279,6 +1282,9 @@ pub struct Checker<'a> {
     spec_at: BTreeSet<(u32, u32, u32)>,
     /// Recursive definitions: path -> id of its strongly connected component.
     pub recursive: BTreeMap<String, usize>,
+    /// The spec fns applied inside a `#[trigger]` term anywhere in the
+    /// program (a generic one by its own path).
+    pub trigger_fns: BTreeSet<String>,
     /// Canonical type of every parameter and local, by definition path.
     pub locals: BTreeMap<String, BTreeMap<String, TypeKind>>,
     /// Where each executable function frees its `Vec` values (ADR-0031 §2).
@@ -1363,6 +1369,8 @@ struct FnCtx {
     /// (the result name of the `ensures`).
     reserved: BTreeSet<String>,
     forall_depth: u32,
+    /// How many `#[trigger]` terms are around the expression being checked.
+    trigger_depth: u32,
     /// The function's result type (`return e`, ADR-0049 §1).
     ret: TypeKind,
     /// The loops around the expression being checked, innermost last
@@ -2221,6 +2229,7 @@ impl<'a> Checker<'a> {
             typed_uses: Vec::new(),
             spec_at: BTreeSet::new(),
             recursive: BTreeMap::new(),
+            trigger_fns: BTreeSet::new(),
             locals: BTreeMap::new(),
             moves: BTreeMap::new(),
             targs: BTreeMap::new(),
@@ -2268,6 +2277,7 @@ impl<'a> Checker<'a> {
             fns: self.fns,
             types: self.types,
             recursive: self.recursive,
+            trigger_fns: self.trigger_fns,
             adts: self.adts,
             locals: self.locals,
             moves: self.moves,
@@ -4896,6 +4906,7 @@ impl<'a> Checker<'a> {
             all_names: BTreeSet::new(),
             reserved: BTreeSet::new(),
             forall_depth: 0,
+            trigger_depth: 0,
             ret: TypeKind::Error,
             loops: Vec::new(),
             for_vars: BTreeSet::new(),
@@ -5628,6 +5639,7 @@ impl<'a> Checker<'a> {
             all_names: BTreeSet::new(),
             reserved: BTreeSet::new(),
             forall_depth: 0,
+            trigger_depth: 0,
             ret: t.clone(),
             loops: Vec::new(),
             for_vars: BTreeSet::new(),
@@ -8673,7 +8685,10 @@ impl<'a> Checker<'a> {
                         ),
                     );
                 }
-                self.expr(cx, inner, expected, mode)
+                cx.trigger_depth += 1;
+                let t = self.expr(cx, inner, expected, mode);
+                cx.trigger_depth -= 1;
+                t
             }
         }
     }
@@ -10786,6 +10801,9 @@ impl<'a> Checker<'a> {
             return TypeKind::Error;
         };
         let sig = self.fns[&target].clone();
+        if cx.trigger_depth > 0 && sig.kind == FnKind::Spec {
+            self.trigger_fns.insert(target.clone());
+        }
         match (mode, sig.kind) {
             // ADR-0062 §1: lemmas are called from ghost code only.
             (Mode::Exec, FnKind::Proof) => {

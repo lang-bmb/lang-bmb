@@ -37,6 +37,10 @@ pub struct Tables {
     pub fns: BTreeMap<String, FnSig>,
     pub types: BTreeMap<(u32, u32, u32), TypeKind>,
     pub recursive: BTreeMap<String, usize>,
+    /// The spec fns applied inside a `#[trigger]` term anywhere in the
+    /// program, a generic one by its own path: their SMT functions keep
+    /// every parameter (`Prog::project_specs`).
+    pub trigger_fns: BTreeSet<String>,
     /// Declared structs and enums by full path.
     pub adts: BTreeMap<String, crate::check::Adt>,
     /// Canonical type of every parameter and local, by definition path.
@@ -189,6 +193,7 @@ impl Tables {
             fns,
             types: self.types.iter().map(|(k, t)| (*k, low(t))).collect(),
             recursive: self.recursive.clone(),
+            trigger_fns: self.trigger_fns.clone(),
             adts,
             locals: self
                 .locals
@@ -276,6 +281,7 @@ impl Tables {
             fns,
             types: self.types.iter().map(|(k, t)| (*k, view(t))).collect(),
             recursive: self.recursive.clone(),
+            trigger_fns: self.trigger_fns.clone(),
             adts,
             locals: self
                 .locals
@@ -8100,6 +8106,15 @@ impl<'p> Prog<'p> {
             .filter(|p| {
                 let base = self.t.insts.get(p).map_or(p.as_str(), |(b, _)| b.as_str());
                 self.t.fns[base].trait_of.is_none()
+            })
+            // A spec fn some `#[trigger]` term applies takes every
+            // parameter, as written: a pattern is matched against the
+            // applications in the query, and an application without the
+            // argument that holds the bound variable is a pattern that
+            // binds nothing.
+            .filter(|p| {
+                let base = self.t.insts.get(p).map_or(p.as_str(), |(b, _)| b.as_str());
+                !self.t.trigger_fns.contains(base)
             })
             .collect();
         for p in &paths {

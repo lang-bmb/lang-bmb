@@ -1,0 +1,34 @@
+#[summary("A trigger that names the index alone: a fact about every cell of a buffer is opened for the same cell of a longer buffer. The function of the trigger does not read its parameter")]
+mod m {
+    #[summary("Names a cell by its index alone")]
+    spec fn at(k: usize) -> bool {
+        true
+    }
+
+    #[summary("One cell of the first n, by naming its index")]
+    #[effects(pure)]
+    #[uses(at, doubled)]
+    fn cell(v: &[u64], n: usize, i: usize) -> (r: u64)
+        requires doubled(v, n), i < n,
+        ensures r == 2 * i,
+    {
+        assert(at(i));
+        v[i]
+    }
+
+    #[summary("The first n cells of v hold twice their index")]
+    spec fn doubled(v: &[u64], n: usize) -> bool {
+        n <= v.len() && (forall|k: usize| #[trigger] at(k) && k < n ==> v[k] == 2 * k)
+    }
+
+    #[summary("Appends the next cell: the cells before it are as they were")]
+    #[effects(alloc)]
+    #[uses(at, doubled)]
+    fn grow(v: &mut Vec<u64>) -> ()
+        requires doubled(v.as_slice(), v.len()), v.len() < 1000,
+        ensures v.len() == old(v).len() + 1, doubled(v.as_slice(), v.len()),
+    {
+        let n: usize = v.len();
+        v.push(2 * n as u64);
+    }
+}

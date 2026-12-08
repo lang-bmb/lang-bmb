@@ -1269,6 +1269,10 @@
    "out": "6701057b15cbdce9",
    "src": "b7aae5f08fc74ef5"
   },
+  "tests/verify/pass/trigger_index_alone.bmb": {
+   "out": "bf9c3cf2521f8540",
+   "src": "1bdc91f2cb44cfb0"
+  },
   "tests/verify/pass/unbounded_push.bmb": {
    "out": "6edbaf8dae6a544a",
    "src": "6244d9e02dc1b31a"

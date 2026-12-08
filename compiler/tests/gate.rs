@@ -548,3 +548,44 @@ fn a_field_the_query_left_out_keeps_its_invariant_in_the_counterexample() {
         .unwrap_or_else(|| panic!("{line}"));
     assert!(b >= 43, "{line}");
 }
+
+/// A spec fn applied in a `#[trigger]` term keeps the parameter its body
+/// does not read: without it the pattern of the quantifier named a constant
+/// and bound nothing (`spec fn at(k: usize) -> bool { true }` under
+/// `forall |k| #[trigger] at(k) && ..`). Every pattern of a quantifier in
+/// the scripts names a variable the quantifier binds.
+#[test]
+fn a_trigger_keeps_the_argument_its_function_does_not_read() {
+    let tmp = std::env::temp_dir().join(format!("bmb-trigger-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+    let (ok, out) = verify("tests/verify/pass/trigger_index_alone.bmb", &[], Some(&tmp));
+    assert!(ok, "{out}");
+    let mut patterns = 0;
+    for text in scripts(&tmp) {
+        for (at, _) in text.match_indices(":pattern (") {
+            let pattern = &text[at + ":pattern ".len()..];
+            let mut depth = 0;
+            let end = pattern
+                .char_indices()
+                .find(|(_, c)| {
+                    match c {
+                        '(' => depth += 1,
+                        ')' => depth -= 1,
+                        _ => {}
+                    }
+                    depth == 0
+                })
+                .map(|(i, _)| i)
+                .unwrap();
+            let terms = &pattern[1..end];
+            assert!(
+                terms.starts_with('(') && terms.contains(' '),
+                "a pattern that binds nothing: `{terms}`"
+            );
+            patterns += 1;
+        }
+    }
+    assert!(patterns > 0);
+    let _ = fs::remove_dir_all(&tmp);
+}

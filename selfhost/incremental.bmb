@@ -349,7 +349,7 @@ mod incremental {
 
     #[summary("Names a cell by its index alone, so that a fact about the cells of a buffer can be opened for the same cell of a longer buffer")]
     spec fn esc_at(k: usize) -> bool {
-        k == k
+        true
     }
 
     #[summary("Token n of e is a backslash without one of its letters")]
