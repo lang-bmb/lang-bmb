@@ -171,8 +171,12 @@ def test_the_full_chain_is_a_gate_job_and_stage2_runs_the_gate_every_night():
     gate = set(re.findall(r'--job "([^"=]*)=[^"]*(?:\$BMB_PROOF_BMB|target/debug/bmb|bootstrap\.py|conformance\.py run|std_units\.py)', sh))
     twins = set(re.findall(r'--job "([^"=]*)=', s2))
     # The touch audit reads rows only the Rust compiler writes
-    # (BMB_TOUCH_AUDIT); the full chain is that script's own step.
-    renamed = {"bootstrap fixed point": "early fixed point", "touch audit": None, "full fixed point": None}
+    # (BMB_TOUCH_AUDIT); the full chain is that script's own step, and so
+    # is the check of the tests it leaves out.
+    renamed = {"bootstrap fixed point": "early fixed point", "touch audit": None, "full fixed point": None,
+               "stage2 skips": None}
+    assert 'scripts/stage2_skips.py check --rust "$rust" --port "$stage2" --cargo-json "$built"' in s2
+    assert "--skips tests/port/stage2_skips.json" in s2, "the tests run without the ones the list names"
     missing = sorted(g for g in gate if renamed.get(g, g) is not None and renamed.get(g, g) not in twins)
     assert missing == [], f"stage2_gate.sh has no job for: {missing}"
     assert "--cargo-json" in s2 and "port difftest $i/$port_shards" in s2

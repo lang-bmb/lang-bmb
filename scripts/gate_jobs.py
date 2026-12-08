@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Runs the gate's independent checks concurrently.
 
-  gate_jobs.py [--slots N] [--timeout S] [--limit NAME=S]... [--prefix TEXT] [--cargo-json FILE] [--job NAME=CMD]...
+  gate_jobs.py [--slots N] [--timeout S] [--limit NAME=S]... [--prefix TEXT] [--cargo-json FILE] [--skips FILE]
+               [--job NAME=CMD]...
 
 --cargo-json reads `cargo test --no-run --message-format=json` output and adds
 one job per test executable (integration tests, unit tests of the lib and the
 bin), run from the package directory the way `cargo test` runs them.
+--skips names a list of tests those executables leave out (the format of
+tests/port/stage2_skips.json, read by scripts/stage2_skips.py).
 --job adds a shell command (bash, `set -euo pipefail`) run from the repository
 root. --prefix is put before every job's name (a second run of the same jobs
 under other conditions keeps its own durations). --timeout is every job's time
@@ -29,11 +32,13 @@ import tempfile
 import threading
 import time
 
+import stage2_skips
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TIMES = os.path.join(ROOT, "target", "gate-times.json")
 
 
-def cargo_jobs(path):
+def cargo_jobs(path, skips=None):
     jobs = []
     for line in open(path):
         line = line.strip()
@@ -47,7 +52,8 @@ def cargo_jobs(path):
         kind = m["target"]["kind"][0]
         name = m["target"]["name"] if kind == "test" else f"{kind}:{m['target']['name']}"
         cwd = os.path.dirname(m["manifest_path"])
-        jobs.append((f"test {name}", [m["executable"], "--quiet"], cwd))
+        skip = stage2_skips.skip_args(skips, m["target"]["name"]) if skips and kind == "test" else []
+        jobs.append((f"test {name}", [m["executable"], "--quiet"] + skip, cwd))
     if not jobs:
         sys.exit(f"{path}: no test executables")
     return jobs
@@ -60,10 +66,11 @@ def main():
     ap.add_argument("--limit", action="append", default=[])
     ap.add_argument("--prefix", default="")
     ap.add_argument("--cargo-json")
+    ap.add_argument("--skips")
     ap.add_argument("--job", action="append", default=[])
     args = ap.parse_args()
 
-    jobs = cargo_jobs(args.cargo_json) if args.cargo_json else []
+    jobs = cargo_jobs(args.cargo_json, args.skips) if args.cargo_json else []
     for spec in args.job:
         name, cmd = spec.split("=", 1)
         jobs.append((name, ["bash", "-c", "set -euo pipefail\n" + cmd], ROOT))

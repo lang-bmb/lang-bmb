@@ -11,7 +11,12 @@
 #
 #   test ..            every test executable, with BMB_UNDER_TEST=stage2: the
 #                      tests that run the command line run stage2's (the
-#                      others call the Rust library and do not change)
+#                      others call the Rust library and do not change).
+#                      The tests of a surface the port does not have are
+#                      left out: tests/port/stage2_skips.json is the one
+#                      list of them, and the gate stops when the port
+#                      answers for a surface the list says it lacks
+#                      (scripts/stage2_skips.py)
 #   port proof         stage2 proves the port from empty caches, in as many
 #                      processes as there are cores, gives the verdict from
 #                      the merged cache, and the rows are within the bounds
@@ -64,9 +69,12 @@ for i in $(seq 1 "$port_shards"); do
   port_jobs+=(--job "port difftest $i/$port_shards=python3 scripts/difftest.py run tests/port/cases.json --bmb $rust --built target/stage2-build --shard $i/$port_shards")
 done
 
+step "tests left out"
+python3 scripts/stage2_skips.py check --rust "$rust" --port "$stage2" --cargo-json "$built"
+
 step "jobs through stage2 (concurrent)"
 export BMB_UNDER_TEST="$stage2" BMB="$stage2"
-python3 scripts/gate_jobs.py --prefix "stage2 " --cargo-json "$built" "${port_jobs[@]}" \
+python3 scripts/gate_jobs.py --prefix "stage2 " --cargo-json "$built" --skips tests/port/stage2_skips.json "${port_jobs[@]}" \
   --job "port proof=python3 scripts/port_proof.py --bmb $stage2 target/stage2-self selfhost/*.bmb > /dev/null && $stage2 verify --cache target/stage2-self selfhost/*.bmb > $built.port && python3 scripts/trusted_steps.py rows $built.port" \
   --job "port checks=python3 scripts/std_units.py check > /dev/null && python3 scripts/codegen_text.py check > /dev/null && python3 scripts/builtins.py check > /dev/null && $stage2 fmt --check selfhost/*.bmb && $stage2 fmt --check lib/std/*.bmb" \
   --job "surface fingerprint=python3 scripts/surface.py check --bmb $stage2" \

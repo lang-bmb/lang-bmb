@@ -1,0 +1,62 @@
+{
+  "about": "The tests the stage 2 gate (scripts/stage2_gate.sh) does not run through the port: each drives a surface the port does not have (ADR-0183). scripts/stage2_skips.py refuses an entry whose probe the port answers.",
+  "file": "tests/verify/pass/bits.bmb",
+  "surfaces": [
+    {
+      "surface": "bmb ast",
+      "probe": ["ast", "{file}"],
+      "tests": {
+        "ast_json": [
+          "every_program_round_trips_through_json",
+          "named_repeat_counts_round_trip_with_nested_units"
+        ]
+      }
+    },
+    {
+      "surface": "bmb probe",
+      "probe": ["probe", "--def", "none", "--candidate", "true", "{file}"],
+      "tests": {
+        "verify": [
+          "probe_keeps_the_largest_set_that_holds_together",
+          "probe_reaches_the_inner_loop"
+        ]
+      }
+    },
+    {
+      "surface": "bmb mcp --ast-tools",
+      "probe": ["mcp", "--ast-tools", "{dir}"],
+      "tests": {"mcp": ["ast_tools_edit_by_json_patch"]}
+    },
+    {
+      "surface": "bmb mcp --file-tools",
+      "probe": ["mcp", "--file-tools", "{dir}"],
+      "tests": {"mcp": ["file_tools_edit_by_unified_diff"]}
+    },
+    {
+      "surface": "bmb mcp --probe-tool",
+      "probe": ["mcp", "--probe-tool", "{dir}"],
+      "tests": {"mcp": ["probe_tool_on_request_and_read_only"]}
+    },
+    {
+      "surface": "bmb mcp --undecided-info",
+      "probe": ["mcp", "--undecided-info", "{dir}"],
+      "tests": {"mcp": ["undecided_info_runs_the_uses_search_in_the_response"]}
+    },
+    {
+      "surface": "bmb mcp --tool-docs",
+      "probe": ["mcp", "--tool-docs", "{dir}"],
+      "tests": {
+        "mcp": [
+          "frozen_tool_lists_keep_their_bytes",
+          "item_docs_name_every_item",
+          "tool_docs_document_the_tools_on_their_own"
+        ]
+      }
+    },
+    {
+      "surface": "bmb mcp --bounded-16k",
+      "probe": ["mcp", "--bounded-16k", "{dir}"],
+      "tests": {"mcp": ["bounded_results_are_windows_of_the_response"]}
+    }
+  ]
+}

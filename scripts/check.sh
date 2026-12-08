@@ -97,7 +97,7 @@ for i in $(seq 1 "$port_shards"); do
   port_jobs+=(--job "port difftest $i/$port_shards=python3 scripts/difftest.py run tests/port/cases.json --built target/port-build --shard $i/$port_shards")
 done
 
-step "test, surface, port checks, port difftest 1..$port_shards, bootstrap fixed point, full fixed point, gate scripts, gate power rules, solver stability rules, query equivalence, key audit, touch audit, conformance suite, components and port ledger (concurrent)"
+step "test, surface, port checks, port difftest 1..$port_shards, bootstrap fixed point, full fixed point, gate scripts, stage2 skips, gate power rules, solver stability rules, query equivalence, key audit, touch audit, conformance suite, components and port ledger (concurrent)"
 python3 scripts/gate_jobs.py --cargo-json "$built" "${power_jobs[@]}" "${port_jobs[@]}" \
   --limit "full fixed point=3600" \
   --job "test doc=cargo test --doc --quiet" \
@@ -106,6 +106,7 @@ python3 scripts/gate_jobs.py --cargo-json "$built" "${power_jobs[@]}" "${port_jo
   --job "bootstrap fixed point=python3 scripts/bootstrap.py run > /dev/null" \
   --job "full fixed point=python3 scripts/bootstrap.py full --stage1 target/port-build/stage1 --proof target/port-proof > /dev/null" \
   --job "gate scripts=python3 scripts/test_gate_scripts.py && python3 scripts/test_history_audit.py > /dev/null" \
+  --job "stage2 skips=python3 scripts/test_stage2_skips.py > /dev/null && python3 scripts/stage2_skips.py check --rust $BMB_PROOF_BMB --port target/port-build/stage1 --cargo-json $built > /dev/null" \
   --job "gate power rules=python3 scripts/test_gate_power.py" \
   --job "solver stability rules=python3 scripts/test_solver_stability.py" \
   --job "query equivalence=python3 scripts/test_query_equiv.py && python3 scripts/query_equiv.py --jobs 2 --bmb $BMB_PROOF_BMB" \
