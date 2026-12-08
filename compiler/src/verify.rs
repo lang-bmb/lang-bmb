@@ -9385,8 +9385,11 @@ fn whole_model(
     if left_out.is_empty() {
         return answered.to_string();
     }
+    // At the limit of a full query: the answer may have come at the
+    // probe's share, which the facts left out need not fit in.
     let a = sol
-        .run(more)
+        .run(&format!("(set-option :rlimit {})", smt::query_rlimit()))
+        .and_then(|_| sol.run(more))
         .and_then(|_| sol.run(left_out))
         .and_then(|_| sol.check_sat());
     if matches!(a, Ok(Answer::Sat)) || (candidate && matches!(a, Ok(Answer::Unknown(_)))) {

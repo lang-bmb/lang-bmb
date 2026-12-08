@@ -522,3 +522,29 @@ fn units_of_a_query_the_backstop_ended_are_not_counted() {
     assert_eq!(cached(&timeout, &cache), ended);
     let _ = fs::remove_dir_all(&tmp);
 }
+
+/// A counterexample shows whole inputs, with values their types allow for
+/// the ones the failed obligation's query left out. Those facts are asked
+/// at the limit of a full query: after an answer of the probe they were
+/// asked at the probe's share, did not fit in it here, and the field `q.b`
+/// was shown as 0 against its invariant (`43 <= p.b`).
+#[test]
+fn a_field_the_query_left_out_keeps_its_invariant_in_the_counterexample() {
+    let (ok, out) = verify(
+        "compiler/tests/data/left_out_invariant.bmb",
+        &[("BMB_Z3_RLIMIT", "500000")],
+        None,
+    );
+    assert!(!ok);
+    let line = out
+        .lines()
+        .find(|l| l.contains("negation may overflow"))
+        .unwrap_or_else(|| panic!("{out}"));
+    let b: i64 = line
+        .split("b: ")
+        .nth(1)
+        .and_then(|r| r.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("{line}"));
+    assert!(b >= 43, "{line}");
+}

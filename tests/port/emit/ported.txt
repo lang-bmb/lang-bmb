@@ -1,4 +1,5 @@
 compiler/tests/data/json_canon.bmb
+compiler/tests/data/left_out_invariant.bmb
 compiler/tests/data/retry.bmb
 compiler/tests/data/std_collections_diff.bmb
 compiler/tests/data/std_intern_diff.bmb

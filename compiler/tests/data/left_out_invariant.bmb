@@ -1,0 +1,45 @@
+#[summary("A counterexample of an obligation whose query leaves a field out: the field gets a value its type invariant allows")]
+mod m {
+    enum E { A, B(i64), C(P) }
+
+    #[invariant(p_inv)]
+    struct P { a: i64, b: i64 }
+
+    #[effects(pure)]
+    #[uses(f5_post, f5_pre, p_inv)]
+    fn f5(x: i64, y: i64, q: P) -> (r: i64)
+        requires f5_pre(x, y),
+        ensures f5_post(x, y, r),
+    {
+        let mut p: P = P { a: if y / -4294967296 <= (if x < 1 { y } else { q.a }) { q.a } else { q.b }, b: y };
+        let mut g: [[i64; 2]; 2] = [[x, y], [p.a, p.b]];
+        g[1][1] = if x.wrapping_mul(-1) < -q.a {
+            x
+        } else {
+            x % q.b
+        };
+        p.b = g[0][1];
+        let e: E = if -p.b != q.a {
+            E::B(if q.a <= p.a { p.a } else { p.a })
+        } else {
+            E::A
+        };
+        match e {
+            E::A => x.wrapping_mul(y / q.a),
+            E::B(v) => v * 7 % (y % 10),
+            E::C(c) => (if c.b <= x { x } else { c.b }).wrapping_mul(--787817597791517834),
+        }
+    }
+
+    spec fn f5_post(x: i64, y: i64, r: i64) -> bool {
+        r - 2 - x <= y
+    }
+
+    spec fn f5_pre(x: i64, y: i64) -> bool {
+        7 <= x && x <= 8 && -1628295290382134244 <= y && y <= 2147483648
+    }
+
+    spec fn p_inv(p: &P) -> bool {
+        -749720956985942197 != p.b && 43 <= p.b
+    }
+}

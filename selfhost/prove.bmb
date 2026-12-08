@@ -287,7 +287,7 @@ mod prove {
             } else {
                 String::new()
             };
-            answered = whole(sol, cx, pg, pl, answered.as_str(), extra.as_str(), false);
+            answered = whole(sol, cx, pg, pl, answered.as_str(), extra.as_str(), false, opts.query);
             let confirmed: Result<(), String> = match model::f64_model_check(sol, answered.as_str()) {
                 Ok(u) => Ok(()),
                 Err(why) => { let exact: String = model::f64_interpreted(answered.as_str()); let mut ps7: Vec<String> = Vec::new(); ps7.push(exact.clone()); let a7: Ans = asked(sol, ps7.as_slice()); if a7.kind == 1 { model::f64_model_check(sol, exact.as_str()) } else if a7.kind == 0 { Err(String::from("it holds with IEEE 754 arithmetic, which only `by (bit_vector)` uses")) } else { Err(why) } },
@@ -300,7 +300,7 @@ mod prove {
         }
         if last.kind == 2 {
             msg.push_str(types::cat3(": solver could not decide (", solver::unknown_reason(last.text.as_str(), opts.who).as_str(), ")").as_str());
-            answered = whole(sol, cx, pg, pl, answered.as_str(), "", true);
+            answered = whole(sol, cx, pg, pl, answered.as_str(), "", true, opts.query);
             let cex2: String = match model::f64_model_check(sol, answered.as_str()) {
                 Ok(u2) => model::counterexample(sol, shown.as_slice(), &pg.pr.t, names),
                 Err(why3) => String::new(),
@@ -1311,9 +1311,9 @@ mod prove {
         lexer::cut(s, a, b)
     }
 
-    #[summary("The model of a failed obligation with the constants its query left out, and the query text the solver then holds (the whole closure of stage0 verify_pass over whole_model, ADR-0164): after the answer, the declarations and definitions the facts left out need and the answered text lacks, then the declarations left out with their facts (and more, the bounds of a bounded search), so that a counterexample shows whole inputs with values their types allow. When those facts cannot be added (they cannot hold, or the solver does not decide them), the query is asked again with the constants declared and no fact of theirs. candidate: the answer was unknown, and so may this one be")]
+    #[summary("The model of a failed obligation with the constants its query left out, and the query text the solver then holds (the whole closure of stage0 verify_pass over whole_model, ADR-0164): after the answer, the declarations and definitions the facts left out need and the answered text lacks, then the declarations left out with their facts (and more, the bounds of a bounded search), so that a counterexample shows whole inputs with values their types allow. When those facts cannot be added (they cannot hold, or the solver does not decide them), the query is asked again with the constants declared and no fact of theirs. The facts are asked at query, the limit of a full query: the answer may have come at the probe's share. candidate: the answer was unknown, and so may this one be")]
     #[effects(alloc, io, nondet)]
-    fn whole(sol: &mut solver::Solver, cx: &encode_query::Ctx, pg: &encode_spec::Prog, pl: &encode_query::Plan, answered: &str, more: &str, candidate: bool) -> String {
+    fn whole(sol: &mut solver::Solver, cx: &encode_query::Ctx, pg: &encode_spec::Prog, pl: &encode_query::Plan, answered: &str, more: &str, candidate: bool, query: u64) -> String {
         if pl.left_out.len() == 0 {
             return String::from(answered);
         }
@@ -1331,9 +1331,9 @@ mod prove {
             }
         }
         let extra: String = encode_terms::join(kept.as_slice(), "\n");
-        let a: Ans = match solver::run(sol, extra.as_str()) {
-            Ok(u) => { match solver::run(sol, lo.as_str()) { Ok(u2) => ans_of(solver::check_sat(sol)), Err(e2) => Ans { kind: 3, text: e2 }, } },
-            Err(e) => Ans { kind: 3, text: e },
+        let a: Ans = match solver::run(sol, types::cat3("(set-option :rlimit ", encode_terms::dec(query).as_str(), ")").as_str()) {
+            Ok(u0) => { match solver::run(sol, extra.as_str()) { Ok(u) => { match solver::run(sol, lo.as_str()) { Ok(u2) => ans_of(solver::check_sat(sol)), Err(e2) => Ans { kind: 3, text: e2 }, } }, Err(e) => Ans { kind: 3, text: e }, } },
+            Err(e0) => Ans { kind: 3, text: e0 },
         };
         if a.kind == 1 || candidate && a.kind == 2 {
             return types::cat5(answered, "\n", extra.as_str(), "\n", lo.as_str());
