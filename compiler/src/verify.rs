@@ -6161,12 +6161,25 @@ impl<'p, 'q> Enc<'p, 'q> {
                 "`{path}` takes or returns a value that is not an integer, `f64` or `bool`"
             ));
         };
-        let env: BTreeMap<String, Val> =
-            d.f.params
-                .iter()
-                .zip(ps)
-                .map(|(p, s)| (p.name.name.clone(), Val::S(s.clone())))
-                .collect();
+        // The application holds the parameters the spec fn reads
+        // (`Prog::project`; each parameter here is one leaf): those take
+        // the placeholders in order. One it does not read is bound to its
+        // own name, as in the definition (`Prog::axiom`), and is in no
+        // term of the body.
+        let reads: Vec<bool> = match prog.spec_reads.borrow().get(path) {
+            Some(m) => m.clone(),
+            None => vec![true; params.len()],
+        };
+        let mut held = ps.iter();
+        let mut env: BTreeMap<String, Val> = BTreeMap::new();
+        for (p, read) in d.f.params.iter().zip(&reads) {
+            let s = match read.then(|| held.next()).flatten() {
+                Some(s) => s.clone(),
+                None => sym(&format!("{}!p", p.name.name)),
+            };
+            env.insert(p.name.name.clone(), Val::S(s));
+        }
+        let params: Vec<Sort> = prog.project(path, params);
         let body = self
             .in_def(&d.mod_path, BTreeMap::new(), |s| {
                 s.spec_block(&d.f.body, &env, &BTreeMap::new())
@@ -8088,6 +8101,31 @@ impl<'p> Prog<'p> {
         }
     }
 
+    /// Per SMT symbol of a spec fn that leaves a whole parameter out of
+    /// its applications (`project`): how many such parameters stand before
+    /// each argument an application holds, and last, after them all. What
+    /// shows an application as the call it was written as places them.
+    fn unread_params(&self) -> BTreeMap<String, Vec<usize>> {
+        let mut out = BTreeMap::new();
+        for (path, reads) in self.spec_reads.borrow().iter() {
+            let mut gaps = vec![0usize];
+            let mut at = 0;
+            for t in &self.t.fns[path].params {
+                let n = param_sorts(std::slice::from_ref(t), self.t).len();
+                let held = reads[at..at + n].iter().filter(|r| **r).count();
+                at += n;
+                if n > 0 && held == 0 {
+                    *gaps.last_mut().expect("one") += 1;
+                }
+                gaps.extend(std::iter::repeat_n(0, held));
+            }
+            if gaps.iter().any(|g| *g > 0) {
+                out.insert(sym(path), gaps);
+            }
+        }
+        out
+    }
+
     /// The parameter leaves every spec fn reads: the ones its value names,
     /// and the ones read by the spec fns it passes them to (the least such
     /// sets).
@@ -9863,6 +9901,7 @@ fn verify_pass(
         .filter(|(_, d)| d.f.kind == FnKind::Spec && !d.inst)
         .map(|(p, _)| (p.clone(), sym(p)))
         .collect();
+    let unread = prog.unread_params();
     let result_syms: Vec<(String, String)> = {
         let (a, b) = &t.result_names;
         let named: BTreeSet<&String> = a.values().chain(b.values()).flatten().collect();
@@ -10794,7 +10833,7 @@ fn verify_pass(
                                 ));
                                 let inst = retry_script(&q).map(|r| r.1).unwrap_or_default();
                                 let assumed =
-                                    assumed_values(sol, &answered, &inst, &hidden, &shown);
+                                    assumed_values(sol, &answered, &inst, &hidden, &unread, &shown);
                                 if !assumed.is_empty() {
                                     msg.push_str(&format!(", assuming {}", assumed.join(", ")));
                                 }
@@ -11505,6 +11544,7 @@ fn assumed_values(
     script: &str,
     instances: &str,
     hidden: &[(String, String)],
+    unread: &BTreeMap<String, Vec<usize>>,
     inputs: &[(String, Val, TypeKind)],
 ) -> Vec<String> {
     use smt::Sexp::{Atom, List};
@@ -11585,12 +11625,17 @@ fn assumed_values(
             return Vec::new();
         };
         let shown = hidden.iter().find(|(_, s)| s == h).map_or("", |(n, _)| n);
+        // A parameter the spec fn does not read is in no application
+        // (ADR-0164): shown as `_` where the call has it.
+        let gaps = unread.get(h).filter(|g| g.len() == xs.len());
+        let gap = |k: usize| gaps.map_or(0, |g| g[k]);
         let mut args = Vec::new();
         let mut after_elems = false;
-        for x in &xs[1..] {
+        for (k, x) in xs[1..].iter().enumerate() {
             let Some(v) = it.next() else {
                 return Vec::new();
             };
+            args.extend(std::iter::repeat_n("_".to_string(), gap(k)));
             let t = smt::print(x);
             if after_elems && lens.contains(&t) {
                 after_elems = false;
@@ -11607,6 +11652,7 @@ fn assumed_values(
                 }
             }
         }
+        args.extend(std::iter::repeat_n("_".to_string(), gap(xs.len() - 1)));
         out.push(format!("{shown}({}) = {}", args.join(", "), scalar(got)));
     }
     out

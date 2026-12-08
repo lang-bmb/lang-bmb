@@ -38,7 +38,7 @@ mod model {
 
     #[summary("What a model assumed of the spec fns its query sees only by name (stage0 assumed_values, ADR-0161): up to three applications of the symbols of hidden (b of each pair) outside quantifiers in the asserted facts of script, inner ones first, once each, as `off(x, n) = -1`; then those of the ground instances of the query's definitions (instances, ADR-0023) whose symbols the query has. An argument that is an input is shown by its name (a slice by its name alone), any other by its value. Empty when the facts apply none or the model cannot be read")]
     #[effects(alloc, io, nondet)]
-    fn assumed(sol: &mut solver::Solver, script: &str, instances: &str, hidden: &[encode_terms::Pair], inputs: &[encode_spec::Shown]) -> Vec<String> {
+    fn assumed(sol: &mut solver::Solver, script: &str, instances: &str, hidden: &[encode_terms::Pair], gaps: &table::Table<Vec<usize>>, inputs: &[encode_spec::Shown]) -> Vec<String> {
         let mut found: Vec<encode_terms::Sexp> = asserted_apps(script, hidden);
         let more: Vec<encode_terms::Sexp> = asserted_apps(instances, hidden);
         for i in 0..more.len()
@@ -90,10 +90,19 @@ mod model {
         {
             match &kept[i] {
                 encode_terms::Sexp::Atom(ga) => {},
-                encode_terms::Sexp::List(gx) => { match row_of(gx.as_slice(), vals.as_slice(), at, hidden, &ins) { None => { return none; }, Some(row) => { out.push(row); }, } at = at.saturating_add(gx.len()); },
+                encode_terms::Sexp::List(gx) => { match row_of(gx.as_slice(), vals.as_slice(), at, hidden, gaps, &ins) { None => { return none; }, Some(row) => { out.push(row); }, } at = at.saturating_add(gx.len()); },
             }
         }
         out
+    }
+
+    #[summary("One `_` onto args per parameter that the spec fn of symbol h leaves out of its applications (ADR-0164) before argument k of an application of n elements, the symbol counted; k = n - 1 for those after the last (gaps: encode_spec::unread_gaps by symbol). The parameter is shown where the call has it")]
+    #[effects(alloc)]
+    fn blanks(args: &mut Vec<String>, gaps: &table::Table<Vec<usize>>, h: &str, k: usize, n: usize) -> () {
+        match gaps.find(h) {
+            None => {},
+            Some(at) => { if gaps.items[at].len() == n && k < n { for j in 0..gaps.items[at][k] invariant 0 <= j, { args.push(String::from("_")); } } },
+        }
     }
 
     #[summary("Whether the model value got is the boolean b; an error for a value that is no boolean")]
@@ -621,7 +630,7 @@ mod model {
 
     #[summary("The row of application xs whose model values start at vals[at] (the value of the application, then of each argument): `f(x, 3) = -1`. None when the model gave fewer values")]
     #[effects(alloc)]
-    fn row_of(xs: &[encode_terms::Sexp], vals: &[encode_terms::Sexp], at: usize, hidden: &[encode_terms::Pair], ins: &Inputs) -> Option<String> {
+    fn row_of(xs: &[encode_terms::Sexp], vals: &[encode_terms::Sexp], at: usize, hidden: &[encode_terms::Pair], gaps: &table::Table<Vec<usize>>, ins: &Inputs) -> Option<String> {
         if xs.len() == 0 || at >= vals.len() || vals.len() - at < xs.len() {
             return None;
         }
@@ -639,6 +648,7 @@ mod model {
         for k in 1..xs.len()
             invariant 1 <= k && k <= xs.len() && at + xs.len() <= vals.len(),
         {
+            blanks(&mut args, gaps, h.as_str(), k - 1, xs.len());
             let t: String = encode_terms::print(&xs[k], 100000);
             if after_elems && types::has(ins.lens.as_slice(), t.as_str()) {
                 after_elems = false;
@@ -653,6 +663,7 @@ mod model {
                 }
             }
         }
+        blanks(&mut args, gaps, h.as_str(), xs.len() - 1, xs.len());
         let mut row: String = types::cat3(shown.as_str(), "(", encode_terms::join(args.as_slice(), ", ").as_str());
         row.push_str(") = ");
         row.push_str(scalar_text(&vals[at]).as_str());

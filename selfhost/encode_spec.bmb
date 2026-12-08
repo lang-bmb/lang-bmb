@@ -2470,6 +2470,15 @@ mod encode_spec {
         ts.push(t.clone());
     }
 
+    #[summary("Whether the SMT function of spec fn path takes its parameter leaf i (its row of spec_reads; every leaf where it has no row)")]
+    #[effects(pure)]
+    fn reads_leaf(pg: &Prog, path: &str, i: usize) -> bool {
+        match pg.spec_reads.find(path) {
+            None => true,
+            Some(at) => i >= pg.spec_reads.items[at].len() || pg.spec_reads.items[at][i],
+        }
+    }
+
     #[summary("Which parameter leaves the value of spec fn path names, under the rows so far (one round of stage0 Prog::project_specs for one spec fn): the body is translated over the leaves' symbols as in axiom, and a leaf is read when a text of the value holds its symbol")]
     #[effects(alloc)]
     fn reads_of(pg: &Prog, path: &str) -> Vec<bool> {
@@ -2916,6 +2925,24 @@ mod encode_spec {
             Some(sig) => { let n: usize = encode_decls::param_sorts(pg.pr.t.fns.items[sig].params.as_slice(), &pg.pr.t).len(); for i in 0..n invariant 0 <= i && i <= n, { out.push(false); } },
         }
         out
+    }
+
+    #[summary("For a spec fn that leaves a whole parameter out of its applications (project): how many such parameters stand before each argument an application holds, and last, after them all (a row of stage0 Prog::unread_params). Empty for a spec fn that leaves none out")]
+    #[effects(alloc)]
+    fn unread_gaps(pg: &Prog, path: &str) -> Vec<usize> {
+        let mut gaps: Vec<usize> = Vec::new();
+        let mut run: usize = 0;
+        let mut any: bool = false;
+        let mut at: usize = 0;
+        match pg.pr.t.fns.find(path) {
+            None => {},
+            Some(sig) => { for i in 0..pg.pr.t.fns.items[sig].params.len() invariant 0 <= i && i <= pg.pr.t.fns.items[sig].params.len(), { let mut ls: Vec<encode_decls::NamedLeaf> = Vec::new(); encode_decls::leaves(&pg.pr.t.fns.items[sig].params[i], &pg.pr.t, "p", &mut ls, 100000); let mut held: usize = 0; for j in 0..ls.len() invariant 0 <= j && j <= ls.len() && held <= j, { if reads_leaf(pg, path, at.saturating_add(j)) { held = held + 1; } } at = at.saturating_add(ls.len()); if ls.len() > 0 && held == 0 { run = run.saturating_add(1); any = true; } for j in 0..held invariant 0 <= j && j <= held, { gaps.push(run); run = 0; } } },
+        }
+        gaps.push(run);
+        if !any {
+            return Vec::new();
+        }
+        gaps
     }
 
     #[summary("Variant v of enum t holding payload (stage0 Enc::variant_value): its constructor, applied to the payload's leaves if it has any")]

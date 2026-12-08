@@ -1,0 +1,28 @@
+#[summary("The values a model gave a spec fn seen only by name show the call as written: `_` stands where the spec fn has a parameter it does not read, which no application holds (ADR-0164)")]
+mod unread {
+    #[uses(big)]
+    proof fn after(c: u32, b: u32)
+        ensures big(b, c),
+    {}
+
+    #[uses(pos)]
+    proof fn before(c: u32, b: u32)
+        ensures pos(c, b),
+    {}
+
+    spec fn big(b: u32, c: u32) -> bool {
+        high(b, c) > 5
+    }
+
+    spec fn high(b: u32, c: u32) -> u32 {
+        b + 2
+    }
+
+    spec fn low(c: u32, b: u32) -> u32 {
+        b + 1
+    }
+
+    spec fn pos(c: u32, b: u32) -> bool {
+        low(c, b) > 5
+    }
+}

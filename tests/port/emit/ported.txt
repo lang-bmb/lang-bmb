@@ -419,8 +419,10 @@ tests/tools/fgrep.bmb
 tests/tools/wc.bmb
 tests/verify/fail/arith.bmb
 tests/verify/fail/arith_methods.bmb
+tests/verify/fail/assumed_unread.bmb
 tests/verify/fail/assumed_values.bmb
 tests/verify/fail/bit_vector.bmb
+tests/verify/fail/bit_vector_unread.bmb
 tests/verify/fail/bits.bmb
 tests/verify/fail/bounds.bmb
 tests/verify/fail/boxes.bmb
@@ -473,6 +475,7 @@ tests/verify/pass/arith.bmb
 tests/verify/pass/arith_methods.bmb
 tests/verify/pass/arm_name_then_loop.bmb
 tests/verify/pass/bit_vector.bmb
+tests/verify/pass/bit_vector_unread.bmb
 tests/verify/pass/bits.bmb
 tests/verify/pass/boxes.bmb
 tests/verify/pass/byte_round_trips.bmb

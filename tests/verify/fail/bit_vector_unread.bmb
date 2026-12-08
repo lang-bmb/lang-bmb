@@ -1,0 +1,22 @@
+#[summary("A bit-vector sub-proof binds the arguments of an application to the parameters the spec fn reads: a parameter after one it does not read keeps its own argument, and the assertion fails where that argument refutes it")]
+mod unread {
+    spec fn holds(c: u32, b: bool) -> bool {
+        b
+    }
+
+    spec fn second(c: u32, b: u8) -> u8 {
+        b
+    }
+
+    proof fn the_bool_is_free(c: u32, b: bool)
+        ensures holds(c, b),
+    {
+        assert(holds(c, b)) by (bit_vector);
+    }
+
+    proof fn the_integer_is_free(c: u32, b: u8)
+        ensures second(c, b) == 0,
+    {
+        assert(second(c, b) == 0) by (bit_vector);
+    }
+}

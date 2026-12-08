@@ -1,0 +1,4 @@
+{"code":"E0802","severity":"error","message":"postcondition `big` may not hold in `unread::after`; counterexample with `high` unknown: c = 0, b = 0, assuming high(b, _) = 0","file":"fail/assumed_unread.bmb","line":5,"col":17,"end_line":5,"end_col":26,"fix":{"message":"the proof sees `high` only by name; if the failure depends on its definition, add to #[uses(high)]"}}
+{"code":"E0802","severity":"error","message":"postcondition `pos` may not hold in `unread::before`; counterexample with `low` unknown: c = 0, b = 0, assuming low(_, b) = 0","file":"fail/assumed_unread.bmb","line":10,"col":17,"end_line":10,"end_col":26,"fix":{"message":"the proof sees `low` only by name; if the failure depends on its definition, add to #[uses(low)]"}}
+{"def":"unread::after","status":"failed","obligations":1,"failed":1,"rlimit":992,"rlimit_max":992}
+{"def":"unread::before","status":"failed","obligations":1,"failed":1,"rlimit":992,"rlimit_max":992}

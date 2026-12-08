@@ -1,0 +1,53 @@
+#[summary("A bit-vector sub-proof unfolds a spec fn that does not read every parameter: an application holds the parameters the spec fn reads (ADR-0164), and each is bound to its own")]
+mod unread {
+    proof fn after_the_one_read(c: u32, b: u8)
+        ensures last(b, c) == 0,
+    {
+        assert(last(b, c) == 0) by (bit_vector);
+    }
+
+    proof fn between_two(a: u8, c: u32, b: u8)
+        ensures mid(a, c, b) <= a,
+    {
+        assert(mid(a, c, b) <= a) by (bit_vector);
+    }
+
+    proof fn first_of_another_type(c: u32, b: u8)
+        ensures low(c, b) == 0,
+    {
+        assert(low(c, b) == 0) by (bit_vector);
+    }
+
+    proof fn first_of_the_same_type(c: u32, b: u32)
+        ensures same(c, b) == 0,
+    {
+        assert(same(c, b) == 0) by (bit_vector);
+    }
+
+    spec fn last(b: u8, c: u32) -> u32 {
+        b ^ b
+    }
+
+    spec fn low(c: u32, b: u8) -> u32 {
+        b ^ b
+    }
+
+    spec fn mid(a: u8, c: u32, b: u8) -> u8 {
+        a & b
+    }
+
+    #[uses(last, low, through)]
+    proof fn passed_on(c: u32, b: u8)
+        ensures through(c, b) == 0,
+    {
+        assert(through(c, b) == 0) by (bit_vector);
+    }
+
+    spec fn same(c: u32, b: u32) -> u32 {
+        b ^ b
+    }
+
+    spec fn through(c: u32, b: u8) -> u32 {
+        low(c, b) | last(b, c)
+    }
+}

@@ -1656,7 +1656,7 @@ mod encode_sub {
         {
             match sort_of(&pg.pr.t.fns.items[sig].params[i]) {
                 None => { scalar = false; },
-                Some(s) => params.push(s),
+                Some(s) => { if encode_spec::reads_leaf(pg, path.as_str(), i) { params.push(s); } },
             }
         }
         match sort_of(&pg.pr.t.fns.items[sig].ret) {
@@ -1667,11 +1667,18 @@ mod encode_sub {
             return Err(types::cat3("`", path.as_str(), "` takes or returns a value that is not an integer, `f64` or `bool`"));
         }
         let mut env: table::Table<encode_terms::Val> = table::new::<encode_terms::Val>();
+        let mut held: usize = 0;
         for i in 0..pg.defs.items[at].d.params.len()
-            invariant 0 <= i && i <= pg.defs.items[at].d.params.len(),
+            invariant 0 <= i && i <= pg.defs.items[at].d.params.len() && held <= i,
         {
-            if i < ps.len() {
-                env.insert(pg.defs.items[at].d.params[i].name.name.as_str(), encode_terms::Val::S(ps[i].clone()));
+            let pname: String = pg.defs.items[at].d.params[i].name.name.clone();
+            if !encode_spec::reads_leaf(pg, path.as_str(), i) {
+                env.insert(pname.as_str(), encode_terms::Val::S(encode_decls::sym(types::cat2(pname.as_str(), "!p").as_str())));
+            } else {
+                if held < ps.len() {
+                    env.insert(pname.as_str(), encode_terms::Val::S(ps[held].clone()));
+                }
+                held = held + 1;
             }
         }
         let none: table::Table<encode_terms::Val> = table::new::<encode_terms::Val>();
