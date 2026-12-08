@@ -16,6 +16,6 @@
 {"def":"pff::sum_to","status":"verified","obligations":1,"failed":0,"rlimit":146,"rlimit_max":146}
 {"def":"pff::takes","status":"verified","obligations":0,"failed":0,"rlimit":0,"rlimit_max":0}
 {"def":"pff::tri","status":"verified","obligations":1,"failed":0,"rlimit":146,"rlimit_max":146}
-{"def":"pff::tri_le","status":"failed","obligations":3,"failed":1,"rlimit":5002550,"rlimit_max":5000188}
+{"def":"pff::tri_le","status":"failed","obligations":3,"failed":1,"rlimit":5504574,"rlimit_max":5000188}
 {"def":"pff::unestablished","status":"failed","obligations":4,"failed":1,"rlimit":3268,"rlimit_max":2356}
 {"def":"pff::wrong","status":"failed","obligations":1,"failed":1,"rlimit":416,"rlimit_max":416}

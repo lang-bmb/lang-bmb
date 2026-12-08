@@ -1125,6 +1125,18 @@ fn undecided(a: &Result<Answer, String>) -> bool {
     }
 }
 
+/// Whether the resource limit ended the query of answer `a`: the one
+/// undecided answer a larger limit can change.
+fn at_rlimit(a: &Result<Answer, String>) -> bool {
+    match a {
+        Ok(Answer::Unknown(why)) => {
+            !why.contains("timeout") && (why.contains("canceled") || why.contains("resource"))
+        }
+        Ok(_) => false,
+        Err(e) => !smt::out_of_memory(e) && e.contains("canceled"),
+    }
+}
+
 /// `check-sat`, adding the query's `rlimit` to `spent` when it answered.
 fn check_sat_counted(sol: &mut Solver, spent: &mut u64) -> Result<Answer, String> {
     let a = sol.check_sat();
@@ -10507,12 +10519,19 @@ fn verify_pass(
                     _ => {}
                 }
             }
+            // The full query of an obligation with a ground-instance retry
+            // stops at a share of the limit (`FULL_SHARE`): the retry comes
+            // next, and the full query at the whole limit after it.
+            let mut lowered = false;
             let mut answer = match proved_abstract.or(probed) {
                 Some(a) => a,
                 None => {
+                    lowered = !axiom_parts.is_empty() && retry_script(&q).is_some();
+                    let limit = if lowered { full_limit() } else { String::new() };
                     let answer = sol
                         .run("(reset)")
                         .and_then(|_| sol.run(&base))
+                        .and_then(|_| sol.run(&limit))
                         .and_then(|_| sol.run(&q))
                         .and_then(|_| sol.check_sat());
                     if answer.is_ok()
@@ -10534,21 +10553,55 @@ fn verify_pass(
                 script.push_str(&format!(
                         "; retry of obligation {k} with ground instances\n(reset)\n{head}\n{inst}{q}\n(check-sat)\n"
                     ));
-                let retry = sol
-                    .run("(reset)")
-                    .and_then(|_| sol.run(&head))
-                    .and_then(|_| sol.run(&format!("{inst}{q}")))
-                    .and_then(|_| sol.check_sat());
+                stages |= cache::LATE_RETRY;
+                let ask = |sol: &mut Solver| {
+                    sol.run("(reset)")
+                        .and_then(|_| sol.run(&head))
+                        .and_then(|_| sol.run(&format!("{inst}{q}")))
+                        .and_then(|_| sol.check_sat())
+                };
+                let mut retry = ask(sol);
                 if retry.is_ok()
                     && let Ok(used) = sol.rlimit_used()
                 {
                     rlimit_total += used;
                 }
-                match retry {
-                    Ok(Answer::Unsat) => {
-                        answer = retry;
-                        stages |= cache::LATE_RETRY;
+                // The full query stopped at its share and the retry is
+                // undecided: the full query at the whole limit (one that
+                // answered `unknown` below its share answers the same
+                // there). Still undecided, the retry
+                // is asked again when it had answered, so the solver holds
+                // what a diagnostic reads of it (a candidate model).
+                if lowered
+                    && at_rlimit(&answer)
+                    && !matches!(retry, Ok(Answer::Unsat))
+                    && !(complete && matches!(retry, Ok(Answer::Sat)))
+                {
+                    let again = sol
+                        .run("(reset)")
+                        .and_then(|_| sol.run(&base))
+                        .and_then(|_| sol.run(&q))
+                        .and_then(|_| sol.check_sat());
+                    if again.is_ok()
+                        && let Ok(used) = sol.rlimit_used()
+                    {
+                        rlimit_total += used;
+                        rlimit_max = rlimit_max.max(used);
+                        ob_max = ob_max.max(used);
                     }
+                    answer = again;
+                    if undecided(&answer) && retry.is_ok() {
+                        retry = ask(sol);
+                        if retry.is_ok()
+                            && let Ok(used) = sol.rlimit_used()
+                        {
+                            rlimit_total += used;
+                        }
+                    }
+                }
+                match retry {
+                    _ if !undecided(&answer) => {}
+                    Ok(Answer::Unsat) => answer = retry,
                     Ok(Answer::Sat) if complete => {
                         answer = retry;
                         answered = format!("{head}\n{inst}{q}");
@@ -11885,6 +11938,17 @@ fn bound_terms(inputs: &[(String, Val, TypeKind)]) -> Vec<String> {
 
 fn probe_limit() -> String {
     format!("(set-option :rlimit {})", share_of(PROBE_SHARE))
+}
+
+/// The share of the limit the full query of an obligation with a
+/// ground-instance retry gets before that retry: a tenth. A query
+/// that the ground instances decide often spends its whole limit on the
+/// quantified definitions first; one the share ends is asked again at the
+/// whole limit after the retry, so no proof is lost.
+const FULL_SHARE: u64 = 10;
+
+fn full_limit() -> String {
+    format!("(set-option :rlimit {})", share_of(FULL_SHARE))
 }
 
 /// One `share`th of the gate's `rlimit`, and at least 1: Z3 reads 0 as no

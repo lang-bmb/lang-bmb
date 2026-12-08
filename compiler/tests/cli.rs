@@ -567,7 +567,17 @@ fn an_early_retry_prints_the_same_script_from_the_proof_cache() {
         cold.1
     );
     let stored = std::fs::read_to_string(dir.join("cache").join("proofs")).unwrap();
-    assert!(stored.lines().any(|l| l.ends_with(" 1")), "{stored}");
+    // The stage bits: the early retry ran; here the retry after the full
+    // query ran too (the full query stopped at its share, the retry did not
+    // decide, and the full query proved under the whole limit).
+    assert!(stored.lines().any(|l| l.ends_with(" 3")), "{stored}");
+    assert!(
+        cold.1
+            .contains("; retry of obligation 0 with ground instances\n")
+            || cold.1.contains("with ground instances\n(reset)"),
+        "{}",
+        cold.1
+    );
     let warm = run("warm");
     assert_eq!(cold, warm);
     let _ = std::fs::remove_dir_all(&dir);

@@ -1,6 +1,6 @@
 #[summary("The proof cache (port of stage0 compiler/src/cache.rs). An obligation is cached only once proved, and its key is the SHA-256 of the exact text the solver received (canonical symbols, ADR-0063) with the solver version and the memory limit the query is asked under (ADR-0129). The same text gives the same answer from the pinned solver under the same limits, so a hit is as good as running it. The file `DIR/proofs` is trusted like the source tree. What is proved of it (ADR-0162, decision 1): an entry is given only for a key equal to the key it is stored under (get, held), and the text the key is the digest of is the three things read and nothing else, each of which it gives back (material, framed, one_reading, one_text)")]
 mod cache {
-    #[summary("What a proved obligation added to its definition's status: to the `rlimit` total, to the largest single run, and the retries that ran (bit 1: the ground-instance retry at the probe's share; bit 2: the one after the full query, which proved), so that a hit writes the script of the run that stored it")]
+    #[summary("What a proved obligation added to its definition's status: to the `rlimit` total, to the largest single run, and the retries that ran (bit 1: the ground-instance retry at the probe's share; bit 2: the one after the full query), so that a hit writes the script of the run that stored it")]
     struct Entry { total: u64, max: u64, stages: u8 }
 
     #[summary("The cache of one run (stage0 ProofCache): the entries by key, how many this run added, and the lookups that found one and that did not")]
@@ -125,10 +125,10 @@ mod cache {
         c
     }
 
-    #[summary("The first line of the file (stage0 MAGIC). v5: the key covers the memory limit; a v4 file is not read")]
+    #[summary("The first line of the file (stage0 MAGIC). v6: stage bit 2 says the retry ran, proved or not; a v5 file is not read")]
     #[effects(alloc)]
     fn magic() -> String {
-        String::from("bmb proof cache v5")
+        String::from("bmb proof cache v6")
     }
 
     #[summary("The text the key is the digest of: version, the memory limit's text and the query asked, framed (framed). version and memory hold no line feed, the byte that ends each")]

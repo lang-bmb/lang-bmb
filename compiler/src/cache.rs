@@ -19,11 +19,13 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub const FILE: &str = "proofs";
-/// v5: the key covers the memory limit (ADR-0129); a v4 file is not read.
-const MAGIC: &str = "bmb proof cache v5";
+/// v6: the stage bit `LATE_RETRY` says the retry ran, proved or not; a v5 file
+/// is not read.
+const MAGIC: &str = "bmb proof cache v6";
 
 /// Stage bits of an entry: the ground-instance retry ran at the probe's
-/// share, and after the full query (it proved).
+/// share, and after the full query (which then stopped at its share, or
+/// at the limit).
 pub const EARLY_RETRY: u8 = 1;
 pub const LATE_RETRY: u8 = 2;
 

@@ -454,7 +454,7 @@ pub fn working_memory_mb(limit: u64) -> u64 {
 
 /// Whether a solver error is the memory limit. The process has ended: the
 /// next query needs a new one.
-fn out_of_memory(e: &str) -> bool {
+pub(crate) fn out_of_memory(e: &str) -> bool {
     e.contains("out of memory")
 }
 

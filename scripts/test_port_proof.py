@@ -14,12 +14,12 @@ def main() -> int:
         a, b, out = root / "a", root / "b", root / "out"
         a.mkdir()
         b.mkdir()
-        (a / "proofs").write_text("bmb proof cache v5\nsha256:1 1 1 0\nsha256:2 2 2 0\n")
-        (b / "proofs").write_text("bmb proof cache v5\nsha256:2 2 2 0\nsha256:3 3 3 0\n")
+        (a / "proofs").write_text("bmb proof cache v6\nsha256:1 1 1 0\nsha256:2 2 2 0\n")
+        (b / "proofs").write_text("bmb proof cache v6\nsha256:2 2 2 0\nsha256:3 3 3 0\n")
         (a / "defs").write_text("bmb incremental cache v3\nid x\nP a::f 1\n")
         (b / "defs").write_text("bmb incremental cache v3\nid x\nP a::g 2\n")
         port_proof.merge([a, b, root / "missing"], out)
-        assert (out / "proofs").read_text() == "bmb proof cache v5\nsha256:1 1 1 0\nsha256:2 2 2 0\nsha256:3 3 3 0\n"
+        assert (out / "proofs").read_text() == "bmb proof cache v6\nsha256:1 1 1 0\nsha256:2 2 2 0\nsha256:3 3 3 0\n"
         assert (out / "defs").read_text() == "bmb incremental cache v3\nid x\nP a::f 1\nP a::g 2\n"
         # Caches of another compiler are not mixed.
         (b / "defs").write_text("bmb incremental cache v3\nid y\nP a::g 2\n")

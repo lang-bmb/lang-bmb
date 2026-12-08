@@ -126,6 +126,15 @@ mod prove {
         out
     }
 
+    #[summary("Whether the resource limit ended the query of answer a (stage0 at_rlimit): the one undecided answer a larger limit can change")]
+    #[effects(pure)]
+    fn at_rlimit(a: &Ans) -> bool {
+        if a.kind == 2 {
+            return !encode_query::has(a.text.as_str(), "timeout") && (encode_query::has(a.text.as_str(), "canceled") || encode_query::has(a.text.as_str(), "resource"));
+        }
+        a.kind == 3 && !solver::out_of_memory(a.text.as_str()) && encode_query::has(a.text.as_str(), "canceled")
+    }
+
     #[summary("The definitions of from and every definition they call, directly or not, through calls (the downward closure of stage0 verify_trusting), as a sorted set")]
     #[effects(alloc)]
     fn calls_closed(calls: &table::Table<Vec<String>>, from: &[String]) -> Vec<String> {
@@ -162,7 +171,7 @@ mod prove {
         sorted
     }
 
-    #[summary("Decides obligation o, number k of definition path, with the solver (the solving part of stage0 verify_pass for an obligation that is no sub-proof). In order: the query with bit operations abstracted, when there is one, whose unsat proves; the probe, whose unsat proves and whose sat is a model; with the probe undecided and revealed quantified definitions, their ground instances at the probe's share (unsat proves, sat refutes when the instances are complete); the full query; undecided with quantified definitions, the ground instances again under the full limit; still undecided and asked for, the search within small bounds, and when it finds nothing the query of its domain. A model is shown as a counterexample when its `f64` values are IEEE's (else one is searched for with IEEE arithmetic); an undecided obligation says why, with the solver's candidate model as unconfirmed. The texts of the queries asked after the first answer are appended to the script")]
+    #[summary("Decides obligation o, number k of definition path, with the solver (the solving part of stage0 verify_pass for an obligation that is no sub-proof). In order: the query with bit operations abstracted, when there is one, whose unsat proves; the probe, whose unsat proves and whose sat is a model; with the probe undecided and revealed quantified definitions, their ground instances at the probe's share (unsat proves, sat refutes when the instances are complete); the full query, which stops at a tenth of the limit when ground instances can follow it; undecided with quantified definitions, the ground instances again under the full limit, then the full query under the full limit when its share had ended it (and, still undecided, the ground instances once more when they had answered, so the solver holds their model); still undecided and asked for, the search within small bounds, and when it finds nothing the query of its domain. A model is shown as a counterexample when its `f64` values are IEEE's (else one is searched for with IEEE arithmetic); an undecided obligation says why, with the solver's candidate model as unconfirmed. The texts of the queries asked after the first answer are appended to the script")]
     #[effects(alloc, io, nondet)]
     #[uses(unsat_only)]
     fn decide(sol: &mut solver::Solver, cx: &encode_query::Ctx, pg: &encode_spec::Prog, o: &encode_spec::Obl, k: usize, pl: &encode_query::Plan, inputs: &[encode_spec::Shown], path: &str, unit: &str, names: &table::Table<String>, opts: &Opts, t: &mut Tally, diags: &mut diag::Diags) -> Verdict {
@@ -182,8 +191,19 @@ mod prove {
                 Some(pb) => { let mut ps1: Vec<String> = Vec::new(); ps1.push(pb.clone()); ps1.push(cx.limit.clone()); ps1.push(pl.q.clone()); let a1: Ans = asked(sol, ps1.as_slice()); add(t, &mut v, spent(sol, &a1), true); if a1.kind == 0 || a1.kind == 1 { answered = types::cat3(pb.as_str(), "\n", pl.q.as_str()); answer = Some(a1.clone()); } if is_open(&answer) && cx.parts.len() > 0 { retry = encode_query::retry_script(cx, pl.decls.as_str(), pg, pl.q.as_str()); retried = true; match &retry { None => {}, Some(r) => { v.stages = v.stages | cache::early_retry(); t.script.push_str(early_retry_text(num.as_str(), r.head.as_str(), cx.limit.as_str(), r.inst.as_str(), pl.q.as_str()).as_str()); let mut ps2: Vec<String> = Vec::new(); ps2.push(r.head.clone()); ps2.push(cx.limit.clone()); ps2.push(types::cat2(r.inst.as_str(), pl.q.as_str())); let a2: Ans = asked(sol, ps2.as_slice()); add(t, &mut v, spent(sol, &a2), false); if a2.kind == 0 { answer = Some(a2.clone()); } else if a2.kind == 1 && r.complete { answered = types::cat4(r.head.as_str(), "\n", r.inst.as_str(), pl.q.as_str()); answer = Some(a2.clone()); } }, } } },
             }
         }
+        let mut lowered: bool = false;
+        if is_open(&answer) && cx.parts.len() > 0 {
+            if !retried {
+                retry = encode_query::retry_script(cx, pl.decls.as_str(), pg, pl.q.as_str());
+                retried = true;
+            }
+            match &retry {
+                None => {},
+                Some(r0) => { lowered = true; },
+            }
+        }
         let mut last: Ans = match answer {
-            None => { let mut ps3: Vec<String> = Vec::new(); ps3.push(pl.base.clone()); ps3.push(pl.q.clone()); let a3: Ans = asked(sol, ps3.as_slice()); add(t, &mut v, spent(sol, &a3), true); a3 },
+            None => { let mut ps3: Vec<String> = Vec::new(); ps3.push(pl.base.clone()); if lowered { ps3.push(full_limit(opts.rlimit)); } ps3.push(pl.q.clone()); let a3: Ans = asked(sol, ps3.as_slice()); add(t, &mut v, spent(sol, &a3), true); a3 },
             Some(got) => got,
         };
         if undecided(&last, opts.who) && cx.parts.len() > 0 {
@@ -192,7 +212,7 @@ mod prove {
             }
             match &retry {
                 None => {},
-                Some(r2) => { t.script.push_str(types::cat3("; retry of obligation ", num.as_str(), " with ground instances\n(reset)\n").as_str()); t.script.push_str(types::cat5(r2.head.as_str(), "\n", r2.inst.as_str(), pl.q.as_str(), "\n(check-sat)\n").as_str()); let mut ps4: Vec<String> = Vec::new(); ps4.push(r2.head.clone()); ps4.push(types::cat2(r2.inst.as_str(), pl.q.as_str())); let a4: Ans = asked(sol, ps4.as_slice()); add(t, &mut v, spent(sol, &a4), false); if a4.kind == 0 { last = a4; v.stages = v.stages | cache::late_retry(); } else if a4.kind == 1 && r2.complete { last = a4; answered = types::cat4(r2.head.as_str(), "\n", r2.inst.as_str(), pl.q.as_str()); } else if a4.kind == 1 && last.kind != 3 { last = Ans { kind: 2, text: String::from("a model exists for the instantiated definitions only") }; } },
+                Some(r2) => { t.script.push_str(types::cat3("; retry of obligation ", num.as_str(), " with ground instances\n(reset)\n").as_str()); t.script.push_str(types::cat5(r2.head.as_str(), "\n", r2.inst.as_str(), pl.q.as_str(), "\n(check-sat)\n").as_str()); v.stages = v.stages | cache::late_retry(); let mut ps4: Vec<String> = Vec::new(); ps4.push(r2.head.clone()); ps4.push(types::cat2(r2.inst.as_str(), pl.q.as_str())); let mut a4: Ans = asked(sol, ps4.as_slice()); add(t, &mut v, spent(sol, &a4), false); if lowered && at_rlimit(&last) && a4.kind != 0 && !(a4.kind == 1 && r2.complete) { let mut ps5: Vec<String> = Vec::new(); ps5.push(pl.base.clone()); ps5.push(pl.q.clone()); let a5: Ans = asked(sol, ps5.as_slice()); add(t, &mut v, spent(sol, &a5), true); last = a5; if undecided(&last, opts.who) && a4.kind != 3 { a4 = asked(sol, ps4.as_slice()); add(t, &mut v, spent(sol, &a4), false); } } if !undecided(&last, opts.who) {} else if a4.kind == 0 { last = a4; } else if a4.kind == 1 && r2.complete { last = a4; answered = types::cat4(r2.head.as_str(), "\n", r2.inst.as_str(), pl.q.as_str()); } else if a4.kind == 1 && last.kind != 3 { last = Ans { kind: 2, text: String::from("a model exists for the instantiated definitions only") }; } },
             }
         }
         let shown: Vec<encode_spec::Shown> = shown_inputs(inputs, o);
@@ -487,6 +507,17 @@ mod prove {
             None => match r { None => true, Some(e) => false, },
             Some(c) => cache::held(c, key, r),
         }
+    }
+
+    #[summary("The limit command of a full query that ground instances can follow (stage0 full_limit): a tenth of the resource limit rlimit of a query, at least 1")]
+    #[effects(alloc)]
+    fn full_limit(rlimit: u64) -> String {
+        let share: u64 = if rlimit / 10 >= 1 {
+            rlimit / 10
+        } else {
+            1
+        };
+        types::cat3("(set-option :rlimit ", encode_terms::dec(share).as_str(), ")")
     }
 
     #[summary("Whether some term of text (commands) multiplies two factors that are no constants (stage0 has_nonlinear_product)")]

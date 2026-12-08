@@ -16,7 +16,7 @@
 
 1. **Layer 9 does not close on functional theorems.** Its conditions stay those of ADR-0153 as ADR-0162, ADR-0163 and ADR-0178 read them.
 2. **The theorem that is proved stays**, as the one measured instance, and its cost is what a second measurement is compared with.
-3. **The measurement is repeated when the specification side changes**: when a proof function can use what an `ensures` says of a result symbol, or when a ghost value can be passed. The same theorem is written again, and if it then costs less than twice its bodies without a chain of assertions, a record proposes the round trips of serialization (the cache line, the cache entry, the table of reads) as a criterion.
+3. **The measurement is repeated when the specification side changes**: when a proof function can use what an `ensures` says of a result symbol, or when a ghost value can be passed. The same theorem is written again, and if it then costs less than twice its bodies without a chain of assertions, a record proposes the round trips of serialization (the cache line, the cache entry, the table of reads) as a criterion. (What was tried before such a change, without changing the language, and what it gave: [ADR-0187](0187-prover-automation-did-not-bring-the-round-trip-theorem-under-its-line.md).)
 4. **The candidates that need a model of the printer or the encoder** (`fmt` idempotent, `parse ∘ fmt = id`, the soundness of the keys) stay measured by tests, fuzzers and audits.
 
 ## Rationale

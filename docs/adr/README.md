@@ -236,3 +236,5 @@ appears as (a), (b), (c), or as (i), (ii), (iii) where the record already used L
 | [0183](0183-candidate-surfaces-without-a-verdict-leave-the-port.md) | The candidate surfaces without a verdict leave the port, and their claims are closed without measurement | Accepted |
 | [0184](0184-the-door-of-the-trunk-is-the-incremental-gate.md) | The door of the trunk is the incremental gate on the merged edition | Accepted |
 | [0185](0185-the-round-trip-theorem-stands-by-13-assertions.md) | The round-trip theorem stands by 13 assertions, not 36 | Accepted |
+| [0186](0186-the-full-query-stops-at-a-tenth-before-the-ground-instances.md) | The full query of an obligation with ground instances stops at a tenth of the limit, and is asked again after them | Accepted |
+| [0187](0187-prover-automation-did-not-bring-the-round-trip-theorem-under-its-line.md) | Prover automation did not bring the round-trip theorem under its line; what remains is the specification side | Accepted |
