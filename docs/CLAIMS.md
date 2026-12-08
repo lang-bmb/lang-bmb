@@ -107,6 +107,15 @@ If one of these is refuted, a default of the tools changes.
 | **H-PROBE** A batch probe of candidate invariants that commits nothing reduces tokens per success | Closed without measurement | |
 | **H-HISTORY** Starting each request as a new conversation with a one-line history keeps success and reduces tokens | Closed without measurement | Estimated upper bound 0.34 times |
 
+## Forms closed that were never claims
+
+Two forms of the specification side were measured as candidates for the language and closed. They were not registered as hypotheses, so they are not counted in the summary; they are listed so that the same forms are not opened again without a new reason ([ADR-0190](adr/0190-preconditions-on-spec-fns-and-range-facts-of-struct-elements-are-not-adopted-as-measured.md)).
+
+| Form | Verdict | Evidence |
+| --- | --- | --- |
+| Preconditions on spec fns (`spec fn .. requires`) with the range of a spec fn's result | Closed in this form | Of 21 spec fns the range check rejects, one precondition clause carries 14; 7 do not go through (6 build a value by recursion), and a precondition spreads along the chain of callers |
+| Range facts for the fields of struct elements of an array | Closed in this form | The reproduction proves, and proving the self-hosted compiler takes 19.46% more resource |
+
 ## What changed a verdict
 
 - **A missing tool decided a claim.** Understanding went from refuted to meeting its criterion when the BMB arm got one tool (text search in definition bodies): tokens read 0.83 times → 0.07 times on the same questions. An unfavourable result is checked first for whether both arms could do the same work. Refactoring and task replay are under the same suspicion.
