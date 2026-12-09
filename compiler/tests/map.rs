@@ -621,7 +621,9 @@ mod iv {
     let users = run(&f, &["query", "edges", "iv::Span", "in"]);
     assert_eq!(rows[2..], users.lines().collect::<Vec<_>>()[1..], "{ty}");
     assert!(
-        rows[2..].iter().any(|r| r.contains(r#""from":"iv::width","to":"iv::Span","kind":"types""#)),
+        rows[2..]
+            .iter()
+            .any(|r| r.contains(r#""from":"iv::width","to":"iv::Span","kind":"types""#)),
         "{ty}"
     );
     assert!(request(&f, &["query", "slice", "iv::Nothing"]).is_err());
