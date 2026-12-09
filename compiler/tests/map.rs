@@ -608,6 +608,23 @@ mod iv {
         slice.contains(r#""path":"iv::ordered","text":"spec fn ordered(s: &Span) -> bool {"#),
         "{slice}"
     );
+    // A type's slice (ADR-0192): the declaration with the predicate of its
+    // invariant, then the definitions that name it as `edges T in` gives them.
+    let ty = run(&f, &["query", "slice", "iv::Span"]);
+    let rows: Vec<&str> = ty.lines().collect();
+    assert!(
+        rows[1].starts_with(
+            r##"{"path":"iv::Span","code":"#[invariant(ordered)] struct Span { lo: i64, hi: i64 }","deps":[{"path":"iv::ordered","text":"spec fn ordered(s: &Span) -> bool {"##
+        ),
+        "{ty}"
+    );
+    let users = run(&f, &["query", "edges", "iv::Span", "in"]);
+    assert_eq!(rows[2..], users.lines().collect::<Vec<_>>()[1..], "{ty}");
+    assert!(
+        rows[2..].iter().any(|r| r.contains(r#""from":"iv::width","to":"iv::Span","kind":"types""#)),
+        "{ty}"
+    );
+    assert!(request(&f, &["query", "slice", "iv::Nothing"]).is_err());
 }
 
 /// Effect sets in the maps (ADR-0030 §5): `effects` adds

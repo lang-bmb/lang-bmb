@@ -1811,7 +1811,15 @@ impl<'p> Model<'p> {
                 }
                 Self::lines(self.reach(&start, dir, depth, &kinds).iter().map(Self::l2))
             }
-            "slice" => Self::lines([self.slice(&def(0)?)]),
+            // A type's slice (ADR-0192): its declaration with its invariant,
+            // then the definitions that name it, as `edges T in` lists them.
+            "slice" => match ty {
+                Some(t) => Self::lines(
+                    std::iter::once(self.type_slice(t))
+                        .chain(self.reach(&t.path, "in", 1, &[]).iter().map(Self::l2)),
+                ),
+                None => Self::lines([self.slice(&def(0)?)]),
+            },
             "find" => {
                 let n = args.first().ok_or("missing name")?;
                 let hit = |p: &str| p == n || p.rsplit("::").next() == Some(n.as_str());
@@ -2503,6 +2511,32 @@ impl<'p> Model<'p> {
             })
         }
         walk(&self.p.mods, f)
+    }
+
+    /// The first row of a type's slice (ADR-0192), in the shape of a
+    /// function's: the declaration, and the predicate of its invariant
+    /// with its definition (ADR-0060 §1).
+    fn type_slice(&self, t: &TypeEntry) -> J {
+        let deps: Vec<(String, String)> = t
+            .inv
+            .iter()
+            .filter_map(|p| Some((p.clone(), crate::fmt::def_text(self.def(p)?.f))))
+            .collect();
+        let bytes = t.text.len() + deps.iter().map(|(_, x)| x.len()).sum::<usize>();
+        J::O(vec![
+            ("path", J::S(t.path.clone())),
+            ("code", J::S(t.text.clone())),
+            (
+                "deps",
+                J::A(
+                    deps.into_iter()
+                        .map(|(p, text)| J::O(vec![("path", J::S(p)), ("text", J::S(text))]))
+                        .collect(),
+                ),
+            ),
+            ("bytes", J::N(bytes as u64)),
+            ("approx_tokens", J::N(bytes.div_ceil(4) as u64)),
+        ])
     }
 
     fn slice(&self, d: &Def) -> J {

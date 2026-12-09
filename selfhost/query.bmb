@@ -42,6 +42,10 @@ mod query {
             return ask_edges(cx, args);
         }
         if name == "slice" {
+            match type_at(cx, args) {
+                None => {},
+                Some(st) => { let mut rows: String = type_slice(cx, idn, &cx.ix.types.items[st]); let none: Vec<String> = Vec::new(); rows.push_str(edges(cx, cx.ix.types.items[st].path.as_str(), "in", 1, none.as_slice()).as_str()); return Ok(rows); },
+            }
             let ld: usize = def_at(cx, args)?;
             let lk: usize = cx.ix.defs.items[ld].at;
             if lk >= idn.defs.len() {
@@ -1426,6 +1430,32 @@ mod query {
             }
         }
         false
+    }
+
+    #[summary("The first row of `slice TYPE` (stage0 Model::type_slice, ADR-0192), in the shape of a function's slice: the declaration, the predicate of its invariant with its definition (ADR-0060 §1), the bytes of both and about how many tokens that is (a quarter, rounded up)")]
+    #[effects(alloc)]
+    fn type_slice(cx: &Ctx, idn: &map::Idents, t: &map::TypeEntry) -> String {
+        let mut bytes: usize = t.text.len();
+        let mut row: String = String::from("{\"path\":");
+        std::json::push_string(&mut row, t.path.as_str());
+        row.push_str(",\"code\":");
+        std::json::push_string(&mut row, t.text.as_str());
+        row.push_str(",\"deps\":[");
+        match &t.inv {
+            None => {},
+            Some(p) => { match text_of(cx, idn, p.as_str(), true) { None => {}, Some(inv_text) => { bytes = bytes.saturating_add(inv_text.len()); row.push_str("{\"path\":"); std::json::push_string(&mut row, p.as_str()); row.push_str(",\"text\":"); std::json::push_string(&mut row, inv_text.as_str()); row.push_str("}"); }, } },
+        }
+        row.push_str("],\"bytes\":");
+        std::num::push_u64(&mut row, bytes as u64);
+        row.push_str(",\"approx_tokens\":");
+        let tokens: usize = if bytes % 4 == 0 {
+            bytes / 4
+        } else {
+            bytes / 4 + 1
+        };
+        std::num::push_u64(&mut row, tokens as u64);
+        row.push_str("}\n");
+        row
     }
 
     #[summary("A unit's summary as overview shows it (ADR-0182 §3, stage0 unit_summary_head): whole up to 120 bytes, otherwise its longest prefix of whole characters of at most 117 bytes and `...`")]

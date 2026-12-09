@@ -242,3 +242,4 @@ appears as (a), (b), (c), or as (i), (ii), (iii) where the record already used L
 | [0189](0189-a-spec-fn-applied-in-a-trigger-keeps-every-parameter.md) | A spec fn applied in a trigger keeps every parameter | Accepted |
 | [0190](0190-preconditions-on-spec-fns-and-range-facts-of-struct-elements-are-not-adopted-as-measured.md) | Preconditions on spec fns and range facts of struct elements are not adopted in the forms measured | Rejected |
 | [0191](0191-a-model-the-facts-left-out-refute-is-no-counterexample.md) | A model that the facts left out refute is no counterexample | Accepted |
+| [0192](0192-query-slice-answers-for-a-type-declaration.md) | `query slice` answers for a type declaration | Accepted |
