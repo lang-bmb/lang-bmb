@@ -313,7 +313,7 @@ mod prove {
                 Err(why) => { let exact: String = model::f64_interpreted(answered.as_str()); let mut ps7: Vec<String> = Vec::new(); ps7.push(exact.clone()); let a7: Ans = asked(sol, ps7.as_slice()); if a7.kind == 1 { model::f64_model_check(sol, exact.as_str()) } else if a7.kind == 0 { Err(String::from("it holds with IEEE 754 arithmetic, which only `by (bit_vector)` uses")) } else { Err(why) } },
             };
             match confirmed {
-                Ok(u1) => { let cex: String = model::counterexample(sol, shown.as_slice(), &pg.pr.t, names); let hidden: Vec<encode_terms::Pair> = hidden_pairs(pg, cx.axioms.as_slice(), types::cat2(pl.q.as_str(), pl.relevant.as_str()).as_str(), unit); let rnames: Vec<String> = results_named(pg, pl.q.as_str(), pl.relevant.as_str(), unit); if cex.len() > 0 && (hidden.len() > 0 || rnames.len() > 0) && opts.jobs.len() == 0 { let mut ticked: Vec<String> = Vec::new(); for h in 0..hidden.len() invariant 0 <= h && h <= hidden.len(), { ticked.push(types::cat3("`", hidden[h].a.as_str(), "`")); } for rn in 0..rnames.len() invariant 0 <= rn && rn <= rnames.len(), { ticked.push(types::cat3("the result of `", rnames[rn].as_str(), "`")); } msg.push_str(types::cat3("; counterexample with ", encode_terms::join(ticked.as_slice(), ", ").as_str(), " unknown: ").as_str()); msg.push_str(cex.as_str()); let inst: String = match encode_query::retry_script(cx, pl.decls.as_str(), pg, pl.q.as_str()) { None => String::new(), Some(r9) => r9.inst.clone(), }; let assumed: Vec<String> = model::assumed(sol, answered.as_str(), inst.as_str(), hidden.as_slice(), &unread_by_symbol(pg), shown.as_slice()); if assumed.len() > 0 { msg.push_str(", assuming "); msg.push_str(encode_terms::join(assumed.as_slice(), ", ").as_str()); } } else if cex.len() > 0 { msg.push_str("; counterexample: "); msg.push_str(cex.as_str()); } if bounded_found { msg.push_str(" (found by the search within |integers| <= 8, lengths <= 4, after the solver could not decide)"); } let hint: Vec<String> = hidden_predicates(pg, cx.axioms.as_slice(), types::cat2(pl.q.as_str(), pl.relevant.as_str()).as_str(), unit); let d: diag::Diag = with_results(with_hint(diag::new(o.code.as_str(), o.span, msg.as_str()), hint.as_slice(), false), rnames.as_slice()); let plain: bool = no_fix(&d); if plain && o.code == "E0820" { diags.push(diag::fix(d, "check `s.is_char_boundary(a) && s.is_char_boundary(b) && a <= b` before `&s[a..b]`, or require it", None)); } else if plain && cex.len() == 0 { diags.push(diag::fix(d, model::no_inputs_help(o.code.as_str()).as_str(), None)); } else { diags.push(d); } },
+                Ok(u1) => { let cex: String = model::counterexample(sol, shown.as_slice(), &pg.pr.t, names); let hidden: Vec<encode_terms::Pair> = hidden_pairs(pg, cx.axioms.as_slice(), types::cat2(pl.q.as_str(), pl.relevant.as_str()).as_str(), unit); let rnames: Vec<String> = results_named(pg, pl.q.as_str(), pl.relevant.as_str(), unit); if cex.len() > 0 && (hidden.len() > 0 || rnames.len() > 0) && opts.jobs.len() == 0 { let mut ticked: Vec<String> = Vec::new(); for h in 0..hidden.len() invariant 0 <= h && h <= hidden.len(), { ticked.push(types::cat3("`", hidden[h].a.as_str(), "`")); } for rn in 0..rnames.len() invariant 0 <= rn && rn <= rnames.len(), { ticked.push(types::cat3("the result of `", rnames[rn].as_str(), "`")); } msg.push_str(types::cat3("; counterexample with ", encode_terms::join(ticked.as_slice(), ", ").as_str(), " unknown: ").as_str()); msg.push_str(cex.as_str()); let inst: String = match encode_query::retry_script(cx, pl.decls.as_str(), pg, pl.q.as_str()) { None => String::new(), Some(r9) => r9.inst.clone(), }; let assumed: Vec<String> = model::assumed(sol, answered.as_str(), inst.as_str(), hidden.as_slice(), pg, shown.as_slice()); if assumed.len() > 0 { msg.push_str(", assuming "); msg.push_str(encode_terms::join(assumed.as_slice(), ", ").as_str()); } } else if cex.len() > 0 { msg.push_str("; counterexample: "); msg.push_str(cex.as_str()); } if bounded_found { msg.push_str(" (found by the search within |integers| <= 8, lengths <= 4, after the solver could not decide)"); } let hint: Vec<String> = hidden_predicates(pg, cx.axioms.as_slice(), types::cat2(pl.q.as_str(), pl.relevant.as_str()).as_str(), unit); let d: diag::Diag = with_results(with_hint(diag::new(o.code.as_str(), o.span, msg.as_str()), hint.as_slice(), false), rnames.as_slice()); let plain: bool = no_fix(&d); if plain && o.code == "E0820" { diags.push(diag::fix(d, "check `s.is_char_boundary(a) && s.is_char_boundary(b) && a <= b` before `&s[a..b]`, or require it", None)); } else if plain && cex.len() == 0 { diags.push(diag::fix(d, model::no_inputs_help(o.code.as_str()).as_str(), None)); } else { diags.push(d); } },
                 Err(why2) => diags.push(f64_undecided(o, path, why2.as_str())),
             }
             return v;
@@ -1305,22 +1305,6 @@ mod prove {
             None => false,
             Some(why) => true,
         }
-    }
-
-    #[summary("encode_spec::unread_gaps of every spec fn that leaves a whole parameter out of its applications, by SMT symbol (stage0 Prog::unread_params)")]
-    #[effects(alloc)]
-    fn unread_by_symbol(pg: &encode_spec::Prog) -> table::Table<Vec<usize>> {
-        let mut out: table::Table<Vec<usize>> = table::new::<Vec<usize>>();
-        for n in 0..pg.spec_reads.len()
-            invariant 0 <= n,
-        {
-            let path: String = pg.spec_reads.key(n);
-            let gaps: Vec<usize> = encode_spec::unread_gaps(pg, path.as_str());
-            if gaps.len() > 0 {
-                out.insert(encode_decls::sym(path.as_str()).as_str(), gaps.clone());
-            }
-        }
-        out
     }
 
     #[summary("The discipline of the verdict (ADR-0153, P1): an obligation is proved only by an answer of kind 0, unsat")]

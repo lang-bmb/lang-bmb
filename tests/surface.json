@@ -845,6 +845,10 @@
    "out": "7815c8bef05348ce",
    "src": "57dc44dee37a6b75"
   },
+  "tests/verify/fail/assumed_struct.bmb": {
+   "out": "e241aa48e649ecc5",
+   "src": "fb51a6a47d98a115"
+  },
   "tests/verify/fail/assumed_unread.bmb": {
    "out": "f9e2389299439191",
    "src": "19102b96baad11b7"

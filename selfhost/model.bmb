@@ -1,7 +1,7 @@
 #[summary("Reading a model (port of the counterexample part of stage0 compiler/src/verify.rs): the inputs of a failed obligation with the values the solver's model gives them, in Rust notation, and the check that a model's `f64` values are the ones IEEE 754 arithmetic gives (ADR-0061 §5)")]
 mod model {
     #[summary("The inputs of a counterexample as assumed values name them: the term of each scalar input and of each slice's elements, its name, whether it is a slice, and the slices' lengths")]
-    struct Inputs { terms: Vec<String>, names: Vec<String>, slices: Vec<bool>, lens: Vec<String> }
+    struct Inputs { names: Vec<String>, leaves: Vec<Vec<String>> }
 
     #[summary("A name with the value a counterexample shows of it")]
     struct Named { name: String, shown: String }
@@ -38,7 +38,7 @@ mod model {
 
     #[summary("What a model assumed of the spec fns its query sees only by name (stage0 assumed_values, ADR-0161): up to three applications of the symbols of hidden (b of each pair) outside quantifiers in the asserted facts of script, inner ones first, once each, as `off(x, n) = -1`; then those of the ground instances of the query's definitions (instances, ADR-0023) whose symbols the query has. An argument that is an input is shown by its name (a slice by its name alone), any other by its value. Empty when the facts apply none or the model cannot be read")]
     #[effects(alloc, io, nondet)]
-    fn assumed(sol: &mut solver::Solver, script: &str, instances: &str, hidden: &[encode_terms::Pair], gaps: &table::Table<Vec<usize>>, inputs: &[encode_spec::Shown]) -> Vec<String> {
+    fn assumed(sol: &mut solver::Solver, script: &str, instances: &str, hidden: &[encode_terms::Pair], pg: &encode_spec::Prog, inputs: &[encode_spec::Shown]) -> Vec<String> {
         let mut found: Vec<encode_terms::Sexp> = asserted_apps(script, hidden);
         let more: Vec<encode_terms::Sexp> = asserted_apps(instances, hidden);
         for i in 0..more.len()
@@ -56,16 +56,15 @@ mod model {
                 kept.push(found[i].clone());
             }
         }
-        let mut ins: Inputs = Inputs { terms: Vec::new(), names: Vec::new(), slices: Vec::new(), lens: Vec::new() };
+        let mut ins: Inputs = Inputs { names: Vec::new(), leaves: Vec::new() };
         for i in 0..inputs.len()
             invariant 0 <= i && i <= inputs.len(),
         {
-            match &inputs[i].v {
-                encode_terms::Val::S(x) => { ins.terms.push(x.clone()); ins.names.push(inputs[i].name.clone()); ins.slices.push(false); },
-                encode_terms::Val::A(ae, al) => { ins.terms.push(ae.clone()); ins.names.push(inputs[i].name.clone()); ins.slices.push(true); ins.lens.push(al.clone()); },
-                encode_terms::Val::Unit => {},
-                encode_terms::Val::Struct(sf) => {},
-                encode_terms::Val::Arr(re, rl) => {},
+            let mut ls: Vec<String> = Vec::new();
+            encode_terms::flatten(&inputs[i].v, &mut ls, 100000);
+            if ls.len() > 0 {
+                ins.names.push(inputs[i].name.clone());
+                ins.leaves.push(ls.clone());
             }
         }
         let mut terms: Vec<String> = Vec::new();
@@ -90,19 +89,10 @@ mod model {
         {
             match &kept[i] {
                 encode_terms::Sexp::Atom(ga) => {},
-                encode_terms::Sexp::List(gx) => { match row_of(gx.as_slice(), vals.as_slice(), at, hidden, gaps, &ins) { None => { return none; }, Some(row) => { out.push(row); }, } at = at.saturating_add(gx.len()); },
+                encode_terms::Sexp::List(gx) => { match row_of(gx.as_slice(), vals.as_slice(), at, hidden, pg, &ins) { None => { return none; }, Some(row) => { out.push(row); }, } at = at.saturating_add(gx.len()); },
             }
         }
         out
-    }
-
-    #[summary("One `_` onto args per parameter that the spec fn of symbol h leaves out of its applications (ADR-0164) before argument k of an application of n elements, the symbol counted; k = n - 1 for those after the last (gaps: encode_spec::unread_gaps by symbol). The parameter is shown where the call has it")]
-    #[effects(alloc)]
-    fn blanks(args: &mut Vec<String>, gaps: &table::Table<Vec<usize>>, h: &str, k: usize, n: usize) -> () {
-        match gaps.find(h) {
-            None => {},
-            Some(at) => { if gaps.items[at].len() == n && k < n { for j in 0..gaps.items[at][k] invariant 0 <= j, { args.push(String::from("_")); } } },
-        }
     }
 
     #[summary("Whether the model value got is the boolean b; an error for a value that is no boolean")]
@@ -394,6 +384,21 @@ mod model {
         }
     }
 
+    #[summary("How many of mask[from..from + k] are true (the part of mask that is there)")]
+    #[effects(pure)]
+    fn held_in(mask: &[bool], from: usize, k: usize) -> usize {
+        let mut n: usize = 0;
+        for j in 0..k
+            invariant 0 <= j && j <= k,
+        {
+            let p: usize = from.saturating_add(j);
+            if p < mask.len() && mask[p] {
+                n = n.saturating_add(1);
+            }
+        }
+        n
+    }
+
     #[summary("The applications of the symbols of hidden (b of each pair) in e outside quantifiers appended to out, inner ones first, once each (the walk of stage0 assumed_values)")]
     #[effects(alloc)]
     fn hidden_apps(e: &encode_terms::Sexp, hidden: &[encode_terms::Pair], out: &mut Vec<encode_terms::Sexp>, f: usize) -> ()
@@ -471,6 +476,21 @@ mod model {
             None => String::from(s),
             Some(at) => lexer::cut(s, at.saturating_add(2), s.len()),
         }
+    }
+
+    #[summary("mask[from..from + k] (the part of mask that is there)")]
+    #[effects(alloc)]
+    fn mask_part(mask: &[bool], from: usize, k: usize) -> Vec<bool> {
+        let mut out: Vec<bool> = Vec::new();
+        for j in 0..k
+            invariant 0 <= j && j <= k,
+        {
+            let p: usize = from.saturating_add(j);
+            if p < mask.len() {
+                out.push(mask[p]);
+            }
+        }
+        out
     }
 
     #[summary("Whether e names an `f64` operation anywhere inside")]
@@ -628,9 +648,9 @@ mod model {
         xs.len()
     }
 
-    #[summary("The row of application xs whose model values start at vals[at] (the value of the application, then of each argument): `f(x, 3) = -1`. None when the model gave fewer values")]
+    #[summary("The row of application xs whose model values start at vals[at] (the value of the application, then of each argument): `f(x, 3) = -1`. The arguments are grouped by the declared parameters of the spec fn (encode_spec::layout): a struct is one argument of the call, a parameter the spec fn does not read is `_` (ADR-0164). An application that is not of that shape is shown argument by argument. None when the model gave fewer values")]
     #[effects(alloc)]
-    fn row_of(xs: &[encode_terms::Sexp], vals: &[encode_terms::Sexp], at: usize, hidden: &[encode_terms::Pair], gaps: &table::Table<Vec<usize>>, ins: &Inputs) -> Option<String> {
+    fn row_of(xs: &[encode_terms::Sexp], vals: &[encode_terms::Sexp], at: usize, hidden: &[encode_terms::Pair], pg: &encode_spec::Prog, ins: &Inputs) -> Option<String> {
         if xs.len() == 0 || at >= vals.len() || vals.len() - at < xs.len() {
             return None;
         }
@@ -643,27 +663,55 @@ mod model {
                 shown = hidden[j].a.clone();
             }
         }
-        let mut args: Vec<String> = Vec::new();
-        let mut after_elems: bool = false;
+        let mut terms: Vec<String> = Vec::new();
+        let mut texts: Vec<String> = Vec::new();
         for k in 1..xs.len()
             invariant 1 <= k && k <= xs.len() && at + xs.len() <= vals.len(),
         {
-            blanks(&mut args, gaps, h.as_str(), k - 1, xs.len());
-            let t: String = encode_terms::print(&xs[k], 100000);
-            if after_elems && types::has(ins.lens.as_slice(), t.as_str()) {
-                after_elems = false;
-            } else {
-                let named: usize = position(ins.terms.as_slice(), t.as_str());
-                if named < ins.names.len() && named < ins.slices.len() {
-                    after_elems = ins.slices[named];
-                    args.push(ins.names[named].clone());
-                } else {
-                    after_elems = false;
-                    args.push(scalar_text(&vals[at + k]));
+            terms.push(encode_terms::print(&xs[k], 100000));
+            texts.push(scalar_text(&vals[at + k]));
+        }
+        let params: Vec<encode_spec::Param> = encode_spec::layout(pg, h.as_str());
+        let mut want: usize = 0;
+        for p in 0..params.len()
+            invariant 0 <= p && p <= params.len(),
+        {
+            want = want.saturating_add(held_in(params[p].mask.as_slice(), 0, params[p].mask.len()));
+        }
+        let mut args: Vec<String> = Vec::new();
+        if want == terms.len() {
+            let mut took: usize = 0;
+            for p in 0..params.len()
+                invariant 0 <= p && p <= params.len(),
+            {
+                let n: usize = held_in(params[p].mask.as_slice(), 0, params[p].mask.len());
+                if params[p].mask.len() > 0 {
+                    args.push(shown_leaves(&params[p].ty, params[p].mask.as_slice(), terms.as_slice(), texts.as_slice(), took, n, ins, &pg.pr.t, 100000));
+                }
+                took = took.saturating_add(n);
+            }
+        } else {
+            for k in 0..terms.len()
+                invariant 0 <= k && k <= terms.len(),
+            {
+                let one: Vec<bool> = vec_of_true();
+                let mut name: String = String::new();
+                let mut named: bool = false;
+                for i in 0..ins.names.len()
+                    invariant 0 <= i && i <= ins.names.len(),
+                {
+                    if !named && i < ins.leaves.len() && same_leaves(ins.leaves[i].as_slice(), one.as_slice(), terms.as_slice(), k, 1) {
+                        named = true;
+                        name = ins.names[i].clone();
+                    }
+                }
+                if named {
+                    args.push(name);
+                } else if k < texts.len() {
+                    args.push(texts[k].clone());
                 }
             }
         }
-        blanks(&mut args, gaps, h.as_str(), xs.len() - 1, xs.len());
         let mut row: String = types::cat3(shown.as_str(), "(", encode_terms::join(args.as_slice(), ", ").as_str());
         row.push_str(") = ");
         row.push_str(scalar_text(&vals[at]).as_str());
@@ -677,6 +725,32 @@ mod model {
             return true;
         }
         x == y && (x != 0.0 || 1.0 / x == 1.0 / y)
+    }
+
+    #[summary("Whether ls, the leaves of an input, stand where an application holds them: as many as mask, and those mask keeps are, in order, the n terms from terms[from]")]
+    #[effects(pure)]
+    fn same_leaves(ls: &[String], mask: &[bool], terms: &[String], from: usize, n: usize) -> bool {
+        if ls.len() != mask.len() {
+            return false;
+        }
+        let mut k: usize = 0;
+        let mut ok: bool = true;
+        for i in 0..ls.len()
+            invariant 0 <= i && i <= ls.len() && ls.len() == mask.len(),
+        {
+            if mask[i] {
+                let p: usize = from.saturating_add(k);
+                if k < n && p < terms.len() {
+                    if ls[i] != terms[p] {
+                        ok = false;
+                    }
+                } else {
+                    ok = false;
+                }
+                k = k.saturating_add(1);
+            }
+        }
+        ok && k == n
     }
 
     #[summary("A model value as an assumed value shows it (the scalar of stage0 assumed_values): an integer or a boolean as it is, anything else `..`")]
@@ -824,6 +898,31 @@ mod model {
         }
     }
 
+    #[summary("One argument of a spec fn's application as the call has it (stage0 shown_leaves): t is the declared type, mask says per leaf of t whether the application holds it, and the n held leaves are terms[from..] with the values texts[from..]. `_` when it holds none; the name of the input whose leaves these are; a struct that is no input field by field; any other value as the model has it, `..` when that is not one number or boolean")]
+    #[effects(alloc)]
+    fn shown_leaves(t: &ast::TypeKind, mask: &[bool], terms: &[String], texts: &[String], from: usize, n: usize, ins: &Inputs, tb: &lowered::Tables, f: usize) -> String
+        decreases f,
+    {
+        if f == 0 || n == 0 {
+            return String::from("_");
+        }
+        for i in 0..ins.names.len()
+            invariant 0 <= i && i <= ins.names.len(),
+        {
+            if i < ins.leaves.len() && same_leaves(ins.leaves[i].as_slice(), mask, terms, from, n) {
+                return ins.names[i].clone();
+            }
+        }
+        match encode_decls::flat_fields(t, tb) {
+            None => {},
+            Some(fs) => { let short: String = last_part(types::text(&lowered::value_ty(t)).as_str()); let mut at: usize = 0; let mut took: usize = 0; let mut parts: Vec<String> = Vec::new(); for i in 0..fs.len() invariant 0 <= i && i <= fs.len(), { let k: usize = encode_spec::leaf_count(&fs[i].ty, tb); let m: Vec<bool> = mask_part(mask, at, k); let h: usize = held_in(mask, at, k); if k > 0 { parts.push(types::cat3(fs[i].name.as_str(), ": ", shown_leaves(&fs[i].ty, m.as_slice(), terms, texts, from.saturating_add(took), h, ins, tb, f - 1).as_str())); } at = at.saturating_add(k); took = took.saturating_add(h); } return types::cat4(short.as_str(), " { ", encode_terms::join(parts.as_slice(), ", ").as_str(), " }"); },
+        }
+        if n == 1 && mask.len() == 1 && from < texts.len() {
+            return texts[from].clone();
+        }
+        String::from("..")
+    }
+
     #[summary("The integer a model value denotes when it is one of an i64 (Rust's parse of its rendered form)")]
     #[effects(alloc)]
     fn small_int(x: &encode_terms::Sexp) -> Option<i64> {
@@ -902,5 +1001,13 @@ mod model {
             None => Err(not_f64()),
             Some(bits) => Ok(same_f64(x, f64_of_bits(bits))),
         }
+    }
+
+    #[summary("One true: the mask of a value of one leaf that is held")]
+    #[effects(alloc)]
+    fn vec_of_true() -> Vec<bool> {
+        let mut out: Vec<bool> = Vec::new();
+        out.push(true);
+        out
     }
 }

@@ -419,6 +419,7 @@ tests/tools/fgrep.bmb
 tests/tools/wc.bmb
 tests/verify/fail/arith.bmb
 tests/verify/fail/arith_methods.bmb
+tests/verify/fail/assumed_struct.bmb
 tests/verify/fail/assumed_unread.bmb
 tests/verify/fail/assumed_values.bmb
 tests/verify/fail/bit_vector.bmb

@@ -1,0 +1,64 @@
+#[summary("The values a model gave a spec fn seen only by name show a struct argument as the call has it: an input by its name, a struct built at the call by its fields, `_` at a field the spec fn does not read")]
+mod grouped {
+    struct P { x: i64, y: i64 }
+
+    struct Seg { from: P, len: i64 }
+
+    spec fn sum(p: P) -> i64 {
+        p.x + p.y
+    }
+
+    spec fn first(k: i64, p: P) -> i64 {
+        p.x
+    }
+
+    spec fn reach(s: Seg) -> i64 {
+        s.from.x + s.len
+    }
+
+    spec fn pos(p: P) -> bool {
+        sum(p) > 0
+    }
+
+    spec fn built(a: i64) -> bool {
+        sum(P { x: a, y: 1 }) > 0
+    }
+
+    spec fn left(k: i64, p: P) -> bool {
+        first(k, p) > 0
+    }
+
+    spec fn far(s: Seg) -> bool {
+        reach(s) > 0
+    }
+
+    // The argument is the input `p`.
+    #[uses(pos)]
+    proof fn whole(p: P)
+        ensures pos(p),
+    {}
+
+    // The argument is built where it is applied: `x` is the input `a`.
+    #[uses(built)]
+    proof fn literal(a: i64)
+        ensures built(a),
+    {}
+
+    // `first` reads neither `k` nor `p.y`.
+    #[uses(left)]
+    proof fn part(k: i64, p: P)
+        ensures left(k, p),
+    {}
+
+    // A struct in a struct.
+    #[uses(far)]
+    proof fn nested(s: Seg)
+        ensures far(s),
+    {}
+
+    // The fields of one input in an order no input has.
+    #[uses(pos)]
+    proof fn swapped(p: P)
+        ensures pos(P { x: p.y, y: p.x }),
+    {}
+}

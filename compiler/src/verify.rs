@@ -8101,27 +8101,36 @@ impl<'p> Prog<'p> {
         }
     }
 
-    /// Per SMT symbol of a spec fn that leaves a whole parameter out of
-    /// its applications (`project`): how many such parameters stand before
-    /// each argument an application holds, and last, after them all. What
-    /// shows an application as the call it was written as places them.
-    fn unread_params(&self) -> BTreeMap<String, Vec<usize>> {
+    /// Per SMT symbol of a spec fn, its declared parameters: the type of
+    /// each and, per leaf of that type, whether an application holds it
+    /// (`project` leaves the others out). What shows an application as the
+    /// call it was written as groups the arguments by these.
+    fn spec_layouts(&self) -> BTreeMap<String, Vec<(TypeKind, Vec<bool>)>> {
+        let reads = self.spec_reads.borrow();
         let mut out = BTreeMap::new();
-        for (path, reads) in self.spec_reads.borrow().iter() {
-            let mut gaps = vec![0usize];
+        for (path, d) in &self.defs {
+            if d.f.kind != FnKind::Spec {
+                continue;
+            }
+            let Some(sig) = self.t.fns.get(path) else {
+                continue;
+            };
+            if !sig.generics.is_empty() {
+                continue;
+            }
+            let held = reads.get(path);
             let mut at = 0;
-            for t in &self.t.fns[path].params {
+            let mut params = Vec::new();
+            for t in &sig.params {
                 let n = param_sorts(std::slice::from_ref(t), self.t).len();
-                let held = reads[at..at + n].iter().filter(|r| **r).count();
+                let m = match held {
+                    Some(r) => r[at..at + n].to_vec(),
+                    None => vec![true; n],
+                };
                 at += n;
-                if n > 0 && held == 0 {
-                    *gaps.last_mut().expect("one") += 1;
-                }
-                gaps.extend(std::iter::repeat_n(0, held));
+                params.push((t.clone(), m));
             }
-            if gaps.iter().any(|g| *g > 0) {
-                out.insert(sym(path), gaps);
-            }
+            out.insert(sym(path), params);
         }
         out
     }
@@ -9909,7 +9918,7 @@ fn verify_pass(
         .filter(|(_, d)| d.f.kind == FnKind::Spec && !d.inst)
         .map(|(p, _)| (p.clone(), sym(p)))
         .collect();
-    let unread = prog.unread_params();
+    let layouts = prog.spec_layouts();
     let result_syms: Vec<(String, String)> = {
         let (a, b) = &t.result_names;
         let named: BTreeSet<&String> = a.values().chain(b.values()).flatten().collect();
@@ -10876,8 +10885,9 @@ fn verify_pass(
                                     ticked.join(", ")
                                 ));
                                 let inst = retry_script(&q).map(|r| r.1).unwrap_or_default();
-                                let assumed =
-                                    assumed_values(sol, &answered, &inst, &hidden, &unread, &shown);
+                                let assumed = assumed_values(
+                                    sol, &answered, &inst, &hidden, &layouts, &shown, t,
+                                );
                                 if !assumed.is_empty() {
                                     msg.push_str(&format!(", assuming {}", assumed.join(", ")));
                                 }
@@ -11588,8 +11598,9 @@ fn assumed_values(
     script: &str,
     instances: &str,
     hidden: &[(String, String)],
-    unread: &BTreeMap<String, Vec<usize>>,
+    layouts: &BTreeMap<String, Vec<(TypeKind, Vec<bool>)>>,
     inputs: &[(String, Val, TypeKind)],
+    tb: &Tables,
 ) -> Vec<String> {
     use smt::Sexp::{Atom, List};
     fn apps(e: &smt::Sexp, hidden: &[(String, String)], out: &mut Vec<smt::Sexp>) {
@@ -11629,19 +11640,17 @@ fn assumed_values(
         }
     }
     found.truncate(3);
-    // An input's term, its name, and whether it is a slice.
-    let mut names: Vec<(String, String, bool)> = Vec::new();
-    let mut lens: Vec<String> = Vec::new();
-    for (n, v, _) in inputs {
-        match v {
-            Val::S(t) => names.push((t.clone(), n.clone(), false)),
-            Val::A { elems, len } => {
-                names.push((elems.clone(), n.clone(), true));
-                lens.push(len.clone());
-            }
-            _ => {}
-        }
-    }
+    // Each input by name with the terms of its leaves, in the order an
+    // application holds a parameter of its type.
+    let names: Vec<(String, Vec<String>)> = inputs
+        .iter()
+        .map(|(n, v, _)| {
+            let mut ls = Vec::new();
+            flatten(v, &mut ls);
+            (n.clone(), ls)
+        })
+        .filter(|(_, ls)| !ls.is_empty())
+        .collect();
     let mut terms = Vec::new();
     for a in &found {
         let List(xs) = a else { continue };
@@ -11669,37 +11678,112 @@ fn assumed_values(
             return Vec::new();
         };
         let shown = hidden.iter().find(|(_, s)| s == h).map_or("", |(n, _)| n);
-        // A parameter the spec fn does not read is in no application
-        // (ADR-0164): shown as `_` where the call has it.
-        let gaps = unread.get(h).filter(|g| g.len() == xs.len());
-        let gap = |k: usize| gaps.map_or(0, |g| g[k]);
-        let mut args = Vec::new();
-        let mut after_elems = false;
-        for (k, x) in xs[1..].iter().enumerate() {
+        let mut held = Vec::new();
+        for x in &xs[1..] {
             let Some(v) = it.next() else {
                 return Vec::new();
             };
-            args.extend(std::iter::repeat_n("_".to_string(), gap(k)));
-            let t = smt::print(x);
-            if after_elems && lens.contains(&t) {
-                after_elems = false;
-                continue;
-            }
-            match names.iter().find(|(s, _, _)| *s == t) {
-                Some((_, n, slice)) => {
-                    after_elems = *slice;
-                    args.push(n.clone());
-                }
-                None => {
-                    after_elems = false;
-                    args.push(scalar(v));
-                }
-            }
+            held.push((smt::print(x), scalar(v)));
         }
-        args.extend(std::iter::repeat_n("_".to_string(), gap(xs.len() - 1)));
+        // The arguments grouped by the declared parameters (a struct is
+        // one argument of the call, a leaf per field of the application;
+        // a parameter the spec fn does not read is in no application,
+        // ADR-0164). An application that is not of that shape (a symbol
+        // with no declaration here) is shown argument by argument.
+        let params = layouts.get(h).filter(|ps| {
+            ps.iter()
+                .map(|(_, m)| m.iter().filter(|k| **k).count())
+                .sum::<usize>()
+                == held.len()
+        });
+        let args: Vec<String> = match params {
+            Some(ps) => {
+                let mut rest = held.iter();
+                ps.iter()
+                    .filter(|(_, m)| !m.is_empty())
+                    .map(|(t, m)| shown_argument(t, m, &mut rest, &names, tb))
+                    .collect()
+            }
+            None => held
+                .iter()
+                .map(
+                    |(t, v)| match names.iter().find(|(_, ls)| ls.len() == 1 && ls[0] == *t) {
+                        Some((n, _)) => n.clone(),
+                        None => v.clone(),
+                    },
+                )
+                .collect(),
+        };
         out.push(format!("{shown}({}) = {}", args.join(", "), scalar(got)));
     }
     out
+}
+
+/// One argument of a spec fn's application as the call has it: `t` is the
+/// declared parameter, `mask` says per leaf of `t` whether the application
+/// holds it, `rest` gives the held leaves in order (term, shown value). `_`
+/// when it holds none; the name of the input whose leaves these are; a
+/// struct that is no input field by field; any other value as the model
+/// has it, `..` when that is not a number or a boolean.
+fn shown_argument<'a>(
+    t: &TypeKind,
+    mask: &[bool],
+    rest: &mut impl Iterator<Item = &'a (String, String)>,
+    names: &[(String, Vec<String>)],
+    tb: &Tables,
+) -> String {
+    let n = mask.iter().filter(|k| **k).count();
+    let held: Vec<&(String, String)> = rest.take(n).collect();
+    shown_leaves(t, mask, &held, names, tb)
+}
+
+fn shown_leaves(
+    t: &TypeKind,
+    mask: &[bool],
+    held: &[&(String, String)],
+    names: &[(String, Vec<String>)],
+    tb: &Tables,
+) -> String {
+    if held.is_empty() {
+        return "_".to_string();
+    }
+    // The input whose leaves stand where the application holds them.
+    let is_input = |ls: &[String]| {
+        ls.len() == mask.len()
+            && ls
+                .iter()
+                .zip(mask)
+                .filter(|(_, k)| **k)
+                .map(|(l, _)| l)
+                .eq(held.iter().map(|(term, _)| term))
+    };
+    if let Some((name, _)) = names.iter().find(|(_, ls)| is_input(ls)) {
+        return name.clone();
+    }
+    if let Some(fs) = flat_fields(t, tb) {
+        let name = crate::check::ty_str(value_ty(t));
+        let short = name.rsplit("::").next().unwrap_or(&name).to_string();
+        let (mut at, mut took) = (0, 0);
+        let mut parts = Vec::new();
+        for (f, ft) in &fs {
+            let k = param_sorts(std::slice::from_ref(ft), tb).len();
+            let m = &mask[at..at + k];
+            let h = m.iter().filter(|x| **x).count();
+            if k > 0 {
+                parts.push(format!(
+                    "{f}: {}",
+                    shown_leaves(ft, m, &held[took..took + h], names, tb)
+                ));
+            }
+            at += k;
+            took += h;
+        }
+        return format!("{short} {{ {} }}", parts.join(", "));
+    }
+    match held {
+        [(_, v)] if mask.len() == 1 => v.clone(),
+        _ => "..".to_string(),
+    }
 }
 
 /// Attaches the deterministic hints that apply to a failed obligation.
