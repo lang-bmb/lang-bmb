@@ -535,8 +535,8 @@
         "selfhost/lib.bmb"
       ],
       "pin": {
-        "stage0": "bf4e1f43f2b81265df333cc4ba2c4f9228a1401537b97965ea36026272741518",
-        "port": "2926b31734e4ba6588b344b8ec6a631c1208d574ef6db9c4260ac6babdea5656"
+        "stage0": "5eede277acd54707d11c49be73e26f5eafea87a7fae8534d534cdba669f5125a",
+        "port": "074b38d8062a5a311941308e5a0515b4d81730efd51eaf5d3b9092cfa1bffdf8"
       },
       "ledger": {
         "session_tokens": null,

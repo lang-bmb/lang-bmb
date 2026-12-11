@@ -21,3 +21,4 @@ G3 (spec quality) is measured as "the share of hidden mutants the agent's spec r
 ## Consequences
 - 186 mutants (426 generated). Reference contract kill rate 100%, weak control 24.2%. The gate checks both values.
 - Limits: the mutation operations are only the W0904 set (no variable replacement or statement deletion), and equivalence is a test on fixed inputs, not a proof.
+- 2026-12-11: a mutant inside the value of an array or data constant is written as a new constant. W0904 reads a constant as its value, so a site can be an element of that value; the source has a name there. `bmb mutate` declares the changed value in the unit of the changed function as `const NAME__m: T = ..;` (`T` the constant's type) and that function alone reads it, so the site stays a site of the function. `NAME__m` is the first of `NAME__m`, `NAME__m2`, `NAME__m3`, .. that no input file has anywhere in its text. The set of mutants and their order are unchanged.

@@ -79,8 +79,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::ast::{
-    BinOp, Block, Expr, ExprKind, FnDef, FnKind, Ident, IntTy, Mod, Program, Radix, Stmt, TypeKind,
-    UnOp,
+    BinOp, Block, ConstDef, Expr, ExprKind, FnDef, FnKind, Ident, IntTy, Mod, Program, Radix, Stmt,
+    Type, TypeKind, UnOp,
 };
 use crate::cache::ProofCache;
 use crate::diag::{Diag, Diags};
@@ -180,18 +180,24 @@ fn collect<'p>(m: &'p Mod, prefix: &str, out: &mut BTreeMap<String, &'p FnDef>) 
     }
 }
 
-/// The function at `path` in `p`, mutably (first definition, as `collect`).
-fn find_mut<'p>(p: &'p mut Program, path: &str) -> Option<&'p mut FnDef> {
-    fn walk<'p>(m: &'p mut Mod, prefix: &str, path: &str) -> Option<&'p mut FnDef> {
+/// The unit that holds the function at `path` in `p` and the function's
+/// place among the unit's, mutably (first definition, as `collect`).
+fn holder_mut<'p>(p: &'p mut Program, path: &str) -> Option<(&'p mut Mod, usize)> {
+    fn walk<'p>(m: &'p mut Mod, prefix: &str, path: &str) -> Option<(&'p mut Mod, usize)> {
         let mp = format!("{prefix}{}", m.name.name);
         let rest = path.strip_prefix(&format!("{mp}::"))?;
         if let Some(i) = m.fns.iter().position(|f| f.name.name == rest) {
-            return Some(&mut m.fns[i]);
+            return Some((m, i));
         }
         let sub = format!("{mp}::");
         m.mods.iter_mut().find_map(|s| walk(s, &sub, path))
     }
     p.mods.iter_mut().find_map(|m| walk(m, "", path))
+}
+
+/// The function at `path` in `p`, mutably (first definition, as `collect`).
+fn find_mut<'p>(p: &'p mut Program, path: &str) -> Option<&'p mut FnDef> {
+    holder_mut(p, path).map(|(m, i)| &mut m.fns[i])
 }
 
 /// Definitions in `paths` that verify completely: status with no failed
@@ -1049,6 +1055,69 @@ fn const_reading(f: &FnDef, at: Span) -> Option<Expr> {
     out
 }
 
+/// The value written at `at` in the body of the function at `path` (an
+/// array or data constant read there, with a change in it: `apply_at`
+/// with a value) becomes a constant of its own, `name` of type `ty`, in
+/// the function's unit, and the function reads that name there. Written in
+/// place, the value has no type to take its literals from. False when no
+/// such value is there.
+fn lift_value(p: &mut Program, path: &str, at: Span, name: &str, ty: &TypeKind) -> bool {
+    let Some((m, i)) = holder_mut(p, path) else {
+        return false;
+    };
+    let mut value = None;
+    walk_block(&mut m.fns[i].body, &mut |e, _| {
+        let data = matches!(
+            e.kind,
+            ExprKind::Array(_) | ExprKind::Call { .. } | ExprKind::StructLit { .. }
+        );
+        if value.is_none() && e.span == at && data {
+            let read = ExprKind::Var(Ident {
+                name: name.to_string(),
+                span: at,
+            });
+            value = Some(std::mem::replace(&mut e.kind, read));
+        }
+    });
+    let Some(kind) = value else {
+        return false;
+    };
+    m.consts.push(ConstDef {
+        attrs: Vec::new(),
+        name: Ident {
+            name: name.to_string(),
+            span: at,
+        },
+        ty: Type {
+            kind: ty.clone(),
+            span: at,
+        },
+        value: Expr { kind, span: at },
+        span: at,
+    });
+    true
+}
+
+/// A name for the constant `lift_value` makes of the one read as `read`
+/// (`T`, `unit::T`): `T__m`, or the first of `T__m2`, `T__m3`, .. that no
+/// input file has anywhere in its text, so it is no name of the program.
+fn lifted_name(read: &str, files: &[(String, String)]) -> String {
+    let word = |c: &u8| c.is_ascii_alphanumeric() || *c == b'_';
+    let base = &read[read.bytes().rposition(|c| !word(&c)).map_or(0, |k| k + 1)..];
+    let mut n = 1;
+    loop {
+        let name = if n == 1 {
+            format!("{base}__m")
+        } else {
+            format!("{base}__m{n}")
+        };
+        if !files.iter().any(|(_, t)| t.contains(&name)) {
+            return name;
+        }
+        n += 1;
+    }
+}
+
 // ---------- mutants as programs (`bmb mutate`) ----------
 
 /// One W0904 change applied to one function, as program text (the hidden
@@ -1124,10 +1193,20 @@ pub fn mutate_sources(files: &[(String, String)], defs: &[String]) -> Result<Vec
             if !made {
                 // A site in the value of a constant: the parsed program
                 // has a name there. That one reading is written as the
-                // value, with the change.
+                // value, with the change: a scalar in place, an array or
+                // data value as a new constant of the constant's type that
+                // this function alone reads.
                 made = const_reading(f, s.span).is_some_and(|v| {
-                    find_mut(&mut prog, path)
-                        .is_some_and(|g| apply_at(g, text, s.span, j, Some(&v)))
+                    let at = v.span;
+                    let put = find_mut(&mut prog, path)
+                        .is_some_and(|g| apply_at(g, text, s.span, j, Some(&v)));
+                    if !put || s.span.file != crate::source::CONST_VALUES {
+                        return put;
+                    }
+                    let read = text.get(at.lo as usize..at.hi as usize).unwrap_or_default();
+                    let name = lifted_name(read, files);
+                    let ty = fe.tables.types.get(&(at.file, at.lo, at.hi));
+                    lift_value(&mut prog, path, at, &name, ty.unwrap_or(&TypeKind::Error))
                 });
             }
             if !made {

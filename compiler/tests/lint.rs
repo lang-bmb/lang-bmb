@@ -531,7 +531,9 @@ mod d {
 /// The text of a mutant is the unit's normal form with the change: a
 /// constant is read by its name, as the source reads it. Written by value,
 /// an array constant read by index no longer checks (its elements are read
-/// as `i64`), and then no mutant of the unit is a program.
+/// as `i64`), and then no mutant of the unit is a program. A change inside
+/// an array constant's value is a new constant of the same type that the
+/// changed function reads.
 #[test]
 fn mutant_text_reads_constants_by_name() {
     let input = one("d.bmb", MUT_CONST);
@@ -562,10 +564,24 @@ fn mutant_text_reads_constants_by_name() {
     let (_, normal) = cli::run(&["fmt"], &input);
     let original = cli::units(&normal).remove(0).1;
     let lines = |t: &str| t.lines().map(str::to_string).collect::<Vec<_>>();
+    let values = [
+        "[49, 49, 50, 51]",
+        "[48, 50, 50, 51]",
+        "[48, 49, 51, 51]",
+        "[48, 49, 50, 52]",
+    ];
     for (k, m) in ms.iter().enumerate() {
-        let text = s(m, "text");
+        // Every text is a program.
+        assert!(checks(m), "{k}");
+        let (a, mut b) = (lines(&original), lines(s(m, "text")));
+        if (2..6).contains(&k) {
+            // A change inside the array constant's value: the changed value
+            // is a constant after the one it is of, and the original stays
+            // (`cap` and every other function read what they read).
+            let made = format!("    const DIGITS__m: [u8; 4] = {};", values[k - 2]);
+            assert_eq!(b.remove(3), made, "{k}");
+        }
         // One line of the normal form differs, in the changed function.
-        let (a, b) = (lines(&original), lines(text));
         assert_eq!(a.len(), b.len(), "{k}");
         let changed: Vec<&String> = b
             .iter()
@@ -574,28 +590,136 @@ fn mutant_text_reads_constants_by_name() {
             .map(|(x, _)| x)
             .collect();
         assert_eq!(changed.len(), 1, "{k}: {changed:?}");
-        // A change outside a constant's value leaves every constant named.
-        if !(2..6).contains(&k) && k < 8 {
-            assert!(checks(m), "{k}");
+        if (2..6).contains(&k) {
+            assert_eq!(changed[0].trim(), "DIGITS__m[x as usize]", "{k}");
+        } else if k < 8 {
+            // A change outside a constant's value leaves every constant named.
             assert!(changed[0].contains(s(m, "after")), "{k}: {changed:?}");
         }
     }
-    // A change inside a constant's value is written where the function
+    // A change of a scalar constant's value is written where the function
     // reads the constant: that reading alone is the changed value.
-    assert_eq!(
-        lines(s(&ms[2], "text"))[23].trim(),
-        "[49, 49, 50, 51][x as usize]"
-    );
-    assert_eq!(
-        lines(s(&ms[5], "text"))[23].trim(),
-        "[48, 49, 50, 52][x as usize]"
-    );
     assert_eq!(lines(s(&ms[8], "text"))[10].trim(), "if x < 5 {");
     assert_eq!(lines(s(&ms[9], "text"))[13].trim(), "5");
-    assert!(checks(&ms[8]) && checks(&ms[9]));
-    // An array written where the constant was read by index has no type to
-    // take its elements from: that text does not check.
-    assert!(!checks(&ms[2]));
+}
+
+/// Constants that are data, read from another unit, and names the new
+/// constant could meet.
+const MUT_DATA: [(&str, &str); 2] = [
+    (
+        "k.bmb",
+        r#"#[summary("tables")]
+mod k {
+    struct P { x: u8, y: u8 }
+
+    enum Color { Red, Green(u8) }
+
+    const TABLE: [P; 2] = [P { x: 1, y: 2 }, P { x: 3, y: 4 }];
+    const C: Color = Color::Green(7);
+    const O: Option<[u8; 2]> = Some([1, 2]);
+}
+"#,
+    ),
+    (
+        "u.bmb",
+        r#"#[summary("readers")]
+mod u {
+    const TABLE__m: u8 = 1;
+    const O: [u8; 2] = [5, 6];
+
+    #[summary("A field of the table")]
+    #[effects(pure)]
+    fn field(i: usize) -> u8
+        requires i < 2,
+    {
+        let TABLE__m2: u8 = TABLE__m;
+        k::TABLE[i].x / TABLE__m2
+    }
+
+    #[summary("The payload of C")]
+    #[effects(pure)]
+    fn payload() -> u8 {
+        match k::C {
+            k::Color::Red => 0,
+            k::Color::Green(n) => n,
+        }
+    }
+
+    #[summary("The first of O, twice read")]
+    #[effects(pure)]
+    fn first() -> u8 {
+        match k::O {
+            None => O[0],
+            Some(a) => a[0] / 2 + O[1] / 2,
+        }
+    }
+}
+"#,
+    ),
+];
+
+/// The constant made for a change inside an array or data constant's value
+/// has the constant's type, written so that the changed function's unit
+/// reads it (the constant may be another unit's), and a name that nothing
+/// in the program has: the first of `T__m`, `T__m2`, `T__m3`, .. that is in
+/// no input file's text.
+#[test]
+fn mutant_constant_has_a_type_and_a_new_name() {
+    let input: Vec<(String, String)> = MUT_DATA
+        .iter()
+        .map(|(n, t)| (n.to_string(), t.to_string()))
+        .collect();
+    let (ok, out) = cli::run(
+        &[
+            "mutate",
+            "--def",
+            "u::field",
+            "--def",
+            "u::payload",
+            "--def",
+            "u::first",
+        ],
+        &input,
+    );
+    assert!(ok, "{out}");
+    let mut ms = rows(&out);
+    ms.pop().unwrap();
+    let mut made: Vec<String> = Vec::new();
+    for (k, m) in ms.iter().enumerate() {
+        let text = s(m, "text");
+        let with = vec![input[0].clone(), ("u.bmb".to_string(), text.to_string())];
+        let (ok, out) = cli::run(&["check"], &with);
+        assert!(ok, "{k}: {out}\n{text}");
+        // The unit's own constants are as they were.
+        assert!(text.contains("    const O: [u8; 2] = [5, 6];\n"), "{k}");
+        assert!(text.contains("    const TABLE__m: u8 = 1;\n"), "{k}");
+        if s(m, "before").is_empty() {
+            let line = text
+                .lines()
+                .find(|l| l.contains("__m") && !l.contains("TABLE__m: u8") && l.contains("const "))
+                .unwrap_or_else(|| panic!("{k}: no constant made\n{text}"));
+            made.push(line.trim().to_string());
+        }
+    }
+    made.dedup();
+    assert_eq!(
+        made,
+        [
+            // `TABLE__m` is a constant of the unit and `TABLE__m2` a local.
+            "const TABLE__m3: [k::P; 2] = [k::P { x: 2, y: 2 }, k::P { x: 3, y: 4 }];",
+            "const TABLE__m3: [k::P; 2] = [k::P { x: 1, y: 3 }, k::P { x: 3, y: 4 }];",
+            "const TABLE__m3: [k::P; 2] = [k::P { x: 1, y: 2 }, k::P { x: 4, y: 4 }];",
+            "const TABLE__m3: [k::P; 2] = [k::P { x: 1, y: 2 }, k::P { x: 3, y: 5 }];",
+            "const C__m: k::Color = k::Color::Green(8);",
+            // The other unit's `O`, and then the unit's own.
+            "const O__m: Option<[u8; 2]> = Some([2, 2]);",
+            "const O__m: Option<[u8; 2]> = Some([1, 3]);",
+            "const O__m: [u8; 2] = [6, 6];",
+            "const O__m: [u8; 2] = [5, 7];",
+            "const O__m: [u8; 2] = [6, 6];",
+            "const O__m: [u8; 2] = [5, 7];",
+        ]
+    );
 }
 
 #[test]

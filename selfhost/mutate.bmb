@@ -9,7 +9,7 @@ mod mutate {
     #[summary("One single-node change to an executable body (stage0 Site): the changed node, and the text shown before and after the change")]
     struct Site { span: source::Span, before: String, after: String }
 
-    #[summary("State of one walk over a body, by mode. 0 collects: sites gets every site in visiting order. 1 applies: the k-th site is made in the tree and done is set. 2 applies by position: the k-th site of the node at at is made and done is set, and with put the name at the position of value is first replaced by value (a constant read there, written as its value). 3 finds the value of the constant read that holds the node at at: it is kept in value and found is set. i counts the sites passed, bad is set where stage0 would stop")]
+    #[summary("State of one walk over a body, by mode. 0 collects: sites gets every site in visiting order. 1 applies: the k-th site is made in the tree and done is set. 2 applies by position: the k-th site of the node at at is made and done is set, and with put the name at the position of value is first replaced by value (a constant read there, written as its value). 3 finds the value of the constant read that holds the node at at: it is kept in value and found is set. 4 takes the array or data value at at: the node becomes the name in value, value the value that was there, and found is set. i counts the sites passed, bad is set where stage0 would stop")]
     struct Walk { sites: Vec<Site>, mode: u8, k: usize, i: usize, done: bool, bad: bool, at: source::Span, put: bool, value: ast::Expr, found: bool }
 
     #[summary("Applies the j-th site of the node of the body of d at position at (stage0 apply_at). With put, the name at the position of value is first replaced by value. False when no such node has that site")]
@@ -264,6 +264,48 @@ mod mutate {
         }
     }
 
+    #[summary("Whether e is an array or data value as a constant is written (stage0 consts::literal_tree): an array, a variant with its arguments, a struct")]
+    #[effects(pure)]
+    fn is_data(e: &ast::Expr) -> bool {
+        match &e.kind {
+            ast::ExprKind::Int(_, _) => false,
+            ast::ExprKind::Float(_) => false,
+            ast::ExprKind::ByteLit(_) => false,
+            ast::ExprKind::ByteStr(_) => false,
+            ast::ExprKind::StrLit(_) => false,
+            ast::ExprKind::CharLit(_) => false,
+            ast::ExprKind::Bool(_) => false,
+            ast::ExprKind::Unit => false,
+            ast::ExprKind::Var(_) => false,
+            ast::ExprKind::Call(_) => true,
+            ast::ExprKind::Method(_) => false,
+            ast::ExprKind::Index(_, _) => false,
+            ast::ExprKind::Unary(_, _) => false,
+            ast::ExprKind::Binary(_, _, _) => false,
+            ast::ExprKind::Ref(_, _) => false,
+            ast::ExprKind::If(_) => false,
+            ast::ExprKind::Block(_) => false,
+            ast::ExprKind::Array(_) => true,
+            ast::ExprKind::Repeat(_) => false,
+            ast::ExprKind::Old(_) => false,
+            ast::ExprKind::Quant(_) => false,
+            ast::ExprKind::Trigger(_) => false,
+            ast::ExprKind::Closure(_) => false,
+            ast::ExprKind::StructLit(_) => true,
+            ast::ExprKind::Path(_) => false,
+            ast::ExprKind::Deref(_) => false,
+            ast::ExprKind::Field(_, _) => false,
+            ast::ExprKind::Match(_) => false,
+            ast::ExprKind::Return(_) => false,
+            ast::ExprKind::Try(_) => false,
+            ast::ExprKind::Loop(_) => false,
+            ast::ExprKind::Break(_) => false,
+            ast::ExprKind::Continue(_) => false,
+            ast::ExprKind::Range(_) => false,
+            ast::ExprKind::Error => false,
+        }
+    }
+
     #[summary("Whether the definition is an executable function")]
     #[effects(pure)]
     fn is_exec(d: &ast::FnDef) -> bool {
@@ -314,6 +356,100 @@ mod mutate {
             ast::ExprKind::Range(_) => false,
             ast::ExprKind::Error => false,
         }
+    }
+
+    #[summary("lift_value within unit m and its inner units: 0 when no definition is there, 1 when the constant is made, 2 when no such value is in the definition")]
+    #[effects(alloc)]
+    fn lift_in(m: &mut ast::Mod, prefix: &str, path: &str, at: source::Span, name: &str, ty: &ast::TypeKind, text: &str, f: usize) -> u8
+        decreases f,
+    {
+        if f == 0 {
+            return 0;
+        }
+        let mp: String = types::cat3(prefix, m.name.name.as_str(), "::");
+        if !encode_terms::starts_at(path, 0, mp.as_str()) {
+            return 0;
+        }
+        let rest: String = lexer::cut(path, mp.len(), path.len());
+        let defs: usize = m.fns.len();
+        for j in 0..defs
+            invariant 0 <= j && j <= defs,
+        {
+            if j < m.fns.len() && m.fns[j].name.name == rest {
+                let read: ast::Expr = ast::Expr { kind: ast::ExprKind::Var(ast::Ident { name: String::from(name), span: at }), span: at };
+                let mut w: Walk = Walk { sites: Vec::new(), mode: 4, k: 0, i: 0, done: false, bad: false, at: at, put: false, value: read, found: false };
+                walk_block(&mut m.fns[j].body, text, &mut w, 1000000000);
+                if !w.found {
+                    return 2;
+                }
+                m.consts.push(ast::ConstDef { attrs: Vec::new(), name: ast::Ident { name: String::from(name), span: at }, ty: ast::Type { kind: ty.clone(), span: at }, value: w.value, span: at });
+                return 1;
+            }
+        }
+        let inner: usize = m.mods.len();
+        for s in 0..inner
+            invariant 0 <= s && s <= inner,
+        {
+            if s < m.mods.len() {
+                let got: u8 = lift_in(&mut m.mods[s], mp.as_str(), path, at, name, ty, text, f - 1);
+                if got != 0 {
+                    return got;
+                }
+            }
+        }
+        0
+    }
+
+    #[summary("The value written at position at in the body of the first definition at path in program p (an array or data constant read there, with a change in it: edit_at with put) becomes a constant of its own, name of type ty, in the definition's unit, and the definition reads that name there (stage0 lift_value). Written in place, the value has no type to take its literals from. False when no such value is there")]
+    #[effects(alloc)]
+    fn lift_value(p: &mut ast::Program, path: &str, at: source::Span, name: &str, ty: &ast::TypeKind, text: &str) -> bool {
+        let units: usize = p.mods.len();
+        let mut state: u8 = 0;
+        for m in 0..units
+            invariant 0 <= m && m <= units,
+        {
+            if state == 0 && m < p.mods.len() {
+                state = lift_in(&mut p.mods[m], "", path, at, name, ty, text, 1000000);
+            }
+        }
+        state == 1
+    }
+
+    #[summary("A name for the constant lift_value makes of the one read as read (`T`, `unit::T`): `T__m`, or the first of `T__m2`, `T__m3`, .. that no input file has anywhere in its text, so it is no name of the program (stage0 lifted_name)")]
+    #[effects(alloc)]
+    fn lifted_name(read: &str, files: &[lib::Input]) -> String {
+        let mut start: usize = 0;
+        for i in 0..read.len()
+            invariant 0 <= i && i <= read.len() && start <= i,
+        {
+            let c: u8 = read.as_bytes()[i];
+            if !(c == 95 || 48 <= c && c <= 57 || 65 <= c && c <= 90 || 97 <= c && c <= 122) {
+                start = i + 1;
+            }
+        }
+        let base: String = types::cat2(lexer::cut(read, start, read.len()).as_str(), "__m");
+        let mut name: String = base.clone();
+        let mut n: u64 = 1;
+        while n < 1000000000
+            invariant 1 <= n,
+            decreases 1000000000 - n,
+        {
+            let mut taken: bool = false;
+            for i in 0..files.len()
+                invariant 0 <= i && i <= files.len(),
+            {
+                match std::str::find(files[i].text.as_str(), name.as_str()) {
+                    None => {},
+                    Some(hit) => { taken = true; },
+                }
+            }
+            if !taken {
+                return name;
+            }
+            n = n + 1;
+            name = types::cat2(base.as_str(), encode_terms::dec(n).as_str());
+        }
+        name
     }
 
     #[summary("Makes the variant-th change sites_of describes at node e (stage0 mutate): the index of an index node becomes `i + 1` or `i - 1`, the new nodes at the position of `i`, so that the type tables give them its type; an operator is swapped, a literal counted up or flipped, a condition negated")]
@@ -565,7 +701,7 @@ mod mutate {
                 if !made {
                     match const_reading(&table.items[at], files[file].text.as_str(), ss[k].span) {
                         None => {},
-                        Some(value) => { made = edit_at(&mut prog, path.as_str(), ss[k].span, j, true, &value, files[file].text.as_str()); },
+                        Some(value) => { made = edit_at(&mut prog, path.as_str(), ss[k].span, j, true, &value, files[file].text.as_str()); if made && ss[k].span.file == source::CONST_VALUES { let mut unread: bool = false; let read: String = part(files[file].text.as_str(), value.span.lo as usize, value.span.hi as usize, &mut unread); let name: String = lifted_name(read.as_str(), files); let ty: ast::TypeKind = fe.ck.b.type_at(value.span); made = lift_value(&mut prog, path.as_str(), value.span, name.as_str(), &ty, files[file].text.as_str()); } },
                     }
                 }
                 if !made {
@@ -663,6 +799,16 @@ mod mutate {
                     }
                     w.done = true;
                 }
+            }
+            return;
+        }
+        if w.mode == 4 {
+            if same_span(e.span, w.at) && is_data(e) {
+                let taken: ast::ExprKind = e.kind.clone();
+                e.kind = w.value.kind.clone();
+                w.value = ast::Expr { kind: taken, span: w.at };
+                w.found = true;
+                w.done = true;
             }
             return;
         }
