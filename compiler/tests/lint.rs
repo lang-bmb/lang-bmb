@@ -503,6 +503,101 @@ fn mutate_makes_every_lint_mutant_as_a_program() {
     assert!(!mutate(&["w::missing"]).0);
 }
 
+/// A unit with constants: one an array read by index, one a scalar.
+const MUT_CONST: &str = r#"#[summary("digits")]
+mod d {
+    const DIGITS: [u8; 4] = [48, 49, 50, 51];
+    const LIMIT: u8 = 4;
+
+    #[summary("The digit of x")]
+    #[effects(pure)]
+    fn digit(x: u8) -> (r: u8)
+        requires x < LIMIT,
+        ensures r >= 48,
+    {
+        DIGITS[x as usize]
+    }
+
+    #[summary("x, at most LIMIT")]
+    #[effects(pure)]
+    fn cap(x: u8) -> (r: u8)
+        ensures r <= LIMIT,
+    {
+        if x < LIMIT { x } else { LIMIT }
+    }
+}
+"#;
+
+/// The text of a mutant is the unit's normal form with the change: a
+/// constant is read by its name, as the source reads it. Written by value,
+/// an array constant read by index no longer checks (its elements are read
+/// as `i64`), and then no mutant of the unit is a program.
+#[test]
+fn mutant_text_reads_constants_by_name() {
+    let input = one("d.bmb", MUT_CONST);
+    let (ok, out) = cli::run(&["mutate", "--def", "d::digit", "--def", "d::cap"], &input);
+    assert!(ok, "{out}");
+    let mut ms = rows(&out);
+    ms.pop().unwrap();
+    // The sites are those of W0904, which reads each constant as its value:
+    // two shifts of the index and the four elements of `DIGITS` in `digit`,
+    // the condition, its operator and the two readings of `LIMIT` in `cap`.
+    let shown: Vec<(&str, &str)> = ms.iter().map(|m| (s(m, "before"), s(m, "after"))).collect();
+    assert_eq!(
+        shown,
+        [
+            ("DIGITS[x as usize]", "DIGITS[x as usize + 1]"),
+            ("DIGITS[x as usize]", "DIGITS[x as usize - 1]"),
+            ("", "49"),
+            ("", "50"),
+            ("", "51"),
+            ("", "52"),
+            ("x < LIMIT", "!(x < LIMIT)"),
+            ("x < LIMIT", "x <= LIMIT"),
+            ("x < LIMIT", "x < 5"),
+            ("LIMIT", "5"),
+        ]
+    );
+    let checks = |m: &Value| cli::run(&["check"], &one("m.bmb", s(m, "text"))).0;
+    let (_, normal) = cli::run(&["fmt"], &input);
+    let original = cli::units(&normal).remove(0).1;
+    let lines = |t: &str| t.lines().map(str::to_string).collect::<Vec<_>>();
+    for (k, m) in ms.iter().enumerate() {
+        let text = s(m, "text");
+        // One line of the normal form differs, in the changed function.
+        let (a, b) = (lines(&original), lines(text));
+        assert_eq!(a.len(), b.len(), "{k}");
+        let changed: Vec<&String> = b
+            .iter()
+            .zip(&a)
+            .filter(|(x, y)| x != y)
+            .map(|(x, _)| x)
+            .collect();
+        assert_eq!(changed.len(), 1, "{k}: {changed:?}");
+        // A change outside a constant's value leaves every constant named.
+        if !(2..6).contains(&k) && k < 8 {
+            assert!(checks(m), "{k}");
+            assert!(changed[0].contains(s(m, "after")), "{k}: {changed:?}");
+        }
+    }
+    // A change inside a constant's value is written where the function
+    // reads the constant: that reading alone is the changed value.
+    assert_eq!(
+        lines(s(&ms[2], "text"))[23].trim(),
+        "[49, 49, 50, 51][x as usize]"
+    );
+    assert_eq!(
+        lines(s(&ms[5], "text"))[23].trim(),
+        "[48, 49, 50, 52][x as usize]"
+    );
+    assert_eq!(lines(s(&ms[8], "text"))[10].trim(), "if x < 5 {");
+    assert_eq!(lines(s(&ms[9], "text"))[13].trim(), "5");
+    assert!(checks(&ms[8]) && checks(&ms[9]));
+    // An array written where the constant was read by index has no type to
+    // take its elements from: that text does not check.
+    assert!(!checks(&ms[2]));
+}
+
 #[test]
 fn mutate_and_all_checks_cli() {
     let dir = std::env::temp_dir().join(format!("bmb-mutate-cli-{}", std::process::id()));

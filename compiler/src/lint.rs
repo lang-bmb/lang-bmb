@@ -983,6 +983,72 @@ fn apply_site(f: &mut FnDef, text: &str, k: usize) {
     });
 }
 
+/// Applies the `j`-th site of the node of `f`'s body that spans `at`.
+/// With `value`, the name at `value`'s span is first replaced by it (a
+/// constant read there, written as its value). False when no such node
+/// has that site.
+fn apply_at(f: &mut FnDef, text: &str, at: Span, j: usize, value: Option<&Expr>) -> bool {
+    let mut done = false;
+    walk_block(&mut f.body, &mut |e, parent| {
+        if done {
+            return;
+        }
+        if let Some(v) = value
+            && e.span == v.span
+            && matches!(e.kind, ExprKind::Var(_) | ExprKind::Path(_))
+        {
+            *e = v.clone();
+        }
+        if e.span == at && j < sites_of(e, parent, text).len() {
+            mutate(e, j);
+            done = true;
+        }
+    });
+    done
+}
+
+/// The value of the constant read in the body of `f` (of the resolved
+/// program) that holds the node spanning `at`. A position of the
+/// constants' own (`source::CONST_VALUES`) is in an array or data value:
+/// that value. Any other is the place of a name in the source: the first
+/// node there, when it is a scalar as `consts::literal` writes one. What
+/// else the resolved program has at a name's place is not a constant (the
+/// value the lowering makes of a function item).
+fn const_reading(f: &FnDef, at: Span) -> Option<Expr> {
+    use crate::source::CONST_VALUES;
+    /// Whether the value `e` has the node at `at` below it, through nodes
+    /// of the constants' positions alone.
+    fn holds(e: &Expr, at: Span) -> bool {
+        let below = |x: &Expr| x.span == at || (x.span.file == CONST_VALUES && holds(x, at));
+        match &e.kind {
+            ExprKind::Array(xs) => xs.iter().any(below),
+            ExprKind::Call { args, .. } => args.iter().any(below),
+            ExprKind::StructLit { fields, .. } => fields.iter().any(|(_, x)| below(x)),
+            _ => false,
+        }
+    }
+    let scalar = |e: &Expr| match &e.kind {
+        ExprKind::Int(..) | ExprKind::Bool(_) | ExprKind::CharLit(_) => true,
+        ExprKind::Unary(UnOp::Neg, x) => matches!(x.kind, ExprKind::Int(..)) && x.span == e.span,
+        _ => false,
+    };
+    let mut body = f.body.clone();
+    let (mut out, mut seen) = (None, false);
+    walk_block(&mut body, &mut |e, _| {
+        if seen || e.span.file == CONST_VALUES {
+            return;
+        }
+        if at.file == CONST_VALUES {
+            if holds(e, at) {
+                (out, seen) = (Some(e.clone()), true);
+            }
+        } else if e.span == at {
+            (out, seen) = (scalar(e).then(|| e.clone()), true);
+        }
+    });
+    out
+}
+
 // ---------- mutants as programs (`bmb mutate`) ----------
 
 /// One W0904 change applied to one function, as program text (the hidden
@@ -1044,13 +1110,34 @@ pub fn mutate_sources(files: &[(String, String)], defs: &[String]) -> Result<Vec
         };
         let text = &files[f.span.file as usize].1;
         let unit = path.split("::").next().unwrap_or_default().to_string();
-        for (k, s) in sites(f, text).into_iter().enumerate() {
-            let mut prog = fe.program.clone();
-            apply_site(
-                find_mut(&mut prog, path).expect("definition exists"),
-                text,
-                k,
-            );
+        let ss = sites(f, text);
+        for (k, s) in ss.iter().enumerate() {
+            // The change is made in the program as parsed, whose normal
+            // form the text is: `f` is of the resolved program, where a
+            // constant is its value and a method call is a call by path.
+            // The node is found by its span; of the sites of one node, the
+            // one in the same place among them.
+            let j = ss[..k].iter().filter(|x| x.span == s.span).count();
+            let mut prog = fe.source.clone();
+            let mut made =
+                find_mut(&mut prog, path).is_some_and(|g| apply_at(g, text, s.span, j, None));
+            if !made {
+                // A site in the value of a constant: the parsed program
+                // has a name there. That one reading is written as the
+                // value, with the change.
+                made = const_reading(f, s.span).is_some_and(|v| {
+                    find_mut(&mut prog, path)
+                        .is_some_and(|g| apply_at(g, text, s.span, j, Some(&v)))
+                });
+            }
+            if !made {
+                prog = fe.program.clone();
+                apply_site(
+                    find_mut(&mut prog, path).expect("definition exists"),
+                    text,
+                    k,
+                );
+            }
             let mut units = crate::fmt::format_units(&prog);
             let (line, col) = fe.sm.line_col(s.span.file, s.span.lo);
             out.push(Mutant {
@@ -1058,8 +1145,8 @@ pub fn mutate_sources(files: &[(String, String)], defs: &[String]) -> Result<Vec
                 site: k,
                 line,
                 col,
-                before: s.before,
-                after: s.after,
+                before: s.before.clone(),
+                after: s.after.clone(),
                 text: units.remove(&unit).unwrap_or_default(),
                 unit: unit.clone(),
             });

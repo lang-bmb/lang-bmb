@@ -9,15 +9,34 @@ mod mutate {
     #[summary("One single-node change to an executable body (stage0 Site): the changed node, and the text shown before and after the change")]
     struct Site { span: source::Span, before: String, after: String }
 
-    #[summary("State of one walk over a body. Collecting (apply false), sites gets every site in visiting order. Applying, the k-th site is made in the tree and done is set. i counts the sites passed, bad is set where stage0 would stop")]
-    struct Walk { sites: Vec<Site>, apply: bool, k: usize, i: usize, done: bool, bad: bool }
+    #[summary("State of one walk over a body, by mode. 0 collects: sites gets every site in visiting order. 1 applies: the k-th site is made in the tree and done is set. 2 applies by position: the k-th site of the node at at is made and done is set, and with put the name at the position of value is first replaced by value (a constant read there, written as its value). 3 finds the value of the constant read that holds the node at at: it is kept in value and found is set. i counts the sites passed, bad is set where stage0 would stop")]
+    struct Walk { sites: Vec<Site>, mode: u8, k: usize, i: usize, done: bool, bad: bool, at: source::Span, put: bool, value: ast::Expr, found: bool }
+
+    #[summary("Applies the j-th site of the node of the body of d at position at (stage0 apply_at). With put, the name at the position of value is first replaced by value. False when no such node has that site")]
+    #[effects(alloc)]
+    fn apply_at(d: &mut ast::FnDef, text: &str, at: source::Span, j: usize, put: bool, value: &ast::Expr) -> bool {
+        let mut w: Walk = Walk { sites: Vec::new(), mode: 2, k: j, i: 0, done: false, bad: false, at: at, put: put, value: value.clone(), found: false };
+        walk_block(&mut d.body, text, &mut w, 1000000000);
+        w.done
+    }
 
     #[summary("Applies the k-th site of the body of d, numbered as sites numbers them (stage0 apply_site). False where stage0 would stop")]
     #[effects(alloc)]
     fn apply_site(d: &mut ast::FnDef, text: &str, k: usize) -> bool {
-        let mut w: Walk = Walk { sites: Vec::new(), apply: true, k: k, i: 0, done: false, bad: false };
+        let mut w: Walk = Walk { sites: Vec::new(), mode: 1, k: k, i: 0, done: false, bad: false, at: source::Span { file: 0, lo: 0, hi: 0 }, put: false, value: nothing(), found: false };
         walk_block(&mut d.body, text, &mut w, 1000000000);
         !w.bad
+    }
+
+    #[summary("Whether x is the node at position at, or a node of the constants' own positions with that node below it (the test stage0 const_reading's holds makes of one child)")]
+    #[effects(pure)]
+    fn below(x: &ast::Expr, at: source::Span, f: usize) -> bool
+        decreases f,
+    {
+        if f == 0 {
+            return false;
+        }
+        same_span(x.span, at) || x.span.file == source::CONST_VALUES && holds(x, at, f - 1)
     }
 
     #[summary("The definitions of unit m and its inner units by path (stage0 lint's collect): the inner units first, and of two definitions of one path the first")]
@@ -45,24 +64,53 @@ mod mutate {
         }
     }
 
+    #[summary("The value of the constant read in the body of d, a definition of the resolved program, that holds the node at position at (stage0 const_reading). A position of the constants' own is in an array or data value: that value. Any other is the place of a name in the source: the first node there, when it is a scalar as consts::literal writes one; what else the resolved program has at the place of a name is not a constant (the value the lowering makes of a function item)")]
+    #[effects(alloc)]
+    fn const_reading(d: &ast::FnDef, text: &str, at: source::Span) -> Option<ast::Expr> {
+        let mut body: ast::Block = d.body.clone();
+        let mut w: Walk = Walk { sites: Vec::new(), mode: 3, k: 0, i: 0, done: false, bad: false, at: at, put: false, value: nothing(), found: false };
+        walk_block(&mut body, text, &mut w, 1000000000);
+        if w.found {
+            Some(w.value)
+        } else {
+            None
+        }
+    }
+
     #[summary("Changes the first definition at path in program p (stage0 find_mut and the change made through it): what 0 removes its precondition i, 1 its postcondition i, 2 applies its mutation site i against the file text. False when no definition is there or stage0 would stop")]
     #[effects(alloc)]
     fn edit(p: &mut ast::Program, path: &str, what: u8, i: usize, text: &str) -> bool {
+        let units: usize = p.mods.len();
+        let mut state: u8 = 0;
+        let none: ast::Expr = nothing();
+        for m in 0..units
+            invariant 0 <= m && m <= units,
+        {
+            if state == 0 && m < p.mods.len() {
+                state = edit_in(&mut p.mods[m], "", path, what, i, text, source::Span { file: 0, lo: 0, hi: 0 }, false, &none, 1000000);
+            }
+        }
+        state == 1
+    }
+
+    #[summary("Makes the j-th site of the node at position at in the body of the first definition at path in program p, with put after the name at the position of value is replaced by value (stage0 find_mut and apply_at). False when no definition is there or no such node has that site")]
+    #[effects(alloc)]
+    fn edit_at(p: &mut ast::Program, path: &str, at: source::Span, j: usize, put: bool, value: &ast::Expr, text: &str) -> bool {
         let units: usize = p.mods.len();
         let mut state: u8 = 0;
         for m in 0..units
             invariant 0 <= m && m <= units,
         {
             if state == 0 && m < p.mods.len() {
-                state = edit_in(&mut p.mods[m], "", path, what, i, text, 1000000);
+                state = edit_in(&mut p.mods[m], "", path, 3, j, text, at, put, value, 1000000);
             }
         }
         state == 1
     }
 
-    #[summary("edit within unit m and its inner units: 0 when no definition is there, 1 when the change is made, 2 where stage0 would stop")]
+    #[summary("edit within unit m and its inner units: 0 when no definition is there, 1 when the change is made, 2 where stage0 would stop. what 3 is edit_at: site i of the node at at, with put and value, and 2 when no such node has that site")]
     #[effects(alloc)]
-    fn edit_in(m: &mut ast::Mod, prefix: &str, path: &str, what: u8, i: usize, text: &str, f: usize) -> u8
+    fn edit_in(m: &mut ast::Mod, prefix: &str, path: &str, what: u8, i: usize, text: &str, at: source::Span, put: bool, value: &ast::Expr, f: usize) -> u8
         decreases f,
     {
         if f == 0 {
@@ -80,6 +128,12 @@ mod mutate {
             if j < m.fns.len() && m.fns[j].name.name == rest {
                 if what == 2 {
                     if apply_site(&mut m.fns[j], text, i) {
+                        return 1;
+                    }
+                    return 2;
+                }
+                if what == 3 {
+                    if apply_at(&mut m.fns[j], text, at, i, put, value) {
                         return 1;
                     }
                     return 2;
@@ -112,13 +166,102 @@ mod mutate {
             invariant 0 <= s && s <= inner,
         {
             if s < m.mods.len() {
-                let got: u8 = edit_in(&mut m.mods[s], mp.as_str(), path, what, i, text, f - 1);
+                let got: u8 = edit_in(&mut m.mods[s], mp.as_str(), path, what, i, text, at, put, value, f - 1);
                 if got != 0 {
                     return got;
                 }
             }
         }
         0
+    }
+
+    #[summary("Whether the value e has the node at position at below it, through nodes of the constants' own positions alone (stage0 const_reading's holds): the elements of an array, the arguments of a variant, the fields of a struct")]
+    #[effects(pure)]
+    fn holds(e: &ast::Expr, at: source::Span, f: usize) -> bool
+        decreases f,
+    {
+        if f == 0 {
+            return false;
+        }
+        match &e.kind {
+            ast::ExprKind::Int(_, _) => false,
+            ast::ExprKind::Float(_) => false,
+            ast::ExprKind::ByteLit(_) => false,
+            ast::ExprKind::ByteStr(_) => false,
+            ast::ExprKind::StrLit(_) => false,
+            ast::ExprKind::CharLit(_) => false,
+            ast::ExprKind::Bool(_) => false,
+            ast::ExprKind::Unit => false,
+            ast::ExprKind::Var(_) => false,
+            ast::ExprKind::Call(ca) => { let mut any: bool = false; for i in 0..ca.args.len() invariant 0 <= i && i <= ca.args.len(), { if below(&ca.args[i], at, f - 1) { any = true; } } any },
+            ast::ExprKind::Method(_) => false,
+            ast::ExprKind::Index(_, _) => false,
+            ast::ExprKind::Unary(_, _) => false,
+            ast::ExprKind::Binary(_, _, _) => false,
+            ast::ExprKind::Ref(_, _) => false,
+            ast::ExprKind::If(_) => false,
+            ast::ExprKind::Block(_) => false,
+            ast::ExprKind::Array(ar) => { let mut any: bool = false; for i in 0..ar.len() invariant 0 <= i && i <= ar.len(), { if below(&ar[i], at, f - 1) { any = true; } } any },
+            ast::ExprKind::Repeat(_) => false,
+            ast::ExprKind::Old(_) => false,
+            ast::ExprKind::Quant(_) => false,
+            ast::ExprKind::Trigger(_) => false,
+            ast::ExprKind::Closure(_) => false,
+            ast::ExprKind::StructLit(sl) => { let mut any: bool = false; for i in 0..sl.fields.len() invariant 0 <= i && i <= sl.fields.len(), { if below(&sl.fields[i].value, at, f - 1) { any = true; } } any },
+            ast::ExprKind::Path(_) => false,
+            ast::ExprKind::Deref(_) => false,
+            ast::ExprKind::Field(_, _) => false,
+            ast::ExprKind::Match(_) => false,
+            ast::ExprKind::Return(_) => false,
+            ast::ExprKind::Try(_) => false,
+            ast::ExprKind::Loop(_) => false,
+            ast::ExprKind::Break(_) => false,
+            ast::ExprKind::Continue(_) => false,
+            ast::ExprKind::Range(_) => false,
+            ast::ExprKind::Error => false,
+        }
+    }
+
+    #[summary("Whether e is an integer literal")]
+    #[effects(pure)]
+    fn int_lit(e: &ast::Expr) -> bool {
+        match &e.kind {
+            ast::ExprKind::Int(_, _) => true,
+            ast::ExprKind::Float(_) => false,
+            ast::ExprKind::ByteLit(_) => false,
+            ast::ExprKind::ByteStr(_) => false,
+            ast::ExprKind::StrLit(_) => false,
+            ast::ExprKind::CharLit(_) => false,
+            ast::ExprKind::Bool(_) => false,
+            ast::ExprKind::Unit => false,
+            ast::ExprKind::Var(_) => false,
+            ast::ExprKind::Call(_) => false,
+            ast::ExprKind::Method(_) => false,
+            ast::ExprKind::Index(_, _) => false,
+            ast::ExprKind::Unary(_, _) => false,
+            ast::ExprKind::Binary(_, _, _) => false,
+            ast::ExprKind::Ref(_, _) => false,
+            ast::ExprKind::If(_) => false,
+            ast::ExprKind::Block(_) => false,
+            ast::ExprKind::Array(_) => false,
+            ast::ExprKind::Repeat(_) => false,
+            ast::ExprKind::Old(_) => false,
+            ast::ExprKind::Quant(_) => false,
+            ast::ExprKind::Trigger(_) => false,
+            ast::ExprKind::Closure(_) => false,
+            ast::ExprKind::StructLit(_) => false,
+            ast::ExprKind::Path(_) => false,
+            ast::ExprKind::Deref(_) => false,
+            ast::ExprKind::Field(_, _) => false,
+            ast::ExprKind::Match(_) => false,
+            ast::ExprKind::Return(_) => false,
+            ast::ExprKind::Try(_) => false,
+            ast::ExprKind::Loop(_) => false,
+            ast::ExprKind::Break(_) => false,
+            ast::ExprKind::Continue(_) => false,
+            ast::ExprKind::Range(_) => false,
+            ast::ExprKind::Error => false,
+        }
     }
 
     #[summary("Whether the definition is an executable function")]
@@ -128,6 +271,48 @@ mod mutate {
             ast::FnKind::Exec => true,
             ast::FnKind::Spec => false,
             ast::FnKind::Proof => false,
+        }
+    }
+
+    #[summary("Whether e is a name: a variable or a path")]
+    #[effects(pure)]
+    fn is_name(e: &ast::Expr) -> bool {
+        match &e.kind {
+            ast::ExprKind::Int(_, _) => false,
+            ast::ExprKind::Float(_) => false,
+            ast::ExprKind::ByteLit(_) => false,
+            ast::ExprKind::ByteStr(_) => false,
+            ast::ExprKind::StrLit(_) => false,
+            ast::ExprKind::CharLit(_) => false,
+            ast::ExprKind::Bool(_) => false,
+            ast::ExprKind::Unit => false,
+            ast::ExprKind::Var(_) => true,
+            ast::ExprKind::Call(_) => false,
+            ast::ExprKind::Method(_) => false,
+            ast::ExprKind::Index(_, _) => false,
+            ast::ExprKind::Unary(_, _) => false,
+            ast::ExprKind::Binary(_, _, _) => false,
+            ast::ExprKind::Ref(_, _) => false,
+            ast::ExprKind::If(_) => false,
+            ast::ExprKind::Block(_) => false,
+            ast::ExprKind::Array(_) => false,
+            ast::ExprKind::Repeat(_) => false,
+            ast::ExprKind::Old(_) => false,
+            ast::ExprKind::Quant(_) => false,
+            ast::ExprKind::Trigger(_) => false,
+            ast::ExprKind::Closure(_) => false,
+            ast::ExprKind::StructLit(_) => false,
+            ast::ExprKind::Path(_) => true,
+            ast::ExprKind::Deref(_) => false,
+            ast::ExprKind::Field(_, _) => false,
+            ast::ExprKind::Match(_) => false,
+            ast::ExprKind::Return(_) => false,
+            ast::ExprKind::Try(_) => false,
+            ast::ExprKind::Loop(_) => false,
+            ast::ExprKind::Break(_) => false,
+            ast::ExprKind::Continue(_) => false,
+            ast::ExprKind::Range(_) => false,
+            ast::ExprKind::Error => false,
         }
     }
 
@@ -177,6 +362,12 @@ mod mutate {
         }
     }
 
+    #[summary("An expression that stands for none: the unit value at no position")]
+    #[effects(pure)]
+    fn nothing() -> ast::Expr {
+        ast::Expr { kind: ast::ExprKind::Unit, span: source::Span { file: 0, lo: 0, hi: 0 } }
+    }
+
     #[summary("text[a..b] as Rust slices it; where Rust would stop (a range outside the text or inside a character) sets bad and gives the empty text")]
     #[effects(alloc)]
     fn part(text: &str, a: usize, b: usize, bad: &mut bool) -> String {
@@ -211,11 +402,59 @@ mod mutate {
         out
     }
 
+    #[summary("Whether two positions are the same")]
+    #[effects(pure)]
+    fn same_span(a: source::Span, b: source::Span) -> bool {
+        a.file == b.file && a.lo == b.lo && a.hi == b.hi
+    }
+
+    #[summary("Whether e is a scalar as consts::literal writes one: an integer, bool or char literal, or the negation of an integer literal at its own position")]
+    #[effects(pure)]
+    fn scalar(e: &ast::Expr) -> bool {
+        match &e.kind {
+            ast::ExprKind::Int(_, _) => true,
+            ast::ExprKind::Float(_) => false,
+            ast::ExprKind::ByteLit(_) => false,
+            ast::ExprKind::ByteStr(_) => false,
+            ast::ExprKind::StrLit(_) => false,
+            ast::ExprKind::CharLit(_) => true,
+            ast::ExprKind::Bool(_) => true,
+            ast::ExprKind::Unit => false,
+            ast::ExprKind::Var(_) => false,
+            ast::ExprKind::Call(_) => false,
+            ast::ExprKind::Method(_) => false,
+            ast::ExprKind::Index(_, _) => false,
+            ast::ExprKind::Unary(uo, ux) => match uo { ast::UnOp::Neg => int_lit(&**ux) && same_span(ux.span, e.span), ast::UnOp::Not => false, },
+            ast::ExprKind::Binary(_, _, _) => false,
+            ast::ExprKind::Ref(_, _) => false,
+            ast::ExprKind::If(_) => false,
+            ast::ExprKind::Block(_) => false,
+            ast::ExprKind::Array(_) => false,
+            ast::ExprKind::Repeat(_) => false,
+            ast::ExprKind::Old(_) => false,
+            ast::ExprKind::Quant(_) => false,
+            ast::ExprKind::Trigger(_) => false,
+            ast::ExprKind::Closure(_) => false,
+            ast::ExprKind::StructLit(_) => false,
+            ast::ExprKind::Path(_) => false,
+            ast::ExprKind::Deref(_) => false,
+            ast::ExprKind::Field(_, _) => false,
+            ast::ExprKind::Match(_) => false,
+            ast::ExprKind::Return(_) => false,
+            ast::ExprKind::Try(_) => false,
+            ast::ExprKind::Loop(_) => false,
+            ast::ExprKind::Break(_) => false,
+            ast::ExprKind::Continue(_) => false,
+            ast::ExprKind::Range(_) => false,
+            ast::ExprKind::Error => false,
+        }
+    }
+
     #[summary("The mutation sites of the body of d, in visiting order (stage0 sites). bad is set where stage0 would stop")]
     #[effects(alloc)]
     fn sites(d: &ast::FnDef, text: &str, bad: &mut bool) -> Vec<Site> {
         let mut body: ast::Block = d.body.clone();
-        let mut w: Walk = Walk { sites: Vec::new(), apply: false, k: 0, i: 0, done: false, bad: false };
+        let mut w: Walk = Walk { sites: Vec::new(), mode: 0, k: 0, i: 0, done: false, bad: false, at: source::Span { file: 0, lo: 0, hi: 0 }, put: false, value: nothing(), found: false };
         walk_block(&mut body, text, &mut w, 1000000000);
         if w.bad {
             *bad = true;
@@ -312,9 +551,28 @@ mod mutate {
             for k in 0..ss.len()
                 invariant 0 <= k && k <= ss.len(),
             {
-                let mut prog: ast::Program = fe.ck.program.clone();
-                if !edit(&mut prog, path.as_str(), 2, k, files[file].text.as_str()) {
-                    return Mutants { ok: true, text: String::new(), rows: rows, trap: true };
+                let mut j: usize = 0;
+                for q in 0..k
+                    invariant 0 <= q && q <= k,
+                {
+                    if q < ss.len() && same_span(ss[q].span, ss[k].span) {
+                        j = j.saturating_add(1);
+                    }
+                }
+                let mut prog: ast::Program = fe.source.clone();
+                let none: ast::Expr = nothing();
+                let mut made: bool = edit_at(&mut prog, path.as_str(), ss[k].span, j, false, &none, files[file].text.as_str());
+                if !made {
+                    match const_reading(&table.items[at], files[file].text.as_str(), ss[k].span) {
+                        None => {},
+                        Some(value) => { made = edit_at(&mut prog, path.as_str(), ss[k].span, j, true, &value, files[file].text.as_str()); },
+                    }
+                }
+                if !made {
+                    prog = fe.ck.program.clone();
+                    if !edit(&mut prog, path.as_str(), 2, k, files[file].text.as_str()) {
+                        return Mutants { ok: true, text: String::new(), rows: rows, trap: true };
+                    }
                 }
                 let units: Vec<fmt::Unit> = fmt::format_units(&prog);
                 let mut text: String = String::new();
@@ -390,9 +648,41 @@ mod mutate {
     #[summary("One node of the walk: its sites are collected, or, applying, the site numbered k is made when it is among them")]
     #[effects(alloc)]
     fn visit(e: &mut ast::Expr, has_parent: bool, parent: source::Span, text: &str, w: &mut Walk) -> () {
+        if w.mode == 3 {
+            if e.span.file != source::CONST_VALUES {
+                if w.at.file == source::CONST_VALUES {
+                    if holds(e, w.at, 1000000) {
+                        w.value = e.clone();
+                        w.found = true;
+                        w.done = true;
+                    }
+                } else if same_span(e.span, w.at) {
+                    if scalar(e) {
+                        w.value = e.clone();
+                        w.found = true;
+                    }
+                    w.done = true;
+                }
+            }
+            return;
+        }
+        if w.mode == 2 {
+            if w.put && same_span(e.span, w.value.span) && is_name(e) {
+                e.kind = w.value.kind.clone();
+            }
+            if same_span(e.span, w.at) {
+                let mut unread: bool = false;
+                let here: Vec<Site> = sites_of(e, has_parent, parent, text, &mut unread);
+                if w.k < here.len() {
+                    mutate(e, w.k);
+                    w.done = true;
+                }
+            }
+            return;
+        }
         let ss: Vec<Site> = sites_of(e, has_parent, parent, text, &mut w.bad);
         let n: usize = ss.len();
-        if w.apply {
+        if w.mode == 1 {
             if w.i <= w.k && w.k - w.i < n {
                 mutate(e, w.k - w.i);
                 w.done = true;
