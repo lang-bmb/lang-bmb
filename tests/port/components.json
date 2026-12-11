@@ -300,7 +300,7 @@
         "selfhost/examples.bmb"
       ],
       "pin": {
-        "stage0": "bbcae196812b071241a0fd085c26160e82c2e13f3fd3ff3de5bb5f127b613fe6",
+        "stage0": "365545ff4f2cda04a8f75af980deeec91a58abf9c507f0e241a151fc64038bf1",
         "port": "e33981f60366c39d09cc09211d71aef42469efadc4d5e16059ba97fbb1fa9643"
       },
       "ledger": {
@@ -371,6 +371,13 @@
           "port_before": "1bf74608c93b403e4191b0a4bac299133390aa173e7b4b040f55cc868ec4d21c",
           "port_after": "1bf74608c93b403e4191b0a4bac299133390aa173e7b4b040f55cc868ec4d21c",
           "reason": "a proof pass walks the enum instances of a program once (prog_of keeps the walk for the datatype declarations and the payload types, where three prog_of and one datatypes each walked them), does not walk again a type text met again from the top, and gives the keyer the spec fn declarations of the view it has prepared instead of preparing a second one; the port already prepares once (Prepared, encode_spec::Prog) and walks a type text once (encode_decls::visit_new); keys, proof results and IR byte-identical on selfhost/*.bmb"
+        },
+        {
+          "stage0_before": "bbcae196812b071241a0fd085c26160e82c2e13f3fd3ff3de5bb5f127b613fe6",
+          "stage0_after": "365545ff4f2cda04a8f75af980deeec91a58abf9c507f0e241a151fc64038bf1",
+          "port_before": "e33981f60366c39d09cc09211d71aef42469efadc4d5e16059ba97fbb1fa9643",
+          "port_after": "e33981f60366c39d09cc09211d71aef42469efadc4d5e16059ba97fbb1fa9643",
+          "reason": "the port's needed_decls has asked an index of the query text (encode_query: Index, index, first_at, defined) since it was ported; the Rust compiler now does the same and its queries are byte-identical"
         }
       ]
     },

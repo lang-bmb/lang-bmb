@@ -8745,6 +8745,72 @@ fn bounded_search() -> bool {
     BOUNDED_SEARCH.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// A text by its pieces between bars, for the searches of `needed_decls`:
+/// `find` and `defines` answer as `str::find` and `str::contains` over the
+/// text, without reading it again for a symbol `|..|` or a prefix `|..`.
+struct Pieces<'a> {
+    text: &'a str,
+    /// For every bar, the text from it through the next bar (to the end
+    /// after the last), with where that text first starts.
+    first: BTreeMap<&'a str, usize>,
+    /// Where the text goes on after each `(define-fun `.
+    defs: Vec<usize>,
+}
+
+impl<'a> Pieces<'a> {
+    fn of(text: &'a str) -> Pieces<'a> {
+        const DEFINE: &str = "(define-fun ";
+        let bytes = text.as_bytes();
+        let mut first: BTreeMap<&'a str, usize> = BTreeMap::new();
+        let mut defs = Vec::new();
+        let mut bar: Option<usize> = None;
+        for (i, c) in bytes.iter().enumerate() {
+            if *c == b'|' {
+                if let Some(b) = bar {
+                    first.entry(&text[b..=i]).or_insert(b);
+                }
+                bar = Some(i);
+            } else if *c == b'(' && bytes[i..].starts_with(DEFINE.as_bytes()) {
+                defs.push(i + DEFINE.len());
+            }
+        }
+        if let Some(b) = bar {
+            first.entry(&text[b..]).or_insert(b);
+        }
+        Pieces { text, first, defs }
+    }
+
+    /// `self.text.find(key)`. A key `|..|` with no bar between the two
+    /// occurs exactly where a piece is the key. A key `|..` with no other
+    /// bar occurs exactly where a piece starts with it. Any other key is
+    /// searched in the text.
+    fn find(&self, key: &str) -> Option<usize> {
+        if let Some(rest) = key.strip_prefix('|') {
+            match rest.find('|') {
+                Some(k) if k + 1 == rest.len() => return self.first.get(key).copied(),
+                Some(_) => {}
+                None => {
+                    return self
+                        .first
+                        .range::<str, _>((
+                            std::ops::Bound::Included(key),
+                            std::ops::Bound::Unbounded,
+                        ))
+                        .take_while(|(piece, _)| piece.starts_with(key))
+                        .map(|(_, at)| *at)
+                        .min();
+                }
+            }
+        }
+        self.text.find(key)
+    }
+
+    /// `self.text.contains(&format!("(define-fun {key}"))`.
+    fn defines(&self, key: &str) -> bool {
+        self.defs.iter().any(|at| self.text[*at..].starts_with(key))
+    }
+}
+
 /// The declarations of the spec fns whose symbol occurs in `text`, one per
 /// line, in path order. `text` is everything the query
 /// asserts after them (revealed definitions, local declarations, ground
@@ -8758,14 +8824,18 @@ fn needed_decls(
     text: &str,
 ) -> String {
     let mut out = String::new();
+    // The program has hundreds of spec fns and datatypes and a definition
+    // has hundreds of queries: `text` is read once, and each symbol is
+    // looked up in what was read (`Pieces`).
+    let ix = Pieces::of(text);
     // In order of first use in `text`, not by name (ADR-0063 §2): a renamed
     // spec fn keeps its place, so the canonical query text stays the same.
     let mut used: Vec<(usize, &String)> = spec_decls
         .iter()
         // A revealed non-recursive spec fn is defined by its macro instead.
-        .filter(|(_, s, _)| !text.contains(&format!("(define-fun {s}")))
+        .filter(|(_, s, _)| !ix.defines(s))
         .filter_map(|(path, s, decl)| {
-            text.find(s.as_str()).map(|at| {
+            ix.find(s).map(|at| {
                 crate::touch::named("spec-leaves", path);
                 (at, decl)
             })
@@ -8781,9 +8851,7 @@ fn needed_decls(
     let mut wanted: Vec<bool> = dts
         .iter()
         .map(|(pre, sort, _)| {
-            text.contains(sort.as_str())
-                || text.contains(pre.as_str())
-                || out.contains(sort.as_str())
+            ix.find(sort).is_some() || ix.find(pre).is_some() || out.contains(sort.as_str())
         })
         .collect();
     for i in (0..dts.len()).rev() {
@@ -12842,6 +12910,109 @@ fn show(v: &Val, t: &TypeKind, tb: &Tables, it: &mut impl Iterator<Item = String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The pieces of a text answer as a search of the text does, for every
+    /// key: also where a symbol's closing bar opens the next piece, in a
+    /// text with a bar left open, for a key that is no symbol, and for the
+    /// declarations a query gets from them.
+    #[test]
+    fn the_pieces_of_a_text_answer_as_a_search_of_it() {
+        let texts = [
+            "",
+            "(assert (= |a| 1))",
+            "(define-fun |f| ((x Int)) Int x)\n(assert (|g| (|f| 1) |a::B| |a|))",
+            "(assert (|a||b| |a::C|))(define-fun |b|",
+            "|a| (define-fun  |a| |open",
+            "(define-fun |a::f|) |a::| |a| |a",
+            "x|y|z|y|x| |z| |",
+        ];
+        let keys = [
+            "|a|",
+            "|b|",
+            "|f|",
+            "|g|",
+            "|y|",
+            "|z|",
+            "|x|",
+            "| |",
+            "||",
+            "|",
+            "|a",
+            "|a::",
+            "|a::B|",
+            "|a::f|",
+            "|b",
+            "|open",
+            "|ope",
+            "|z| |",
+            "|y|z",
+            "a",
+            "",
+            "(define-fun",
+            "|q|",
+            "|q::",
+        ];
+        for text in texts {
+            let ix = Pieces::of(text);
+            for key in keys {
+                assert_eq!(ix.find(key), text.find(key), "{key:?} in {text:?}");
+                assert_eq!(
+                    ix.defines(key),
+                    text.contains(&format!("(define-fun {key}")),
+                    "{key:?} defined in {text:?}"
+                );
+            }
+        }
+        let specs = vec![
+            (
+                "m::g".to_string(),
+                "|m::g|".to_string(),
+                "(declare-fun |m::g| (Int) |m::E|)".to_string(),
+            ),
+            (
+                "m::f".to_string(),
+                "|m::f|".to_string(),
+                "(declare-fun |m::f| (Int) Int)".to_string(),
+            ),
+            (
+                "m::h".to_string(),
+                "|m::h|".to_string(),
+                "(declare-fun |m::h| (Int) Int)".to_string(),
+            ),
+        ];
+        let dts = vec![
+            (
+                "|m::D::".to_string(),
+                "|m::D|".to_string(),
+                "(declare-datatypes ((|m::D| 0)) (((|m::D::A|))))".to_string(),
+            ),
+            (
+                "|m::E::".to_string(),
+                "|m::E|".to_string(),
+                "(declare-datatypes ((|m::E| 0)) (((|m::E::A| (|m::E::A.0| |m::D|)))))".to_string(),
+            ),
+            (
+                "|m::F::".to_string(),
+                "|m::F|".to_string(),
+                "(declare-datatypes ((|m::F| 0)) (((|m::F::A|))))".to_string(),
+            ),
+            (
+                "|m::G::".to_string(),
+                "|m::G|".to_string(),
+                "(declare-datatypes ((|m::G| 0)) (((|m::G::A|))))".to_string(),
+            ),
+        ];
+        // `f` before `g` by first use, `h` defined by the text; `E` by
+        // `g`'s declaration, `D` by `E`'s constructor, `G` by a constructor
+        // in the text, `F` by nothing.
+        let text = "(define-fun |m::h| ((x Int)) Int x)\n(assert (= (|m::f| 1) (|m::h| 2)))\n(assert (= (|m::g| 1) |m::G::A|))";
+        let got = needed_decls(&specs, &dts, text);
+        let want = format!(
+            "{}\n{}\n{}\n{PRELUDE}\n{}\n{}\n",
+            dts[0].2, dts[1].2, dts[3].2, specs[1].2, specs[0].2
+        );
+        assert_eq!(got, want);
+    }
 
     /// Two macros that wait for each other (one definition
     /// revealed twice) are still in the query, in their quantified
