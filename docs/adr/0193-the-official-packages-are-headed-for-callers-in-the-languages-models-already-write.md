@@ -1,6 +1,6 @@
 # ADR-0193: The official packages are headed for callers in the languages models already write
 
-- Status: Proposed
+- Status: Accepted (adopted by the maintainer on 2026-12-11)
 - Date: 2026-12-11
 - Related: ROADMAP.md (the rule "The ecosystem comes last", gate E), ADR-0142, ADR-0143, ADR-0155, ADR-0156, ADR-0181
 
@@ -37,6 +37,6 @@
 
 ## Consequences
 
-- ROADMAP.md says where the package work is headed, as proposed.
+- ROADMAP.md says where the package work is headed.
 - Before anything is built on this, a claim is registered with its line of refutation, as for any claim that distinguishes BMB. Candidates: the run-time cost of checking a public definition's preconditions at the boundary, against the origin library; and whether a caller written by a model in Rust uses the library within its contract.
 - A record that decides the shape of the layer supersedes decision 3.
