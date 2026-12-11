@@ -107,15 +107,27 @@ def main():
                 p = subprocess.Popen(cmd, cwd=cwd, stdout=out, stderr=subprocess.STDOUT,
                                      stdin=subprocess.DEVNULL, start_new_session=True)
                 # A timed-out job is killed with everything it started (its own session).
-                timer = threading.Timer(limits.get(name, args.timeout), os.killpg, (p.pid, signal.SIGKILL))
+                # That the limit was reached is recorded before the kill: the job's end can
+                # be seen here while the timer's thread is still running, so whether that
+                # thread is alive does not tell.
+                fired = threading.Event()
+
+                def stop(pid=p.pid, fired=fired):
+                    fired.set()
+                    try:
+                        os.killpg(pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+
+                timer = threading.Timer(limits.get(name, args.timeout), stop)
                 timer.start()
                 with lock:
                     running.add(p.pid)
                 # wait4: the job's own CPU time (its waited-for children included).
                 _, status, usage = os.wait4(p.pid, 0)
                 p.returncode = os.waitstatus_to_exitcode(status)
-                timed_out = not timer.is_alive()
                 timer.cancel()
+                timed_out = fired.is_set()
                 with lock:
                     running.discard(p.pid)
                 code = "timeout" if timed_out else p.returncode
