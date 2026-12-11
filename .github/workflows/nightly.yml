@@ -50,9 +50,12 @@ jobs:
           path: /tmp/bmb-fuzz-crash.bmb
           if-no-files-found: ignore
 
-  # The soundness fuzzers at 200 batches each, on a runner of their own:
-  # after the front-end fuzzing they did not fit in that job's two hours
-  # (the first two took 47 minutes of them).
+  # The soundness fuzzers at 200 batches each, on two runners of their own.
+  # After the front-end fuzzing they did not fit in that job's two hours, and
+  # as one job they took 192 to 237 minutes on four nights and passed the
+  # limit of 300 on a fifth: the same seed and commit ran 230 minutes on
+  # another runner, so the margin was smaller than the spread between
+  # runners. This job has the four that ask the solver alone.
   soundness:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
@@ -72,7 +75,30 @@ jobs:
         env:
           BMB_SOUND_ITERS: "200"
           BMB_SOUND_SEED: ${{ github.run_number }}000
-        run: cargo test --release --test soundness --test soundness_loops --test soundness_calls --test soundness_rec --test soundness_unsigned --test soundness_specs --test soundness_data --test soundness_vec -- --nocapture
+        run: cargo test --release --test soundness --test soundness_loops --test soundness_calls --test soundness_data -- --nocapture
+
+  # The four soundness fuzzers that also build and run their programs: about
+  # half of the eight's time on a CI runner (51 to 60% on the nights read).
+  soundness-run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (pinned by rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Pinned tools (z3, LLVM)
+        run: sudo ./scripts/setup.sh
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: cargo-release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: Soundness fuzzing
+        env:
+          BMB_SOUND_ITERS: "200"
+          BMB_SOUND_SEED: ${{ github.run_number }}000
+        run: cargo test --release --test soundness_rec --test soundness_unsigned --test soundness_specs --test soundness_vec -- --nocapture
 
   # The port's proofs under five solver seeds (`bmb stability`): a proof
   # that stands under one seed and not another stands by chance, and the
