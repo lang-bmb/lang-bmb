@@ -37,3 +37,4 @@ Measurement (N=10,000, budget 32,768): `units` 1,192,293 → first window 32,903
 - If the workspace changes between continuations, the windows come from different responses. It shows as `rows` and `bytes` changing.
 - One flag is added (ADR-0120: the surface follows the hypotheses). After the verdict it is promoted to the default or removed.
 - 2026-11-13 (`2D-39a`): `--bounded-16k` (the same window, 16,384 bytes) was added to compare two budget values. The frozen editions are `bench/bnb-bounded` and `bench/bnb-bounded-16k`. After the verdict of `2D-39`, only one of the two is kept or both are removed.
+- 2026-12-11: the truncation row is outside the window. The budget bounds the rows of the response that are shown; the truncation row is appended after them and is not counted, so a truncated response can exceed the budget by that one row (about 200 bytes). The behaviour of the window is unchanged; this sentence records it.
