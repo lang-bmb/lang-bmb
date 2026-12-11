@@ -105,7 +105,7 @@ jobs:
   # per-push gate proves under seed 0 only.
   seeds:
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - name: Rust toolchain (pinned by rust-toolchain.toml)
