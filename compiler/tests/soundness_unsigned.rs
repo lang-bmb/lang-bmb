@@ -686,7 +686,9 @@ fn unsigned_proofs_counterexamples_and_builds_agree_with_the_interpreter() {
     let dir = std::env::temp_dir();
     let mut stats = Stats::default();
     for seed in start..start + iters {
+        let t = std::time::Instant::now();
         batch(seed, &mut stats, &dir);
+        eprintln!("seed {seed}: {:?}", t.elapsed());
     }
     eprintln!(
         "soundness (unsigned): {} functions, {} verified ({} with ADR-0028/0044 forms, {} with u8, {} runs), {} counterexamples replayed, {} compiled runs, {} traps confirmed",

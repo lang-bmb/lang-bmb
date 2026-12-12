@@ -391,7 +391,9 @@ fn recursion_proofs_and_builds_agree_with_the_interpreter() {
     fs::create_dir_all(&dir).unwrap();
     let mut stats = Stats::default();
     for seed in start..start + iters {
+        let t = std::time::Instant::now();
         batch(seed, &mut stats, &dir);
+        eprintln!("seed {seed}: {:?}", t.elapsed());
     }
     let _ = fs::remove_dir_all(&dir);
     eprintln!(
