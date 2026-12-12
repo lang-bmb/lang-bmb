@@ -67,7 +67,7 @@ If one of these is refuted, a premise or a principle of the design is rewritten.
 | **H-REVIEW** Reviewing the specification diff alone catches as many defects as reviewing the code diff | Not measured | 143 frozen items. Measured without a model, the specification diff is 1.75 times the tokens of the code diff on these single-function items, so this set can judge detection only |
 | **H-INTENT** Examples and counterexamples generated from a specification expose a specification that misses the intent better than review does | Not measured | 90 frozen items; the token criterion is out of reach on this set (1.66 times) |
 
-## Claims that distinguish BMB
+## Claims about change decided by proof
 
 If one of these is refuted, a decision record is revised.
 
