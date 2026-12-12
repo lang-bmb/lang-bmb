@@ -110,7 +110,7 @@ If one of these is refuted, a default of the tools changes.
 
 ## Units
 
-Two numbers the work is steered by since gate D judged the economic premise ([ADR-0181](adr/0181-gate-d-the-economic-premise-was-not-shown.md)). They are measured without a model, each has a line and a refutation condition written here before the next measurement, and they are not hypotheses counted in the summary. They are numbers of use, not claims of difference from other verified languages (see "The class and the language" above). The rows and scripts of the measurements behind the values below are in the project's working repository and are not yet in `bmb-bench`.
+Two numbers the work is steered by since gate D judged the economic premise ([ADR-0181](adr/0181-gate-d-the-economic-premise-was-not-shown.md)). They are measured without a model, each has a line and a refutation condition written here before the next measurement, and they are not hypotheses counted in the summary. They are numbers of use, not claims of difference from other verified languages (see "The class and the language" above). The rows and scripts of the measurements behind the values below are in `bmb-bench` under `bench/units/`, with the date and the compiler's commit of each file of rows.
 
 | Unit | How it is measured | Line | Refuted when | Value now |
 | --- | --- | --- | --- | --- |
