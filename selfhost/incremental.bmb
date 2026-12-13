@@ -769,10 +769,23 @@ mod incremental {
     fn full_key(k: &Keyer, pr: &mut fmt::Printer, memo: &mut table::Table<String>, path: &str, reads: &encode_spec::FieldReads, roots: &[encode_spec::Root], script: &str) -> Option<Keyed> {
         let none: Vec<Mask> = Vec::new();
         let mut root_tys: Vec<String> = Vec::new();
+        let ix: encode_query::Index = encode_query::index(script);
         for i in 0..roots.len()
             invariant 0 <= i && i <= roots.len(),
         {
-            if encode_decls::has_text(script, types::cat3("|", roots[i].base.as_str(), ".").as_str()) || encode_decls::has_text(script, types::cat3("|", roots[i].base.as_str(), "@").as_str()) {
+            let field: bool = match encode_query::first_at(&ix, script, types::cat3("|", roots[i].base.as_str(), ".").as_str()) {
+                None => false,
+                Some(fa) => true,
+            };
+            let whole: bool = if field {
+                true
+            } else {
+                match encode_query::first_at(&ix, script, types::cat3("|", roots[i].base.as_str(), "@").as_str()) {
+                    None => false,
+                    Some(wa) => true,
+                }
+            };
+            if whole {
                 named_in(&roots[i].ty, &mut root_tys, 1000000);
             }
         }

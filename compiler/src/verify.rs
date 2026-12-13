@@ -9168,8 +9168,12 @@ fn root_types(roots: &BTreeMap<String, Vec<Root>>, script: &str) -> BTreeSet<Str
         }
     }
     let mut out = BTreeSet::new();
+    // A definition has hundreds of bases and its script is all of its
+    // queries: the script is read once, and each base is looked up in
+    // what was read (`Pieces`).
+    let ix = Pieces::of(script);
     for (base, rs) in roots {
-        if script.contains(&format!("|{base}.")) || script.contains(&format!("|{base}@")) {
+        if ix.find(&format!("|{base}.")).is_some() || ix.find(&format!("|{base}@")).is_some() {
             for r in rs {
                 let (Root::Val(t) | Root::Elems(t)) = r;
                 named(t, &mut out);
