@@ -10496,9 +10496,19 @@ fn verify_pass(
             // unrelated context is the main source of solver instability).
             let relevant = relevant_axioms(&axioms, &q);
             let relevant_text = relevant.clone();
-            let hidden =
-                hidden_predicates(&spec_syms, &axioms, &format!("{q}{relevant}"), &d.mod_path);
-            let hint: Vec<String> = hidden.iter().map(|(n, _)| n.clone()).collect();
+            // Only a diagnostic names them: an obligation that is proved
+            // does not have its text searched for every spec fn of the
+            // program.
+            let hidden_of = || {
+                hidden_predicates(
+                    &spec_syms,
+                    &axioms,
+                    &format!("{q}{relevant_text}"),
+                    &d.mod_path,
+                )
+            };
+            let hint_of =
+                |hidden: &[(String, String)]| hidden.iter().map(|(n, _)| n.clone()).collect();
             // The executable functions whose result symbol the query holds
             // (ADR-0177): unknown but for "equal arguments, equal results".
             let results: Vec<String> = result_syms
@@ -10966,6 +10976,8 @@ fn verify_pass(
                     };
                     match confirmed {
                         Ok(()) => {
+                            let hidden = hidden_of();
+                            let hint: Vec<String> = hint_of(&hidden);
                             let shown = shown_inputs(&enc.inputs, o);
                             let cex = counterexample(sol, &shown, t);
                             let mut msg = format!("{} in `{path}`", o.msg);
@@ -11036,6 +11048,7 @@ fn verify_pass(
                     if bounded_none {
                         d.bounded = Some((BOUND, BOUND_LEN));
                     }
+                    let hint: Vec<String> = hint_of(&hidden_of());
                     diags.push(with_hint(
                         d,
                         &hint,
