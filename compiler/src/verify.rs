@@ -2144,6 +2144,36 @@ fn datatypes(tb: &Tables) -> Vec<(String, String, String)> {
     datatypes_of(&all, &dts)
 }
 
+/// The datatype declarations of a program (`datatypes_of`: key prefix, sort
+/// and declaration, dependencies first) with, for each, the earlier ones
+/// whose sort its declaration names. The relation is a property of the
+/// program: read once here, not per query (`needed_decls` closes each
+/// query's datatypes over it, and a definition has hundreds of queries).
+struct Dts {
+    rows: Vec<(String, String, String)>,
+    names: Vec<Vec<usize>>,
+}
+
+impl Dts {
+    fn of(rows: Vec<(String, String, String)>) -> Dts {
+        let names = (0..rows.len())
+            .map(|i| {
+                (0..i)
+                    .filter(|&j| rows[i].2.contains(rows[j].1.as_str()))
+                    .collect()
+            })
+            .collect();
+        Dts { rows, names }
+    }
+}
+
+impl std::ops::Deref for Dts {
+    type Target = [(String, String, String)];
+    fn deref(&self) -> &Self::Target {
+        &self.rows
+    }
+}
+
 /// `datatypes` of the enum instances `enum_dts` found.
 fn datatypes_of(all: &[String], dts: &BTreeMap<String, Dt>) -> Vec<(String, String, String)> {
     // Recursive structs are handles, `Int` under the
@@ -7969,8 +7999,8 @@ pub const PRELUDE: &str = "(define-fun bmb_abs ((x Int)) Int (ite (>= x 0) x (- 
 impl<'p> Prog<'p> {
     /// The datatype declarations of the program (`datatypes` of its
     /// tables), from the walk `prog_of` made.
-    fn datatypes(&self) -> Vec<(String, String, String)> {
-        datatypes_of(&self.enums.0, &self.enums.1)
+    fn datatypes(&self) -> Dts {
+        Dts::of(datatypes_of(&self.enums.0, &self.enums.1))
     }
 
     fn payload_types(&self) -> BTreeMap<String, TypeKind> {
@@ -8818,11 +8848,7 @@ impl<'a> Pieces<'a> {
 /// over the spec fns their bodies name (`relevant_axioms`), so no symbol of
 /// the query is left undeclared. Symbols are `|path|`, delimited, so a
 /// substring test cannot confuse two of them.
-fn needed_decls(
-    spec_decls: &[(String, String, String)],
-    dts: &[(String, String, String)],
-    text: &str,
-) -> String {
+fn needed_decls(spec_decls: &[(String, String, String)], dts: &Dts, text: &str) -> String {
     let mut out = String::new();
     // The program has hundreds of spec fns and datatypes and a definition
     // has hundreds of queries: `text` is read once, and each symbol is
@@ -8856,10 +8882,8 @@ fn needed_decls(
         .collect();
     for i in (0..dts.len()).rev() {
         if wanted[i] {
-            for j in 0..i {
-                if dts[i].2.contains(dts[j].1.as_str()) {
-                    wanted[j] = true;
-                }
+            for &j in &dts.names[i] {
+                wanted[j] = true;
             }
         }
     }
@@ -9125,7 +9149,7 @@ struct SatRun<'a, 'p> {
     /// functions (`rec_base`).
     rec: bool,
     spec_decls: &'a [(String, String, String)],
-    dts: &'a [(String, String, String)],
+    dts: &'a Dts,
     solver: &'a mut Option<Solver>,
     solver_down: &'a mut bool,
     spent: &'a mut u64,
@@ -12233,7 +12257,7 @@ fn rec_base(
     parts: &[AxiomParts],
     q: &str,
     spec_decls: &[(String, String, String)],
-    dts: &[(String, String, String)],
+    dts: &Dts,
     prefix: &str,
     decls: &str,
 ) -> Option<String> {
@@ -12321,7 +12345,7 @@ fn probe_base(
     q: &str,
     relevant: &str,
     spec_decls: &[(String, String, String)],
-    dts: &[(String, String, String)],
+    dts: &Dts,
     prefix: &str,
     decls: &str,
     forms_of: Forms,
@@ -12984,7 +13008,7 @@ mod tests {
                 "(declare-fun |m::h| (Int) Int)".to_string(),
             ),
         ];
-        let dts = vec![
+        let dts = Dts::of(vec![
             (
                 "|m::D::".to_string(),
                 "|m::D|".to_string(),
@@ -13005,7 +13029,7 @@ mod tests {
                 "|m::G|".to_string(),
                 "(declare-datatypes ((|m::G| 0)) (((|m::G::A|))))".to_string(),
             ),
-        ];
+        ]);
         // `f` before `g` by first use, `h` defined by the text; `E` by
         // `g`'s declaration, `D` by `E`'s constructor, `G` by a constructor
         // in the text, `F` by nothing.
@@ -13432,7 +13456,15 @@ mod m {
             ),
         ];
         let q = "(assert (and (|m::even| x) (|m::free| x)))";
-        let base = rec_base(&parts, q, &decls, &[], "", "(declare-const x Int)").unwrap();
+        let base = rec_base(
+            &parts,
+            q,
+            &decls,
+            &Dts::of(Vec::new()),
+            "",
+            "(declare-const x Int)",
+        )
+        .unwrap();
         // The opaque spec fn is declared, the defined ones are not, and the
         // one the query does not reach is absent.
         assert!(
@@ -13449,7 +13481,17 @@ mod m {
             "{base}"
         );
         // A query that reaches no recursive definition has no such form.
-        assert!(rec_base(&parts, "(assert (|m::other| x))", &decls, &[], "", "").is_none());
+        assert!(
+            rec_base(
+                &parts,
+                "(assert (|m::other| x))",
+                &decls,
+                &Dts::of(Vec::new()),
+                "",
+                ""
+            )
+            .is_none()
+        );
     }
 
     #[test]

@@ -300,7 +300,7 @@
         "selfhost/examples.bmb"
       ],
       "pin": {
-        "stage0": "d19333c94c7e9f1bfe83d0efb4ff6f054b574b071343ebf7e701e6717fd70ac2",
+        "stage0": "b6d587e0b98aff8d8950c1f6cdf70797b3b2346f2f019156f7ebe965583656f1",
         "port": "e33981f60366c39d09cc09211d71aef42469efadc4d5e16059ba97fbb1fa9643"
       },
       "ledger": {
@@ -385,6 +385,13 @@
           "port_before": "e33981f60366c39d09cc09211d71aef42469efadc4d5e16059ba97fbb1fa9643",
           "port_after": "e33981f60366c39d09cc09211d71aef42469efadc4d5e16059ba97fbb1fa9643",
           "reason": "the port's counterpart of root_types is incremental::full_key, outside this component's port files; it is changed in the same commit to ask the same index"
+        },
+        {
+          "stage0_before": "d19333c94c7e9f1bfe83d0efb4ff6f054b574b071343ebf7e701e6717fd70ac2",
+          "stage0_after": "b6d587e0b98aff8d8950c1f6cdf70797b3b2346f2f019156f7ebe965583656f1",
+          "port_before": "e33981f60366c39d09cc09211d71aef42469efadc4d5e16059ba97fbb1fa9643",
+          "port_after": "e33981f60366c39d09cc09211d71aef42469efadc4d5e16059ba97fbb1fa9643",
+          "reason": "The datatype relation is computed once per program instead of per query; every query is the same bytes, so the port already matches."
         }
       ]
     },

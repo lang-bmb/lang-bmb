@@ -397,7 +397,7 @@ struct Gen<'a, 'p, 'q> {
     axioms: Vec<(String, String)>,
     axiom_parts: Vec<AxiomParts>,
     spec_decls: &'a [(String, String, String)],
-    dts: &'a [(String, String, String)],
+    dts: &'a Dts,
     solver: &'a mut Option<Solver>,
     solver_down: &'a mut bool,
     spent: u64,
@@ -633,7 +633,7 @@ pub fn examples(
     let t = &view;
     let prog = prog_of(p, t);
     let spec_decls = prog.spec_decls();
-    let dts = datatypes(t);
+    let dts = Dts::of(datatypes(t));
     let mut solver: Option<Solver> = None;
     let mut solver_down = crate::toolchain::check_z3().is_err();
     let spec_syms: Vec<(String, String)> = prog
