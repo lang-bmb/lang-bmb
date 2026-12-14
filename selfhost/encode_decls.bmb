@@ -16,8 +16,8 @@ mod encode_decls {
     #[summary("Constructor of a datatype: its symbol and its fields (selector symbol, sort)")]
     struct Ctor { name: String, fields: Vec<Fun> }
 
-    #[summary("One datatype row (stage0 datatypes): the prefix of its constructor symbols, its sort, its declaration")]
-    struct Decl { key: String, name: String, decl: String }
+    #[summary("One datatype row (stage0 datatypes): the prefix of its constructor symbols, its sort, its declaration, and the earlier rows whose sort the declaration names (stage0 Dts)")]
+    struct Decl { key: String, name: String, decl: String, names: Vec<usize> }
 
     #[summary("A definition (stage0 Def): its unit and its syntax")]
     struct Def { unit: String, d: ast::FnDef }
@@ -349,7 +349,7 @@ mod encode_decls {
             invariant 0 <= i && i <= structs.len(),
         {
             let ss: String = sym(structs[i].as_str());
-            out.push(Decl { key: types::cat3("|", structs[i].as_str(), "::"), name: ss.clone(), decl: types::cat3("(define-sort ", ss.as_str(), " () Int)") });
+            out.push(Decl { key: types::cat3("|", structs[i].as_str(), "::"), name: ss.clone(), decl: types::cat3("(define-sort ", ss.as_str(), " () Int)"), names: Vec::new() });
         }
         let mut comps: Vec<Vec<String>> = Vec::new();
         let mut comp_of: table::Table<usize> = table::new::<usize>();
@@ -443,13 +443,13 @@ mod encode_decls {
             }
             if members.len() > 0 {
                 let first: String = sym(members[0].as_str());
-                out.push(Decl { key: types::cat3("|", members[0].as_str(), "::"), name: first.clone(), decl: types::cat5("(declare-datatypes (", types::join(heads.as_slice(), " ").as_str(), ") (", types::join(bodies.as_slice(), " ").as_str(), "))") });
+                out.push(Decl { key: types::cat3("|", members[0].as_str(), "::"), name: first.clone(), decl: types::cat5("(declare-datatypes (", types::join(heads.as_slice(), " ").as_str(), ") (", types::join(bodies.as_slice(), " ").as_str(), "))"), names: Vec::new() });
                 for a in 0..members.len()
                     invariant 0 <= a && a <= members.len(),
                 {
                     if a > 0 {
                         let ms: String = sym(members[a].as_str());
-                        out.push(Decl { key: types::cat3("|", members[a].as_str(), "::"), name: ms.clone(), decl: types::cat4("; ", ms.as_str(), " is declared with ", first.as_str()) });
+                        out.push(Decl { key: types::cat3("|", members[a].as_str(), "::"), name: ms.clone(), decl: types::cat4("; ", ms.as_str(), " is declared with ", first.as_str()), names: Vec::new() });
                     }
                 }
             }
@@ -463,9 +463,9 @@ mod encode_decls {
                 None => {},
                 Some(at) => { for k in 0..all.dts.items[at].ctors.len() invariant 0 <= k && k <= all.dts.items[at].ctors.len(), { for j in 0..all.dts.items[at].ctors[k].fields.len() invariant 0 <= j && j <= all.dts.items[at].ctors[k].fields.len(), { decl.push_str("(declare-fun "); decl.push_str(all.dts.items[at].ctors[k].fields[j].name.as_str()); decl.push_str(" ("); decl.push_str(st.as_str()); decl.push_str(") "); decl.push_str(all.dts.items[at].ctors[k].fields[j].sort.as_str()); decl.push_str(")\n"); } } decl.push_str("(declare-const "); match &all.dts.items[at].arb { None => {}, Some(an) => decl.push_str(an.as_str()), } decl.push_str(" "); decl.push_str(st.as_str()); decl.push_str(")"); },
             }
-            out.push(Decl { key: types::cat3("|", structs[i].as_str(), "::"), name: st, decl: decl });
+            out.push(Decl { key: types::cat3("|", structs[i].as_str(), "::"), name: st, decl: decl, names: Vec::new() });
         }
-        out
+        named_rows(out.as_slice())
     }
 
     #[summary("The default proof context of each definition (stage0 default_contexts, ADR-0095 A1, the rule without the closure over bodies): the spec fns its own clauses, loop invariants, assertions and proof code name, and those its callees' requires and ensures name. A spec fn's body is its definition, not a clause of a proof: only its own contract counts. The clauses a closure was written with are the bodies of its generated pre and post, and they count as the clauses of its call (ADR-0114). When two definitions have one path the later one stands")]
@@ -1107,6 +1107,46 @@ mod encode_decls {
         false
     }
 
+    #[summary("The rows with, for each, the earlier rows whose sort its declaration names: a property of the program, computed once and not for every query (stage0 Dts)")]
+    #[effects(alloc)]
+    fn named_rows(rows: &[Decl]) -> Vec<Decl> {
+        let mut out: Vec<Decl> = Vec::new();
+        for i in 0..rows.len()
+            invariant 0 <= i && i <= rows.len(),
+        {
+            let mut names: Vec<usize> = Vec::new();
+            for j in 0..i
+                invariant 0 <= j && j <= i,
+            {
+                if occurs(rows[i].decl.as_str(), rows[j].name.as_str()) {
+                    names.push(j);
+                }
+            }
+            out.push(Decl { key: rows[i].key.clone(), name: rows[i].name.clone(), decl: rows[i].decl.clone(), names: names });
+        }
+        out
+    }
+
+    #[summary("Whether pat occurs in s (Rust's contains)")]
+    #[effects(pure)]
+    fn occurs(s: &str, pat: &str) -> bool {
+        if pat.len() > s.len() {
+            return false;
+        }
+        let room: usize = s.len() - pat.len();
+        for i in 0..s.len()
+            invariant 0 <= i,
+        {
+            if i > room {
+                return false;
+            }
+            if stands_at(s, i, pat) {
+                return true;
+            }
+        }
+        room == s.len()
+    }
+
     #[summary("The sorts of the leaves of values of the types params, in order (stage0 param_sorts)")]
     #[effects(alloc)]
     fn param_sorts(params: &[ast::TypeKind], tb: &lowered::Tables) -> Vec<String> {
@@ -1514,6 +1554,22 @@ mod encode_decls {
             }
         }
         out
+    }
+
+    #[summary("Whether pat stands at byte i of s")]
+    #[effects(pure)]
+    fn stands_at(s: &str, i: usize, pat: &str) -> bool {
+        if i > s.len() || pat.len() > s.len() - i {
+            return false;
+        }
+        for k in 0..pat.len()
+            invariant 0 <= k && k <= pat.len(),
+        {
+            if s.as_bytes()[i + k] != pat.as_bytes()[k] {
+                return false;
+            }
+        }
+        true
     }
 
     #[summary("One entry of the work list of prepare: the types of an instance's values under its substitution, and the generic calls of the definition's clauses (and, when whole, of its measure and body). A call of a generic spec fn is a new instance, read whole; a call of a generic exec function has its contract read under the substitution of the call. A trait impl's function is also checked against the trait's contract, stated for it. A path without a definition is left alone (stage0 halts there: every such path has one)")]

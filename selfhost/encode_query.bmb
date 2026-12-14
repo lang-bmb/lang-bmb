@@ -1285,10 +1285,11 @@ mod encode_query {
         {
             i = i - 1;
             if i < wanted.len() && wanted[i] {
-                for j in 0..i
-                    invariant 0 <= j && j <= i,
+                for k in 0..dts[i].names.len()
+                    invariant 0 <= k && k <= dts[i].names.len(),
                 {
-                    if j < wanted.len() && has(dts[i].decl.as_str(), dts[j].name.as_str()) {
+                    let j: usize = dts[i].names[k];
+                    if j < wanted.len() {
                         wanted[j] = true;
                     }
                 }
