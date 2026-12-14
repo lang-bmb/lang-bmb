@@ -244,3 +244,4 @@ appears as (a), (b), (c), or as (i), (ii), (iii) where the record already used L
 | [0191](0191-a-model-the-facts-left-out-refute-is-no-counterexample.md) | A model that the facts left out refute is no counterexample | Accepted |
 | [0192](0192-query-slice-answers-for-a-type-declaration.md) | `query slice` answers for a type declaration | Accepted |
 | [0193](0193-the-official-packages-are-headed-for-callers-in-the-languages-models-already-write.md) | The official packages are headed for callers in the languages models already write | Accepted |
+| [0194](0194-a-bounded-run-reports-the-input-on-which-an-undecided-definition-stops.md) | A bounded run reports the input on which an undecided definition stops | Proposed |
