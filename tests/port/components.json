@@ -401,7 +401,7 @@
         "selfhost/toolchain.bmb"
       ],
       "pin": {
-        "stage0": "a2011885fb64c19c0c37e79b209042d3c47009db7a7f9dbf6fa5f43cde3f3a62",
+        "stage0": "a0d1fa49f962f1b163d98ff77938fa113e53da7fcd15fa1bc53b1eec67f6236a",
         "port": "417d58b567e8a7d19056a92980ff422d37d40ea6819688492e53d13aac7c5dd0"
       },
       "ledger": {
@@ -420,7 +420,16 @@
           "Porting found three defects in stage0, fixed on both sides in the same commit. A limit variable set to 0 (`BMB_Z3_RLIMIT`, `BMB_Z3_MEMORY_MB`, `BMB_Z3_BACKSTOP_MS`) raised the limit it may only lower: Z3 reads 0 as no limit for `:rlimit`, `-memory` and `-t`, and `bmb verify` under `BMB_Z3_RLIMIT=0` proved with no limit. A limit lowered below a share's divisor did the same to that share (the probe's hundredth of a limit under 100 was `:rlimit 0`). And a query asked again alone was not counted as its process's first query, so when a later command of it ended that process at the deciding limit, the query was asked a third time in another process (`compiler/tests/gate.rs`)",
           "Reached by no case: the hard limit `-T` (660 seconds; Z3 prints `timeout` and ends, which `check_sat` reads as an unexpected response), a `wait` that fails, a read of the solver's output that fails for a reason of the system, and a `PATH` that is not UTF-8 (stage0 compares its bytes, the port reads it as no `PATH`, so two such values are one to the port, which keeps a passed check where stage0 checks again)"
         ]
-      }
+      },
+      "stage0_only": [
+        {
+          "stage0_before": "a2011885fb64c19c0c37e79b209042d3c47009db7a7f9dbf6fa5f43cde3f3a62",
+          "stage0_after": "a0d1fa49f962f1b163d98ff77938fa113e53da7fcd15fa1bc53b1eec67f6236a",
+          "port_before": "417d58b567e8a7d19056a92980ff422d37d40ea6819688492e53d13aac7c5dd0",
+          "port_after": "417d58b567e8a7d19056a92980ff422d37d40ea6819688492e53d13aac7c5dd0",
+          "reason": "smt.rs: split_commands and Canon::forward scan bytes and copy runs; the text they give is the same bytes (a unit test compares them with the character scans), so the port's canonical text already matches"
+        }
+      ]
     },
     {
       "id": "C8",

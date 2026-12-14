@@ -81,49 +81,48 @@ impl Canon {
     /// `text` with its quoted symbols in canonical form, numbering new ones.
     pub fn forward(&mut self, text: &str) -> String {
         let mut out = String::with_capacity(text.len());
-        let mut chars = text.chars().peekable();
-        while let Some(c) = chars.next() {
-            match c {
-                '|' => {
-                    let mut sym = String::from("|");
-                    for d in chars.by_ref() {
-                        sym.push(d);
-                        if d == '|' {
-                            break;
-                        }
-                    }
-                    match self.fwd.get(&sym) {
+        self.forward_into(text, &mut out);
+        out
+    }
+
+    /// `forward(text)` added to `out`. The text between symbols is copied
+    /// in runs: every delimiter is one ASCII byte, so a run ends on a
+    /// character boundary.
+    fn forward_into(&mut self, text: &str, out: &mut String) {
+        let b = text.as_bytes();
+        // Up to and including the next `stop` after `from`, or the end.
+        let through = |from: usize, stop: u8| {
+            b[from..]
+                .iter()
+                .position(|&c| c == stop)
+                .map_or(b.len(), |k| from + k + 1)
+        };
+        // `plain..i` is text read and not yet copied.
+        let (mut plain, mut i) = (0, 0);
+        while i < b.len() {
+            match b[i] {
+                b'|' => {
+                    out.push_str(&text[plain..i]);
+                    let end = through(i + 1, b'|');
+                    let sym = &text[i..end];
+                    match self.fwd.get(sym) {
                         Some(canon) => out.push_str(canon),
                         None => {
                             let canon = format!("|${}|", self.names.len());
                             out.push_str(&canon);
-                            self.fwd.insert(sym.clone(), canon);
-                            self.names.push(sym);
+                            self.fwd.insert(sym.to_string(), canon);
+                            self.names.push(sym.to_string());
                         }
                     }
+                    i = end;
+                    plain = end;
                 }
-                '"' => {
-                    out.push(c);
-                    for d in chars.by_ref() {
-                        out.push(d);
-                        if d == '"' {
-                            break;
-                        }
-                    }
-                }
-                ';' => {
-                    out.push(c);
-                    for d in chars.by_ref() {
-                        out.push(d);
-                        if d == '\n' {
-                            break;
-                        }
-                    }
-                }
-                _ => out.push(c),
+                b'"' => i = through(i + 1, b'"'),
+                b';' => i = through(i + 1, b'\n'),
+                _ => i += 1,
             }
         }
-        out
+        out.push_str(&text[plain..]);
     }
 
     /// `text` from the solver with canonical symbols named as in the program,
@@ -215,11 +214,14 @@ fn quote(name: &str) -> String {
 /// solver), with canonical symbols. The proof cache key's input.
 pub fn canonical(text: &str) -> String {
     let mut canon = Canon::default();
-    split_commands(text)
-        .iter()
-        .map(|cmd| canon.forward(cmd))
-        .collect::<Vec<_>>()
-        .join("\n")
+    let mut out = String::with_capacity(text.len());
+    for (k, cmd) in command_spans(text).into_iter().enumerate() {
+        if k > 0 {
+            out.push('\n');
+        }
+        canon.forward_into(cmd, &mut out);
+    }
+    out
 }
 
 /// A script of queries that each start with `(reset)` (`--emit-smt`), each
@@ -893,27 +895,41 @@ fn truncate(s: &str, n: usize) -> String {
 
 /// Splits SMT-LIB text into top-level commands (respecting `|..|` and strings).
 pub fn split_commands(text: &str) -> Vec<String> {
+    command_spans(text).into_iter().map(String::from).collect()
+}
+
+/// The commands of `text` (`split_commands`) as slices of it: a command is
+/// the text from a `(` outside any command to the `)` that closes it.
+/// Every delimiter is one ASCII byte, so a slice ends on a character
+/// boundary.
+fn command_spans(text: &str) -> Vec<&str> {
+    let b = text.as_bytes();
     let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut depth = 0i64;
-    let (mut in_bar, mut in_str) = (false, false);
-    for c in text.chars() {
-        if depth == 0 && c != '(' && !in_bar && !in_str {
-            continue;
-        }
-        cur.push(c);
-        match c {
-            '|' if !in_str => in_bar = !in_bar,
-            '"' if !in_bar => in_str = !in_str,
-            '(' if !in_bar && !in_str => depth += 1,
-            ')' if !in_bar && !in_str => {
-                depth -= 1;
-                if depth == 0 {
-                    out.push(std::mem::take(&mut cur));
+    let mut i = 0;
+    while let Some(open) = b[i..].iter().position(|&c| c == b'(') {
+        let start = i + open;
+        let mut depth = 0i64;
+        let (mut in_bar, mut in_str) = (false, false);
+        let mut end = None;
+        for (j, &c) in b.iter().enumerate().skip(start) {
+            match c {
+                b'|' if !in_str => in_bar = !in_bar,
+                b'"' if !in_bar => in_str = !in_str,
+                b'(' if !in_bar && !in_str => depth += 1,
+                b')' if !in_bar && !in_str => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(j + 1);
+                        break;
+                    }
                 }
+                _ => {}
             }
-            _ => {}
         }
+        // A command that never closes is not a command.
+        let Some(end) = end else { break };
+        out.push(&text[start..end]);
+        i = end;
     }
     out
 }
@@ -1248,6 +1264,98 @@ mod tests {
         let mut r = stand_in("read c; echo success; read c; echo success");
         assert_eq!(r.ask("(reset)").unwrap(), "success");
         assert_eq!(r.exit().unwrap().code(), Some(0));
+    }
+
+    /// `split_commands` and `Canon::forward` one character at a time, as
+    /// they were first written: what the byte scans must agree with.
+    fn split_by_chars(text: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut cur = String::new();
+        let mut depth = 0i64;
+        let (mut in_bar, mut in_str) = (false, false);
+        for c in text.chars() {
+            if depth == 0 && c != '(' && !in_bar && !in_str {
+                continue;
+            }
+            cur.push(c);
+            match c {
+                '|' if !in_str => in_bar = !in_bar,
+                '"' if !in_bar => in_str = !in_str,
+                '(' if !in_bar && !in_str => depth += 1,
+                ')' if !in_bar && !in_str => {
+                    depth -= 1;
+                    if depth == 0 {
+                        out.push(std::mem::take(&mut cur));
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    fn forward_by_chars(fwd: &mut Vec<String>, text: &str) -> String {
+        let mut out = String::new();
+        let mut chars = text.chars();
+        while let Some(c) = chars.next() {
+            let until = |chars: &mut std::str::Chars, stop: char| {
+                let mut s = String::from(c);
+                for d in chars.by_ref() {
+                    s.push(d);
+                    if d == stop {
+                        break;
+                    }
+                }
+                s
+            };
+            match c {
+                '|' => {
+                    let sym = until(&mut chars, '|');
+                    let k = fwd.iter().position(|s| *s == sym).unwrap_or_else(|| {
+                        fwd.push(sym);
+                        fwd.len() - 1
+                    });
+                    out.push_str(&format!("|${k}|"));
+                }
+                '"' => out.push_str(&until(&mut chars, '"')),
+                ';' => out.push_str(&until(&mut chars, '\n')),
+                _ => out.push(c),
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn byte_scans_agree_with_the_character_scans() {
+        let texts = [
+            "",
+            "x",
+            "(a (b))\n(c |x)y|) \"(\"",
+            "(a |b|) junk |c| (d |b| |e|)",
+            "(assert (= |\u{e9}\u{4e2d}| |x|)) ; |c| (\n(echo \"|\u{e9}| ; (\") (f |x| |\u{e9}\u{4e2d}|)",
+            "(a \"s|\" |b\"| ; c |b\"|\n |d|) (e ; |d| \"\n |d|)",
+            "(a |open",
+            "(a \"open |b|",
+            "(a ; open |b|",
+            "(a (b) |c|",
+            ") |x| (a |x|) ) (b)",
+            "(a |x|)\n(b |y| |x|)\n\n(c |z| \u{e9}|\u{e9}|\u{1f600})",
+        ];
+        for text in texts {
+            let cmds = split_by_chars(text);
+            assert_eq!(split_commands(text), cmds, "{text:?}");
+            let mut fwd = Vec::new();
+            let want: Vec<String> = cmds.iter().map(|c| forward_by_chars(&mut fwd, c)).collect();
+            assert_eq!(canonical(text), want.join("\n"), "{text:?}");
+            let mut canon = Canon::default();
+            let mut fwd = Vec::new();
+            assert_eq!(
+                canon.forward(text),
+                forward_by_chars(&mut fwd, text),
+                "{text:?}"
+            );
+            assert_eq!(canon.legend(), fwd.as_slice(), "{text:?}");
+        }
     }
 
     #[test]
