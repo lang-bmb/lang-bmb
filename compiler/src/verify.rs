@@ -9525,10 +9525,11 @@ fn declared_in(answered: &str, line: &str) -> bool {
 }
 
 /// The model of a failed obligation with the constants its query left out
-/// (`read_only`), and the query text the solver then holds: they are
-/// declared after the answer with the facts of their own (`left_out`,
-/// after the declarations and definitions `more` those need), so a
-/// counterexample shows whole inputs with values their types allow. When
+/// (`read_only`), and the query text the solver then holds: the answered
+/// text is asked again from a `(reset)` with them declared and the facts
+/// of their own (`left_out`, after the declarations and definitions `more`
+/// those need), so a counterexample shows whole inputs with values their
+/// types allow. When
 /// the solver does not decide those facts, the constants are declared
 /// without them. `candidate`: the answer was `unknown`, and so may this
 /// one be.
@@ -9548,10 +9549,16 @@ fn whole_model(
     if left_out.is_empty() {
         return (answered.to_string(), false);
     }
-    // At the limit of a full query: the answer may have come at the
-    // probe's share, which the facts left out need not fit in.
+    // Asked from the start, not after the answer: a second `check-sat` on
+    // the state the first one left is not held by the rlimit (a query
+    // answered in 0.05 s ran to the process's hard limit when asked on),
+    // and the same text after a `(reset)` is. At the limit of a full
+    // query: the answer may have come at the probe's share, which the
+    // facts left out need not fit in.
     let a = sol
-        .run(&format!("(set-option :rlimit {})", smt::query_rlimit()))
+        .run("(reset)")
+        .and_then(|_| sol.run(answered))
+        .and_then(|_| sol.run(&format!("(set-option :rlimit {})", smt::query_rlimit())))
         .and_then(|_| sol.run(more))
         .and_then(|_| sol.run(left_out))
         .and_then(|_| sol.check_sat());

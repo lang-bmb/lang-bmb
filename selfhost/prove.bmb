@@ -1331,7 +1331,7 @@ mod prove {
         lexer::cut(s, a, b)
     }
 
-    #[summary("The model of a failed obligation with the constants its query left out, and the query text the solver then holds (the whole closure of stage0 verify_pass over whole_model, ADR-0164): after the answer, the declarations and definitions the facts left out need and the answered text lacks, then the declarations left out with their facts (and more, the bounds of a bounded search), so that a counterexample shows whole inputs with values their types allow. When the solver does not decide those facts, the query is asked again with the constants declared and no fact of theirs. With decide, refuted says that the facts cannot hold with the model (unsat, ADR-0191): the text asked is then the whole query, so the obligation holds, and the solver is left without a model. The facts are asked at query, the limit of a full query: the answer may have come at the probe's share. candidate: the answer was unknown, and so may this one be")]
+    #[summary("The model of a failed obligation with the constants its query left out, and the query text the solver then holds (the whole closure of stage0 verify_pass over whole_model, ADR-0164): the answered text asked again from a reset, with the declarations and definitions the facts left out need and the answered text lacks, then the declarations left out with their facts (and more, the bounds of a bounded search), so that a counterexample shows whole inputs with values their types allow. When the solver does not decide those facts, the query is asked again with the constants declared and no fact of theirs. With decide, refuted says that the facts cannot hold with the model (unsat, ADR-0191): the text asked is then the whole query, so the obligation holds, and the solver is left without a model. The facts are asked at query, the limit of a full query: the answer may have come at the probe's share. candidate: the answer was unknown, and so may this one be")]
     #[effects(alloc, io, nondet)]
     fn whole(sol: &mut solver::Solver, cx: &encode_query::Ctx, pg: &encode_spec::Prog, pl: &encode_query::Plan, answered: &str, more: &str, candidate: bool, decide: bool, query: u64) -> Whole {
         if pl.left_out.len() == 0 {
@@ -1351,10 +1351,12 @@ mod prove {
             }
         }
         let extra: String = encode_terms::join(kept.as_slice(), "\n");
-        let a: Ans = match solver::run(sol, types::cat3("(set-option :rlimit ", encode_terms::dec(query).as_str(), ")").as_str()) {
-            Ok(u0) => { match solver::run(sol, extra.as_str()) { Ok(u) => { match solver::run(sol, lo.as_str()) { Ok(u2) => ans_of(solver::check_sat(sol)), Err(e2) => Ans { kind: 3, text: e2 }, } }, Err(e) => Ans { kind: 3, text: e }, } },
-            Err(e0) => Ans { kind: 3, text: e0 },
-        };
+        let mut whole_parts: Vec<String> = Vec::new();
+        whole_parts.push(String::from(answered));
+        whole_parts.push(types::cat3("(set-option :rlimit ", encode_terms::dec(query).as_str(), ")"));
+        whole_parts.push(extra.clone());
+        whole_parts.push(lo.clone());
+        let a: Ans = asked(sol, whole_parts.as_slice());
         if a.kind == 1 || candidate && a.kind == 2 {
             return Whole { text: types::cat5(answered, "\n", extra.as_str(), "\n", lo.as_str()), refuted: false };
         }

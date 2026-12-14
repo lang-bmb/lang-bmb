@@ -1,5 +1,5 @@
 {"code":"E0810","severity":"error","message":"assertion may not hold in `g::bad_elem`; counterexample: v = 0","file":"fail/scalar_refs.bmb","line":14,"col":9,"end_line":14,"end_col":28}
-{"code":"E0810","severity":"error","message":"assertion may not hold in `g::bad_field`; counterexample: acc0 = Acc { total: -1, other: 0 }","file":"fail/scalar_refs.bmb","line":21,"col":9,"end_line":21,"end_col":41}
+{"code":"E0810","severity":"error","message":"assertion may not hold in `g::bad_field`; counterexample: acc0 = Acc { total: 0, other: 0 }","file":"fail/scalar_refs.bmb","line":21,"col":9,"end_line":21,"end_col":41}
 {"code":"E0810","severity":"error","message":"assertion may not hold in `g::bad_local`; counterexample: a0 = 0","file":"fail/scalar_refs.bmb","line":28,"col":9,"end_line":28,"end_col":25}
 {"def":"g::any","status":"verified","obligations":0,"failed":0,"rlimit":0,"rlimit_max":0}
 {"def":"g::bad_elem","status":"failed","obligations":2,"failed":1,"rlimit":668,"rlimit_max":554}
