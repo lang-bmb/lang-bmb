@@ -13,8 +13,29 @@ pub mod trap;
 pub fn bmb() -> &'static str {
     static BIN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     BIN.get_or_init(|| {
+        no_crash_reports();
         std::env::var("BMB_UNDER_TEST").unwrap_or_else(|_| env!("CARGO_BIN_EXE_bmb").to_string())
     })
+}
+
+/// Keeps the machine's crash reporter away from the programs the tests
+/// run. A check that fails ends a compiled program by a trap, a signal
+/// that dumps core, and the fuzzers run thousands of such programs on
+/// purpose. Where the kernel hands a core to a program (`core_pattern`
+/// with a pipe, as Ubuntu's `apport`), every one of them starts a
+/// reporter that outlives it: on the nightly runner hundreds stood at
+/// once and a seed of three seconds took ten minutes. A core limit of
+/// one byte is the value at which the kernel starts no such program; it
+/// is set on this test process (`prlimit`, where the machine has it) and
+/// every process it starts has it from there. The signal a program ends
+/// by is the same.
+fn no_crash_reports() {
+    let me = std::process::id().to_string();
+    let _ = std::process::Command::new("prlimit")
+        .args(["--pid", &me, "--core=1:1"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
 }
 
 /// Whether a soundness fuzzer's run is one whose statistics must show
@@ -40,6 +61,7 @@ pub struct SeedClock {
 
 impl SeedClock {
     pub fn start() -> SeedClock {
+        let _ = bmb();
         SeedClock {
             started: std::time::Instant::now(),
             cpu: cpu_times(),
