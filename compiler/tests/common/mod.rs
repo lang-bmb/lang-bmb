@@ -25,3 +25,65 @@ pub fn bmb() -> &'static str {
 pub fn coverage_expected() -> bool {
     std::env::var("BMB_SOUND_SEED").is_err() || std::env::var("BMB_SOUND_ITERS").is_ok()
 }
+
+/// The clock of one fuzzing seed. A seed that takes long either holds a
+/// query the solver does not stop on, or ran while the machine was slow;
+/// the two are told apart by what the machine did meanwhile, so a seed
+/// over thirty seconds is reported with the machine's load and the share
+/// of processor time it gave to work and had taken from it (Linux's
+/// `/proc/loadavg` and `/proc/stat`; elsewhere the seed's time alone).
+pub struct SeedClock {
+    started: std::time::Instant,
+    cpu: Option<[u64; 3]>,
+}
+
+impl SeedClock {
+    pub fn start() -> SeedClock {
+        SeedClock {
+            started: std::time::Instant::now(),
+            cpu: cpu_times(),
+        }
+    }
+
+    /// `seed N: TIME`, with the machine's state after it for a long seed.
+    pub fn line(&self, seed: u64) -> String {
+        let took = self.started.elapsed();
+        let mut line = format!("seed {seed}: {took:?}");
+        if took.as_secs() < 30 {
+            return line;
+        }
+        if let (Some(a), Some(b)) = (self.cpu, cpu_times()) {
+            let total = b[0].saturating_sub(a[0]).max(1);
+            let busy = b[1].saturating_sub(a[1]);
+            let stolen = b[2].saturating_sub(a[2]);
+            let load = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
+            let load: Vec<&str> = load.split_whitespace().take(3).collect();
+            line.push_str(&format!(
+                " (machine: busy {}%, stolen {}% of all processors, load {})",
+                busy * 100 / total,
+                stolen * 100 / total,
+                load.join(" ")
+            ));
+        }
+        line
+    }
+}
+
+/// The processor time of the whole machine so far, in ticks: all of it,
+/// the part spent working (everything but idle and waiting for I/O), and
+/// the part a hypervisor took.
+fn cpu_times() -> Option<[u64; 3]> {
+    let stat = std::fs::read_to_string("/proc/stat").ok()?;
+    let fields: Vec<u64> = stat
+        .lines()
+        .next()?
+        .split_whitespace()
+        .skip(1)
+        .filter_map(|f| f.parse().ok())
+        .collect();
+    if fields.len() < 8 {
+        return None;
+    }
+    let total: u64 = fields[..8].iter().sum();
+    Some([total, total - fields[3] - fields[4], fields[7]])
+}

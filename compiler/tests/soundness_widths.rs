@@ -1330,9 +1330,9 @@ fn widths_and_bit_operations_agree_with_the_interpreter() {
     fs::create_dir_all(&dir).unwrap();
     let mut stats = Stats::default();
     for seed in start..start + iters {
-        let t = std::time::Instant::now();
+        let t = common::SeedClock::start();
         batch(seed, &mut stats, &dir);
-        eprintln!("seed {seed}: {:?}", t.elapsed());
+        eprintln!("{}", t.line(seed));
     }
     let _ = fs::remove_dir_all(&dir);
     let widths = ALL

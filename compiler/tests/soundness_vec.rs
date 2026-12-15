@@ -653,9 +653,9 @@ fn vec_proofs_counterexamples_builds_and_frees_agree_with_the_interpreter() {
     let checker = addr_check(&dir);
     let mut stats = Stats::default();
     for seed in start..start + iters {
-        let t = std::time::Instant::now();
+        let t = common::SeedClock::start();
         batch(seed, &mut stats, &dir, checker);
-        eprintln!("seed {seed}: {:?}", t.elapsed());
+        eprintln!("{}", t.line(seed));
     }
     let _ = fs::remove_dir_all(&dir);
     eprintln!(
