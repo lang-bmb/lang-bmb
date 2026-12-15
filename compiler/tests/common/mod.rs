@@ -30,8 +30,9 @@ pub fn coverage_expected() -> bool {
 /// query the solver does not stop on, or ran while the machine was slow;
 /// the two are told apart by what the machine did meanwhile, so a seed
 /// over thirty seconds is reported with the machine's load and the share
-/// of processor time it gave to work and had taken from it (Linux's
-/// `/proc/loadavg` and `/proc/stat`; elsewhere the seed's time alone).
+/// of processor time it gave to work and had taken from it, and with the
+/// processes it then held (Linux's `/proc`; elsewhere the seed's time
+/// alone).
 pub struct SeedClock {
     started: std::time::Instant,
     cpu: Option<[u64; 3]>,
@@ -59,14 +60,50 @@ impl SeedClock {
             let load = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
             let load: Vec<&str> = load.split_whitespace().take(3).collect();
             line.push_str(&format!(
-                " (machine: busy {}%, stolen {}% of all processors, load {})",
+                " (machine: busy {}%, stolen {}% of all processors, load {}; processes: {})",
                 busy * 100 / total,
                 stolen * 100 / total,
-                load.join(" ")
+                load.join(" "),
+                processes()
             ));
         }
         line
     }
+}
+
+/// The processes of the machine now: how many, and the four commonest
+/// command names with their counts. A load far above the processor count
+/// names its cause here.
+fn processes() -> String {
+    let mut names: Vec<String> = Vec::new();
+    if let Ok(dir) = std::fs::read_dir("/proc") {
+        for entry in dir.flatten() {
+            let name = entry.file_name();
+            let Some(pid) = name.to_str() else { continue };
+            if !pid.bytes().all(|b| b.is_ascii_digit()) {
+                continue;
+            }
+            if let Ok(comm) = std::fs::read_to_string(entry.path().join("comm")) {
+                names.push(comm.trim().to_string());
+            }
+        }
+    }
+    let all = names.len();
+    names.sort();
+    let mut counts: Vec<(usize, String)> = Vec::new();
+    for name in names {
+        match counts.last_mut() {
+            Some((n, last)) if *last == name => *n += 1,
+            _ => counts.push((1, name)),
+        }
+    }
+    counts.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    let top: Vec<String> = counts
+        .iter()
+        .take(4)
+        .map(|(n, name)| format!("{name} {n}"))
+        .collect();
+    format!("{all}, most {}", top.join(", "))
 }
 
 /// The processor time of the whole machine so far, in ticks: all of it,
