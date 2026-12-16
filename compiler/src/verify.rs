@@ -1572,6 +1572,10 @@ pub fn store_val(elem: &Val, i: &str, v: &Val) -> Val {
             elem: Box::new(store_val(elem, i, x)),
             len: store_len(len, i, xl),
         },
+        // The value of an expression that does not end (`return`, `break`,
+        // `continue`: the checker gives it the type `!`, which fits any
+        // element): what follows is dead, and the elements stay as they are.
+        (e, Val::Unit) => e.clone(),
         (e, v) => panic!("element {v:?} does not match {e:?}"),
     }
 }
@@ -3573,9 +3577,15 @@ pub fn bytes_val(i: IntTy, le: bool, a: &str, spec: bool) -> Val {
 /// `from_be_bytes`/`from_le_bytes` of the byte array value `v`. Of the
 /// bytes of a value `a` in the same order and width, the image of `a` in
 /// `i` (ADR-0157; checked by `tests/lemmas.rs`).
+///
+/// The unit value for the unit value: the argument is an expression that
+/// does not end (`u64::from_le_bytes(return b)`: its type `!` fits the
+/// array), and what follows is dead.
 pub fn from_bytes_val(i: IntTy, le: bool, v: &Val) -> Val {
-    let Val::A { elems, .. } = v else {
-        panic!("bytes of a non-array {v:?}")
+    let elems = match v {
+        Val::A { elems, .. } => elems,
+        Val::Unit => return Val::Unit,
+        v => panic!("bytes of a non-array {v:?}"),
     };
     match bytes_source(i, le, elems) {
         Some(a) => Val::S(wrap_int(i, &a)),

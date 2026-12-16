@@ -300,8 +300,8 @@
         "selfhost/examples.bmb"
       ],
       "pin": {
-        "stage0": "9b3e71d2969a88d19c831c013064db5fc523f3788d7cf6507bef282958426a70",
-        "port": "918c1fc32f8fdca19ab00fb0b5851d11ffad4252aac12bf1d9664979991375a0"
+        "stage0": "4896d572c40efc6f3d8615a5f5c96c9d66d81bda173b8af7fee7645a7c066c70",
+        "port": "c600452549c85a0ff6bd4041565f3131d32fafdca8eb94b5de03aac88563d34c"
       },
       "ledger": {
         "session_tokens": null,
@@ -399,6 +399,13 @@
           "port_before": "918c1fc32f8fdca19ab00fb0b5851d11ffad4252aac12bf1d9664979991375a0",
           "port_after": "918c1fc32f8fdca19ab00fb0b5851d11ffad4252aac12bf1d9664979991375a0",
           "reason": "the port already searches for hidden spec fns only where a diagnostic names them (prove.bmb): this change makes stage0 do the same"
+        },
+        {
+          "stage0_before": "9b3e71d2969a88d19c831c013064db5fc523f3788d7cf6507bef282958426a70",
+          "stage0_after": "4896d572c40efc6f3d8615a5f5c96c9d66d81bda173b8af7fee7645a7c066c70",
+          "port_before": "918c1fc32f8fdca19ab00fb0b5851d11ffad4252aac12bf1d9664979991375a0",
+          "port_after": "c600452549c85a0ff6bd4041565f3131d32fafdca8eb94b5de03aac88563d34c",
+          "reason": "the port already answers a diverging argument (return, break) where an array or an element is expected: its from_bytes_val, store_val, from_bytes and init_copy go on with what follows as dead, where stage0 panicked; stage0 now does the same (tests/verify/pass/diverging_arguments.bmb, compared by the verify and build-emit cases)"
         }
       ]
     },
@@ -460,8 +467,8 @@
         "selfhost/codegen_text.bmb"
       ],
       "pin": {
-        "stage0": "38f24022f64bde2bbb6b37400807f8e7de40eb6561db940dbe4a647c6c9433c2",
-        "port": "ef7aec322e4452cd7d787fa25d97583c0719cb88e9d72a7beb838bfeffb5060e"
+        "stage0": "1166d6e72b18c00df6ad0e3e9656b0e247f02470b39e5be058188dd17febc3fd",
+        "port": "6becaab73313aa49c62b2da1381a570889049e422f60ce3910aff03f60c0e14f"
       },
       "ledger": {
         "session_tokens": null,
@@ -493,6 +500,13 @@
           "port_before": "ef7aec322e4452cd7d787fa25d97583c0719cb88e9d72a7beb838bfeffb5060e",
           "port_after": "ef7aec322e4452cd7d787fa25d97583c0719cb88e9d72a7beb838bfeffb5060e",
           "reason": "a definition's proved obligations are found by a range over a place-ordered set instead of a scan of all of them; the port already searches sorted keys (usable_in); output byte-identical"
+        },
+        {
+          "stage0_before": "38f24022f64bde2bbb6b37400807f8e7de40eb6561db940dbe4a647c6c9433c2",
+          "stage0_after": "1166d6e72b18c00df6ad0e3e9656b0e247f02470b39e5be058188dd17febc3fd",
+          "port_before": "ef7aec322e4452cd7d787fa25d97583c0719cb88e9d72a7beb838bfeffb5060e",
+          "port_after": "6becaab73313aa49c62b2da1381a570889049e422f60ce3910aff03f60c0e14f",
+          "reason": "the port already answers a diverging argument (return, break) where an array or an element is expected: its from_bytes_val, store_val, from_bytes and init_copy go on with what follows as dead, where stage0 panicked; stage0 now does the same (tests/verify/pass/diverging_arguments.bmb, compared by the verify and build-emit cases)"
         }
       ]
     },

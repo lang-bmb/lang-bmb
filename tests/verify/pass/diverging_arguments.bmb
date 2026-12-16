@@ -1,0 +1,104 @@
+#[summary("Expressions that do not end (return, break) where a value with parts is expected: the argument of from_le_bytes and from_be_bytes, an element of an array literal, the element pushed to a Vec, the right side of an assignment to an element, the value an array local starts with or is assigned. The checker gives them the type that fits any, and the proof goes on with what follows as dead")]
+mod dva {
+    struct Pair { x: u64, y: [u8; 4] }
+
+    #[effects(pure)]
+    fn assigned(b: [[u8; 4]; 2]) -> (r: u8)
+        ensures r == b[1][0],
+    {
+        let mut c: [[u8; 4]; 2] = b;
+        c[0] = return b[1][0];
+        c[0][0]
+    }
+
+    #[effects(pure)]
+    fn broken(b: [u8; 8]) -> (r: u64)
+        ensures r == 0,
+    {
+        let mut k: usize = 0;
+        let mut acc: u64 = 0;
+        while k < 4
+            invariant k <= 4, acc == 0,
+            decreases 4 - k,
+        {
+            acc = u64::from_le_bytes(break);
+            k = k + 1;
+        }
+        acc
+    }
+
+    #[effects(pure)]
+    fn bytes_of_return(b: [u8; 8]) -> (r: [u8; 8])
+        ensures r[0] == b[0],
+    {
+        u64::from_le_bytes(return b).to_le_bytes()
+    }
+
+    #[effects(pure)]
+    fn element_of_literal(b: [u8; 4]) -> (r: u8)
+        ensures r == b[1],
+    {
+        let q: [[u8; 4]; 2] = [b, return b[1]];
+        q[1][0]
+    }
+
+    #[effects(pure)]
+    fn first_element(b: [u8; 4]) -> (r: u8)
+        ensures r == 1,
+    {
+        let q: [[u8; 4]; 2] = [return 1, b];
+        q[1][0]
+    }
+
+    #[effects(pure)]
+    fn local_assigned(b: [u8; 8]) -> (r: u8)
+        ensures r == b[1],
+    {
+        let mut c: [u8; 8] = b;
+        c = return b[1];
+        c[0]
+    }
+
+    #[effects(pure)]
+    fn local_from_return(b: [u8; 8]) -> (r: u8)
+        ensures r == b[0],
+    {
+        let c: [u8; 8] = return b[0];
+        c[0]
+    }
+
+    #[effects(alloc)]
+    fn pushed(b: u8) -> (r: u8)
+        ensures r == b,
+    {
+        let mut v: Vec<u8> = Vec::new();
+        v.push(return b);
+        0
+    }
+
+    spec fn read(b: [u8; 8]) -> u64 {
+        u64::from_le_bytes(b)
+    }
+
+    #[effects(pure)]
+    fn read_once(b: [u8; 8]) -> (r: u64)
+        ensures r == read(b),
+    {
+        u64::from_le_bytes(return u64::from_le_bytes(b))
+    }
+
+    #[effects(pure)]
+    fn struct_element(p: Pair) -> (r: u64)
+        ensures r == p.x,
+    {
+        let q: [Pair; 2] = [p, return p.x];
+        q[0].x
+    }
+
+    #[effects(pure)]
+    fn value_of_return(b: [u8; 8]) -> (r: i64)
+        ensures r == 7,
+    {
+        i64::from_be_bytes(return 7)
+    }
+}

@@ -2123,8 +2123,12 @@ impl<'p> Gen<'p> {
             // sign extension of its `w` bits.
             ExprKind::Call { path, args, .. } if crate::check::from_bytes_call(path).is_some() => {
                 let (i, le) = crate::check::from_bytes_call(path).expect("a byte conversion");
-                let CVal::Arr { ptr, .. } = self.expr(&args[0]) else {
-                    unreachable!("bytes are an array")
+                let ptr = match self.expr(&args[0]) {
+                    CVal::Arr { ptr, .. } => ptr,
+                    // The argument does not finish (`return`): neither
+                    // does the conversion.
+                    CVal::Never => return CVal::Never,
+                    _ => unreachable!("bytes are an array"),
                 };
                 let (w, n) = (i.bits(), i.bits() / 8);
                 let mut acc = "0".to_string();
@@ -3460,13 +3464,19 @@ impl<'p> Gen<'p> {
             }
             _ => {
                 // Copy from another array value.
-                let CVal::Arr { ptr: src, len } = self.expr(e) else {
-                    unreachable!()
-                };
-                let bytes = len.parse::<u64>().unwrap_or(0) * width(elem);
-                self.emit(format!(
-                    "call void @llvm.memcpy.p0.p0.i64(ptr {ptr}, ptr {src}, i64 {bytes}, i1 false)"
-                ));
+                match self.expr(e) {
+                    CVal::Arr { ptr: src, len } => {
+                        let bytes = len.parse::<u64>().unwrap_or(0) * width(elem);
+                        self.emit(format!(
+                            "call void @llvm.memcpy.p0.p0.i64(ptr {ptr}, ptr {src}, i64 {bytes}, i1 false)"
+                        ));
+                    }
+                    // An expression that does not finish (`return`, or a
+                    // block that ends with one): nothing is copied, and the
+                    // code after it is unreachable.
+                    CVal::Never | CVal::Unit => {}
+                    _ => unreachable!("an array filled from an array"),
+                }
             }
         }
     }
