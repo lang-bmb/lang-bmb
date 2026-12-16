@@ -41,7 +41,7 @@ What this adds up to: the results a proof gate over definitions produces are sho
 
 | Goal | State |
 | --- | --- |
-| G1 Trust in the verdict | 0 known unfixed violations. Eleven soundness defects found and fixed so far (three by fuzzers, five by use, two by audits, one by reading the code); 17 soundness fuzzers run in the gate, and two checks of what a narrowed query or a proof key leaves out (ADR-0166) |
+| G1 Trust in the verdict | 0 known unfixed violations. Fourteen soundness defects found and fixed so far (three by fuzzers, five by use, five by audits, one by reading the code; the last five were in the proof key, ADR-0165, ADR-0172 and ADR-0174); 17 soundness fuzzers run in the gate, and two checks of what a narrowed query or a proof key leaves out (ADR-0166) |
 | G2 First-attempt correctness | Depends on the model. Ported Verus tasks: sonnet BMB 44/45, Verus 43/45; qwen BMB 14/45, Verus 15/45 |
 | G3 Specification quality | qwen 126/186 hidden mutants rejected (67.7%), below the 90% target |
 | G4 Navigation at scale | Met with sonnet at 10,000 definitions: 0.087 times the tokens of file tools at equal accuracy (27/27). Not met with qwen (1.39 to 3.07 times: responses overflow its context) |
