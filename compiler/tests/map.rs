@@ -246,6 +246,31 @@ fn duplicates_groups_equal_bodies_across_names_and_units() {
     );
 }
 
+/// A library file given as a file of the program is read under two paths
+/// (`num::f` and, through the file that names it, `std::num::f`): that is
+/// one definition, not a group of two.
+#[test]
+fn duplicates_does_not_pair_a_library_file_with_itself() {
+    let lib = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../lib/std");
+    let read = |n: &str| (n.to_string(), std::fs::read_to_string(lib.join(n)).unwrap());
+    let out = run(
+        &[read("num.bmb"), read("json.bmb")],
+        &["query", "duplicates"],
+    );
+    // Pairs stay (`json::at` and the `at` of a unit the library file
+    // names); no row holds a path and the same path under `std::`.
+    let rows: Vec<&str> = out.lines().filter(|r| r.contains("\"defs\":[")).collect();
+    assert!(!rows.is_empty(), "{out}");
+    for row in rows {
+        let defs = row.split("\"defs\":[").nth(1).unwrap();
+        let defs: Vec<&str> = defs.trim_end_matches("]}").split(',').collect();
+        for d in &defs {
+            let twin = format!("\"std::{}", d.trim_start_matches('"'));
+            assert!(!defs.contains(&twin.as_str()), "{row}");
+        }
+    }
+}
+
 /// The alpha-equivalence corpus (`tests/duplicates/*.bmb`, ADR-0059 §6):
 /// definitions that differ only in parameter, local, label, field or
 /// definition names, recursive and mutually recursive ones and callers of

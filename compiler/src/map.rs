@@ -2265,6 +2265,10 @@ impl<'p> Model<'p> {
         let mut rows = Vec::new();
         let mut dup_defs = 0;
         for (hash, (mut defs, in_scope)) in groups {
+            // A library file given as a file of the program is read twice,
+            // as its unit and as the library's (`std::`): one definition.
+            let twins: Vec<String> = defs.iter().map(|p| format!("std::{p}")).collect();
+            defs.retain(|p| !twins.contains(p));
             if defs.len() < 2 || !in_scope {
                 continue;
             }

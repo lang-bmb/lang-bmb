@@ -463,7 +463,7 @@ mod query {
         {
             match groups.nth(g) {
                 None => {},
-                Some(ga) => { let hash: String = groups.key(g); if groups.items[ga].len() >= 2 && inside.has(hash.as_str()) { rows = rows.saturating_add(1); dup_defs = dup_defs.saturating_add(groups.items[ga].len()); out.push_str("{\"hash\":"); std::json::push_string(&mut out, hash.as_str()); out.push_str(",\"defs\":"); map::push_strs(&mut out, decls::sorted(groups.items[ga].as_slice()).as_slice()); out.push_str("}\n"); } },
+                Some(ga) => { let hash: String = groups.key(g); let kept: Vec<String> = without_twins(groups.items[ga].as_slice()); if kept.len() >= 2 && inside.has(hash.as_str()) { rows = rows.saturating_add(1); dup_defs = dup_defs.saturating_add(kept.len()); out.push_str("{\"hash\":"); std::json::push_string(&mut out, hash.as_str()); out.push_str(",\"defs\":"); map::push_strs(&mut out, decls::sorted(kept.as_slice()).as_slice()); out.push_str("}\n"); } },
             }
         }
         out.push_str(summary_head(scope_in).as_str());
@@ -1491,5 +1491,25 @@ mod query {
             Some(oa) => { for j in 0..cx.out.items[oa].len() invariant 0 <= j && j <= cx.out.items[oa].len(), { let s: usize = cx.out.items[oa][j]; if s < cx.ix.edges.items.len() && cx.ix.edges.items[s].kind == "calls" && signature_mentions(ck, cx.ix.edges.items[s].to.as_str(), affected) { return true; } } },
         }
         false
+    }
+
+    #[summary("defs without `std::P` where P is also among them (stage0 Model::duplicates): a library file given as a file of the program is read twice, as its unit and as the library's, and that is one definition")]
+    #[effects(alloc)]
+    fn without_twins(defs: &[String]) -> Vec<String> {
+        let mut twins: Vec<String> = Vec::new();
+        for i in 0..defs.len()
+            invariant 0 <= i && i <= defs.len(),
+        {
+            twins.push(types::cat2("std::", defs[i].as_str()));
+        }
+        let mut out: Vec<String> = Vec::new();
+        for i in 0..defs.len()
+            invariant 0 <= i && i <= defs.len(),
+        {
+            if !types::has(twins.as_slice(), defs[i].as_str()) {
+                out.push(defs[i].clone());
+            }
+        }
+        out
     }
 }

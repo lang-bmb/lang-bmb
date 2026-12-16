@@ -6,7 +6,9 @@
 # path, direction, depth, edge kind, effect, text, change), the queries
 # whose answer depends on what the first argument names (`effects` of one
 # definition, of two and of a unit; `surface`, `impact` and `edges` of a
-# type), a scope that holds no definition, windows on answers (also one
+# type), a scope that holds no definition, two library files given as files
+# of the program (`duplicates`: a definition read under two paths is one),
+# windows on answers (also one
 # that proves), a file that cannot be read, a program that does not check,
 # an `assume` inside an expression (in an argument of a call: the rows of
 # `verify` and of `status` count it),
@@ -87,6 +89,7 @@ run units shapes::Point shapes -- "$shapes"
 run overview shapes::Point -- "$shapes"
 run duplicates trus -- "$trust"
 run duplicates shapes::Point -- "$trust" "$shapes"
+run duplicates -- "$here/../../../lib/std/num.bmb" "$here/../../../lib/std/json.bmb"
 run --offset 1000 units -- "$trust"
 run --limit 0 overview -- "$trust"
 run --budget 300 --offset 1 edges trust::top both 3 -- "$trust"
