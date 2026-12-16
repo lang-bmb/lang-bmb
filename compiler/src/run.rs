@@ -21,6 +21,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Values of an integer type.
 pub const K: usize = 8;
+/// Values of the `u8` elements of a slice, a `Vec` or an array, and of the
+/// characters of a text.
+pub const K_ELEM: usize = 16;
 /// The length of a slice, a `Vec` or a text.
 pub const L: usize = 3;
 /// Inputs of a definition.
@@ -124,6 +127,24 @@ fn tuples(lens: &[usize], cap: usize) -> (Vec<Vec<usize>>, bool) {
     (out, complete)
 }
 
+/// The values of an integer type, at most `k` (decision 5): its bounds, the
+/// constants in the order they were collected, the values next to each
+/// constant, the values next to the bounds.
+fn ints(consts: &[i128], i: IntTy, k: usize) -> Vec<i128> {
+    let (lo, hi) = (i.min_value(), i.max_value());
+    let mut all = vec![lo, hi];
+    all.extend(consts.iter().copied());
+    all.extend(consts.iter().flat_map(|c| [c - 1, c + 1]));
+    all.extend([lo + 1, hi - 1]);
+    let mut out: Vec<i128> = Vec::new();
+    for v in all {
+        if lo <= v && v <= hi && !out.contains(&v) && out.len() < k {
+            out.push(v);
+        }
+    }
+    out
+}
+
 struct Planner<'a> {
     t: &'a Tables,
     /// The unit the driver is written in: types are named as its text
@@ -137,22 +158,8 @@ struct Planner<'a> {
 }
 
 impl Planner<'_> {
-    /// The values of an integer type, at most `K` (decision 5): its bounds,
-    /// the constants, the values next to the bounds, the values next to the
-    /// constants.
-    fn ints(&self, i: IntTy) -> Vec<i128> {
-        let (lo, hi) = (i.min_value(), i.max_value());
-        let mut all = vec![lo, hi];
-        all.extend(self.consts.iter().copied());
-        all.extend([lo + 1, hi - 1]);
-        all.extend(self.consts.iter().flat_map(|c| [c - 1, c + 1]));
-        let mut out: Vec<i128> = Vec::new();
-        for v in all {
-            if lo <= v && v <= hi && !out.contains(&v) && out.len() < K {
-                out.push(v);
-            }
-        }
-        out
+    fn ints(&self, i: IntTy, k: usize) -> Vec<i128> {
+        ints(&self.consts, i, k)
     }
 
     /// The products of the lists, in the order of `tuples`, at most `M`.
@@ -192,11 +199,11 @@ impl Planner<'_> {
     /// `name`; `None` for a type that is not enumerated. `open` holds the
     /// data types being enumerated (a recursive type is not).
     fn values(&mut self, ty: &TypeKind, name: &str, open: &mut Vec<String>) -> Option<Vec<Value>> {
-        let u8s = |p: &Planner| p.ints(IntTy::U8);
+        let u8s = |p: &Planner| p.ints(IntTy::U8, K_ELEM);
         Some(match ty {
             TypeKind::Bool => vec![Value::of("false", "false"), Value::of("true", "true")],
             TypeKind::Int(i) => self
-                .ints(*i)
+                .ints(*i, K)
                 .into_iter()
                 .map(|v| Value::of(v.to_string(), v.to_string()))
                 .collect(),
@@ -673,5 +680,20 @@ mod tests {
         assert_eq!(cut.len(), 4);
         assert_eq!(tuples(&[], 10), (vec![Vec::new()], true));
         assert_eq!(tuples(&[0, 3], 10), (Vec::new(), true));
+    }
+
+    #[test]
+    fn integer_values_come_bounds_constants_their_neighbours_then_the_bounds_neighbours() {
+        let consts = [37, 48, 0, 200];
+        assert_eq!(
+            ints(&consts, IntTy::U8, K_ELEM),
+            vec![0, 255, 37, 48, 200, 36, 38, 47, 49, 1, 199, 201, 254]
+        );
+        // Cut at `k`, the constants before any neighbour.
+        assert_eq!(
+            ints(&consts, IntTy::U8, K),
+            vec![0, 255, 37, 48, 200, 36, 38, 47]
+        );
+        assert_eq!(ints(&[], IntTy::I8, K), vec![-128, 127, -127, 126]);
     }
 }

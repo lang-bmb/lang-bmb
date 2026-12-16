@@ -547,7 +547,12 @@ fn holds_vec(t: &TypeKind, tb: &Tables) -> bool {
 /// its buffer (its elements own nothing yet), a `Box`
 /// drops its value and frees it, a struct drops its fields in
 /// declaration order, an enum the payloads of its variant in order.
-fn drop_glue(tb: &Tables, extra: &[TypeKind]) -> String {
+/// `used` is the text built so far in the build of a bounded run, which
+/// holds only the definitions its driver reaches: there the glue is that of
+/// the types that text drops and of the types those hold. The glue of a
+/// type nothing built drops could call a part of the runtime that is not
+/// there (a child process's, with no call to `std::process::spawn` left).
+fn drop_glue(tb: &Tables, extra: &[TypeKind], used: Option<&str>) -> String {
     fn visit(t: &TypeKind, tb: &Tables, seen: &mut BTreeSet<String>, out: &mut String) {
         if crate::check::has_param(t) {
             return;
@@ -658,7 +663,9 @@ fn drop_glue(tb: &Tables, extra: &[TypeKind]) -> String {
     let mut seen = BTreeSet::new();
     let mut out = String::new();
     for t in all_types(tb, extra) {
-        visit(t, tb, &mut seen, &mut out);
+        if used.is_none_or(|ir| ir.contains(&glue(t))) {
+            visit(t, tb, &mut seen, &mut out);
+        }
     }
     out
 }
@@ -4513,7 +4520,7 @@ pub fn emit_with(
     }
 
     let extra: Vec<TypeKind> = used_types.into_values().collect();
-    let mut glue = drop_glue(t, &extra);
+    let mut glue = drop_glue(t, &extra, run_on().then_some(ir.as_str()));
     glue.push_str(&clone_glue(t, &extra, &ir));
     // The `Vec` header first: data types and glue use it.
     let header = if uses_vec {
