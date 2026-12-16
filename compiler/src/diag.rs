@@ -584,6 +584,10 @@ pub struct Diag {
     /// counterexample (`|integer| <= b`, unbounded lengths `<= l`, ADR-0108
     /// §1). Not a proof.
     pub bounded: Option<(i64, usize)>,
+    /// For E0811: an input on which the check of this obligation stops a
+    /// bounded run, as the JSON object the diagnostic carries (ADR-0194
+    /// decision 2). A fact about execution, not a counterexample.
+    pub run: Option<String>,
 }
 
 impl Diag {
@@ -596,6 +600,7 @@ impl Diag {
             fix: None,
             obligation: None,
             bounded: None,
+            run: None,
         }
     }
     /// The undecided obligation's own code (E0811's `obligation`).
@@ -663,6 +668,9 @@ fn render(d: &Diag, sm: &SourceMap) -> String {
     }
     if let Some((b, l)) = d.bounded {
         s.push_str(&format!(",\"bounded\":{{\"b\":{b},\"l\":{l}}}"));
+    }
+    if let Some(r) = &d.run {
+        s.push_str(&format!(",\"run\":{r}"));
     }
     if let Some(f) = &d.fix {
         s.push_str(&format!(",\"fix\":{{\"message\":{}", json_str(&f.message)));

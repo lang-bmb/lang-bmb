@@ -22,6 +22,7 @@ pub mod moves;
 pub mod parser;
 pub mod probe;
 pub(crate) mod refs;
+pub mod run;
 pub mod sha256;
 pub mod smt;
 pub mod source;
@@ -89,6 +90,8 @@ struct Frontend {
     /// rewritten to calls by path (ADR-0051, `check::check_resolved`).
     program: ast::Program,
     tables: verify::Tables,
+    /// The files as given: a bounded run adds its driver to one of them.
+    files: Vec<(String, String)>,
 }
 
 /// `bmb examples`: examples of the contracts of `defs` (`verify::examples`), `count` inputs each, as JSONL: per definition its
@@ -133,6 +136,7 @@ fn frontend(files: &[(String, String)]) -> Frontend {
         source: program,
         program: resolved,
         tables,
+        files: files.to_vec(),
     }
 }
 
@@ -604,8 +608,13 @@ fn verify_frontend_defs(
         None => incremental::Session::new(d),
     });
     let (outcome, cache) = prove_defs(fe, &mut diags, cache_dir, incr.as_mut(), only);
+    let runs = if run::on() {
+        bounded_runs(fe, &mut diags, &outcome)
+    } else {
+        BTreeMap::new()
+    };
     let mut output = diags.to_jsonl(&fe.sm);
-    output.push_str(&status_lines(fe, &outcome));
+    output.push_str(&status_lines_with(fe, &outcome, &runs));
     if let Some(s) = &mut incr {
         s.save();
     }
@@ -880,6 +889,176 @@ fn prove_defs(
 }
 
 fn status_lines(fe: &Frontend, outcome: &verify::Outcome) -> String {
+    status_lines_with(fe, outcome, &BTreeMap::new())
+}
+
+/// `bmb verify --bounded-run` (ADR-0194): each executable definition with an
+/// undecided obligation is run on the inputs enumerated from its
+/// parameters' types. A check that stops is a fact about execution: it is
+/// attached to the E0811 diagnostic of its obligation (`run`) when it is one
+/// of the definition's undecided obligations, and listed in the
+/// definition's status row otherwise. No verdict changes. The result is the
+/// keys added to each such definition's status row.
+fn bounded_runs(
+    fe: &Frontend,
+    diags: &mut Diags,
+    outcome: &verify::Outcome,
+) -> BTreeMap<String, String> {
+    let mut rows = BTreeMap::new();
+    for (n, (path, _, f)) in check::defs_of(&fe.program, &fe.tables.fns)
+        .into_iter()
+        .enumerate()
+    {
+        let inside =
+            |s: source::Span| s.file == f.span.file && f.span.lo <= s.lo && s.hi <= f.span.hi;
+        if f.kind != ast::FnKind::Exec
+            || !diags
+                .items
+                .iter()
+                .any(|d| d.code == "E0811" && inside(d.span))
+        {
+            continue;
+        }
+        let plan = run::plan(&fe.program, &fe.tables, &fe.sm, &path);
+        let skipped = |why: &str| format!(",\"skipped\":\"{why}\"");
+        if let Some(why) = plan.skipped {
+            rows.insert(path, skipped(why));
+            continue;
+        }
+        // The program with the driver in the definition's unit.
+        let mut files = fe.files.clone();
+        let Some(file) = files.get_mut(plan.file as usize) else {
+            rows.insert(path, skipped("library"));
+            continue;
+        };
+        file.1.insert_str(plan.at, &plan.driver);
+        let with = frontend(&files);
+        if with.diags.has_errors() {
+            if std::env::var_os("BMB_RUN_DEBUG").is_some() {
+                eprint!("{}", with.diags.to_jsonl(&with.sm));
+            }
+            rows.insert(path, skipped("driver"));
+            continue;
+        }
+        let (module, checks) = codegen::emit_run(&with.program, &with.tables);
+        let exe = std::env::temp_dir().join(format!("bmb-run-{}-{n}", std::process::id()));
+        let exe = exe.to_string_lossy().into_owned();
+        if let Err(e) = toolchain::build_executable(&module.ir, &exe) {
+            if std::env::var_os("BMB_RUN_DEBUG").is_some() {
+                eprintln!("{e}");
+            }
+            rows.insert(path, skipped("build"));
+            continue;
+        }
+        let ran = run::execute(&exe, plan.inputs.len());
+        if std::env::var_os("BMB_RUN_DEBUG").is_none() {
+            let _ = std::fs::remove_file(&exe);
+        }
+        // A check of the driver is the precondition's: that input was not run.
+        let driver = |def: &str| {
+            def.rsplit("::")
+                .next()
+                .is_some_and(|n| n.starts_with(codegen::RUN_PREFIX))
+        };
+        let complete = plan.complete && !ran.stops.iter().any(|(_, c)| driver(&checks[*c].1));
+        let (mut other, mut internal) = (Vec::new(), Vec::new());
+        for (case, check) in &ran.stops {
+            let ((code, file, lo, hi), def) = &checks[*check];
+            if driver(def) {
+                continue;
+            }
+            // The driver's text moved what follows it in its file.
+            let moved = *file == plan.file && *lo as usize >= plan.at;
+            let shift = if moved { plan.driver.len() as u32 } else { 0 };
+            let span = source::Span {
+                file: *file,
+                lo: lo - shift,
+                hi: hi - shift,
+            };
+            let input = &plan.inputs[*case];
+            let own = diags.items.iter_mut().find(|d| {
+                *def == path && d.code == "E0811" && d.obligation == Some(*code) && d.span == span
+            });
+            if let Some(d) = own {
+                d.run = Some(format!(
+                    "{{\"input\":{input},\"check\":\"{code}\",\"complete\":{complete}}}"
+                ));
+                d.message
+                    .push_str(&format!("; a run stops at this check on the input {input}"));
+                continue;
+            }
+            let (line, col) = fe.sm.line_col(span.file, span.lo);
+            let row = format!(
+                "{{\"def\":{},\"check\":\"{code}\",\"line\":{line},\"col\":{col},\"input\":{input}}}",
+                diag::json_str(def)
+            );
+            if *def == path
+                && outcome
+                    .proven
+                    .contains(&(*code, span.file, span.lo, span.hi))
+            {
+                internal.push(row);
+            } else {
+                other.push(row);
+            }
+        }
+        let mut keys = format!(
+            ",\"run\":{{\"inputs\":{},\"complete\":{complete}}}",
+            plan.inputs.len()
+        );
+        if !ran.fuel.is_empty() {
+            keys.push_str(&format!(
+                ",\"fuel\":{},\"fuel_inputs\":{}",
+                codegen::RUN_FUEL,
+                ran.fuel.len()
+            ));
+        }
+        if !other.is_empty() {
+            keys.push_str(&format!(",\"run_other\":[{}]", other.join(",")));
+        }
+        if !internal.is_empty() {
+            keys.push_str(&format!(",\"run_internal\":[{}]", internal.join(",")));
+        }
+        if let Some(e) = &ran.error {
+            keys.push_str(&format!(",\"run_error\":{}", diag::json_str(e)));
+        }
+        rows.insert(path, keys);
+    }
+    rows
+}
+
+/// `bmb dump run`: what a bounded run would do with each executable
+/// definition of the program's own files, with no solver and no build: the
+/// reason it is passed over, or the number of its inputs.
+pub fn run_plans(files: &[(String, String)]) -> Result<String, String> {
+    let fe = frontend(files);
+    if fe.diags.has_errors() {
+        return Err(fe.diags.to_jsonl(&fe.sm));
+    }
+    let mut out = String::new();
+    for (path, _, f) in check::defs_of(&fe.program, &fe.tables.fns) {
+        if f.kind != ast::FnKind::Exec || f.span.file as usize >= files.len() {
+            continue;
+        }
+        let plan = run::plan(&fe.program, &fe.tables, &fe.sm, &path);
+        let keys = match plan.skipped {
+            Some(why) => format!("\"skipped\":\"{why}\""),
+            None => format!(
+                "\"inputs\":{},\"complete\":{}",
+                plan.inputs.len(),
+                plan.complete
+            ),
+        };
+        out.push_str(&format!("{{\"def\":{},{keys}}}\n", diag::json_str(&path)));
+    }
+    Ok(out)
+}
+
+fn status_lines_with(
+    fe: &Frontend,
+    outcome: &verify::Outcome,
+    runs: &BTreeMap<String, String>,
+) -> String {
     let defs: BTreeMap<String, &ast::FnDef> = check::defs_of(&fe.program, &fe.tables.fns)
         .into_iter()
         .map(|(path, _, f)| (path, f))
@@ -908,6 +1087,9 @@ fn status_lines(fe: &Frontend, outcome: &verify::Outcome) -> String {
         // Only when the backstop ended a query.
         if s.backstop > 0 {
             keys.push_str(&format!(",\"backstop\":{}", s.backstop));
+        }
+        if let Some(r) = runs.get(&s.path) {
+            keys.push_str(r);
         }
         out.push_str(&format!(
             "{{\"def\":{},\"status\":\"{status}\",\"obligations\":{},\"failed\":{},\"rlimit\":{},\"rlimit_max\":{}{keys}}}\n",
@@ -1568,6 +1750,7 @@ impl FrontCache {
             source: program,
             program: resolved,
             tables,
+            files: Vec::new(),
         });
     }
 

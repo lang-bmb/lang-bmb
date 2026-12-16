@@ -382,6 +382,11 @@ fn run() -> ExitCode {
                         rest = &rest[1..];
                         continue;
                     }
+                    Some("--bounded-run") if rest.len() > 1 => {
+                        bmb::run::set(true);
+                        rest = &rest[1..];
+                        continue;
+                    }
                     Some("--whole-queries") if rest.len() > 1 => {
                         bmb::verify::set_whole_queries(true);
                         rest = &rest[1..];
@@ -1094,6 +1099,22 @@ fn run() -> ExitCode {
         // implementation stage by stage: the tokens, and
         // the parsed program in normal form before any check.
         // The code generator's constant IR texts.
+        Some("dump") if args.len() > 2 && args[1] == "run" => {
+            let files = match read_files(&args[2..]) {
+                Ok(f) => f,
+                Err(code) => return code,
+            };
+            match bmb::with_stack(move || bmb::run_plans(&files)) {
+                Ok(out) => {
+                    print!("{out}");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    print!("{e}");
+                    ExitCode::from(1)
+                }
+            }
+        }
         Some("dump") if args.len() == 2 && args[1] == "runtime" => {
             for (name, text) in bmb::codegen::runtime_texts() {
                 println!(

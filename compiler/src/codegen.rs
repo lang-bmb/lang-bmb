@@ -22,6 +22,43 @@ use crate::check::ty_str;
 use crate::source::Span;
 use crate::verify::{ObKey, Tables, enum_variants, struct_fields, value_ty};
 
+thread_local! {
+    /// The build of a bounded run (ADR-0194): every check leaves its number
+    /// before it stops, and steps are counted. `Some` holds the checks
+    /// numbered so far: the obligation of each and the definition it is in.
+    static RUN: std::cell::RefCell<Option<Vec<(ObKey, String)>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The steps one input of a bounded run may take (ADR-0194 decision 6).
+pub const RUN_FUEL: u64 = 1_000_000;
+/// The names of a bounded run's driver start with this: `..main` is the
+/// entry and `..case_N` runs input `N`.
+pub const RUN_PREFIX: &str = "bmb_run_";
+
+fn run_on() -> bool {
+    RUN.with(|r| r.borrow().is_some())
+}
+
+/// The module of a bounded run: every check kept (no proof is used), and
+/// only the definitions the driver reaches. With it, the obligation and the
+/// definition of each check, by the number the check leaves.
+pub fn emit_run(p: &Program, t: &Tables) -> (Module, Vec<(ObKey, String)>) {
+    RUN.with(|r| *r.borrow_mut() = Some(Vec::new()));
+    let m = emit(p, t, &BTreeSet::new());
+    let checks = RUN.with(|r| r.borrow_mut().take()).unwrap_or_default();
+    (m, checks)
+}
+
+const RUN_RUNTIME: &str = "@bmb_run_start = internal global i64 0\n\
+         @bmb_run_case = internal global i64 0\n\
+         @bmb_run_fuel = internal global i64 0\n\
+         @bmb.run.stop = private unnamed_addr constant [13 x i8] c\"stop %ld %d\\0A\\00\"\n\
+         @bmb.run.out = private unnamed_addr constant [10 x i8] c\"fuel %ld\\0A\\00\"\n\
+         declare i32 @dprintf(i32, ptr, ...)\n\
+         declare i64 @atol(ptr)\n\
+         define internal void @bmb_run_stop(i32 %n) cold noreturn nounwind {\n  %c = load i64, ptr @bmb_run_case\n  call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @bmb.run.stop, i64 %c, i32 %n)\n  call void @_exit(i32 86)\n  unreachable\n}\n\
+         define internal void @bmb_run_out() cold noreturn nounwind {\n  %c = load i64, ptr @bmb_run_case\n  call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @bmb.run.out, i64 %c)\n  call void @_exit(i32 87)\n  unreachable\n}\n";
+
 #[derive(Clone)]
 enum CVal {
     Imm(String),
@@ -887,6 +924,9 @@ fn fn_sym(path: &str) -> String {
 struct Gen<'p> {
     t: &'p Tables,
     proven: &'p BTreeSet<ObKey>,
+    /// The obligation last asked about (`proved`): in the build of a
+    /// bounded run, the check that follows is that obligation's.
+    asked: std::cell::Cell<Option<ObKey>>,
     /// The function being lowered: a definition, or an instance of a
     /// generic one (`path<A, B>`, ADR-0046 §5).
     path: String,
@@ -964,8 +1004,58 @@ impl<'p> Gen<'p> {
     }
 
     fn proved(&self, code: &'static str, e: &Expr) -> bool {
-        self.proven
-            .contains(&(code, e.span.file, e.span.lo, e.span.hi))
+        let key = (code, e.span.file, e.span.lo, e.span.hi);
+        self.asked.set(Some(key));
+        self.proven.contains(&key)
+    }
+
+    /// In the build of a bounded run, one step: the run ends when its steps
+    /// are used up (ADR-0194 decision 6).
+    fn step(&mut self) {
+        if !run_on() {
+            return;
+        }
+        let (a, b, c) = (self.t(), self.t(), self.t());
+        let (out, go) = (self.l("runout"), self.l("rungo"));
+        self.emit(format!("{a} = load i64, ptr @bmb_run_fuel"));
+        self.emit(format!("{b} = sub i64 {a}, 1"));
+        self.emit(format!("store i64 {b}, ptr @bmb_run_fuel"));
+        self.emit(format!("{c} = icmp slt i64 {b}, 0"));
+        self.emit(format!("br i1 {c}, label %{out}, label %{go}"));
+        self.block(&out);
+        self.emit("call void @bmb_run_out()");
+        self.emit("unreachable");
+        self.block(&go);
+    }
+
+    /// In the build of a bounded run, the start of a function: the driver's
+    /// `case_N` returns at once when the run starts after input `N`, and
+    /// otherwise says which input runs and gives it its steps.
+    fn run_entry(&mut self, name: &str) {
+        if !run_on() {
+            return;
+        }
+        let case = name
+            .strip_prefix(RUN_PREFIX)
+            .and_then(|s| s.strip_prefix("case_"))
+            .and_then(|s| s.parse::<u64>().ok());
+        if let Some(n) = case {
+            let (s, c) = (self.t(), self.t());
+            let (skip, go) = (self.l("runskip"), self.l("runcase"));
+            self.emit(format!("{s} = load i64, ptr @bmb_run_start"));
+            self.emit(format!("{c} = icmp ugt i64 {s}, {n}"));
+            self.emit(format!("br i1 {c}, label %{skip}, label %{go}"));
+            self.block(&skip);
+            self.emit("ret void");
+            self.block(&go);
+            self.emit(format!("store i64 {n}, ptr @bmb_run_case"));
+            self.emit(format!("store i64 {RUN_FUEL}, ptr @bmb_run_fuel"));
+        }
+        // The driver's own functions take no steps: before the first input
+        // there are none to take.
+        if !name.starts_with(RUN_PREFIX) {
+            self.step();
+        }
     }
 
     fn t(&mut self) -> String {
@@ -1039,7 +1129,18 @@ impl<'p> Gen<'p> {
         self.block(&bad);
         // The output written before the trap reaches stdout first, as Rust's
         // line-buffered `stdout` shows the lines before a panic.
-        self.emit("call void @bmb_trap()");
+        if run_on() {
+            let key = self.asked.get().unwrap_or(("", 0, 0, 0));
+            let n = RUN.with(|r| {
+                let mut r = r.borrow_mut();
+                let checks = r.as_mut().expect("the build of a bounded run");
+                checks.push((key, self.base.clone()));
+                checks.len() - 1
+            });
+            self.emit(format!("call void @bmb_run_stop(i32 {n})"));
+        } else {
+            self.emit("call void @bmb_trap()");
+        }
         self.emit("unreachable");
         self.block(&ok);
     }
@@ -1623,6 +1724,7 @@ impl<'p> Gen<'p> {
         let end = self.l("endloop");
         self.emit(format!("br label %{head}"));
         self.block(&head);
+        self.step();
         self.loops.push(GLoop {
             label: label.as_ref().map(|l| l.name.clone()),
             head: head.clone(),
@@ -3871,6 +3973,7 @@ impl<'p> Gen<'p> {
                 let end = self.l("endwhile");
                 self.emit(format!("br label %{head}"));
                 self.block(&head);
+                self.step();
                 let c = self.region(|g| g.expr(cond)).imm();
                 self.emit(format!("br i1 {c}, label %{lb}, label %{end}"));
                 self.block(&lb);
@@ -3923,6 +4026,7 @@ impl<'p> Gen<'p> {
                 let end = self.l("endfor");
                 self.emit(format!("br label %{head}"));
                 self.block(&head);
+                self.step();
                 let i = self.t();
                 self.emit(format!("{i} = load {lt}, ptr {ptr}"));
                 let c = self.t();
@@ -4147,6 +4251,22 @@ pub fn emit_with(
         .filter(|(p, _, f)| f.kind == FnKind::Exec && t.fns[p].generics.is_empty())
         .map(|(p, m, f)| (p.clone(), p.clone(), m.clone(), *f, BTreeMap::new()))
         .collect();
+    if run_on() {
+        // Only what the driver reaches: the rest of the program is not built.
+        let mut reached: BTreeSet<&str> = BTreeSet::new();
+        let mut todo: Vec<&str> = queue
+            .iter()
+            .filter(|q| q.3.name.name == format!("{RUN_PREFIX}main"))
+            .map(|q| q.0.as_str())
+            .collect();
+        while let Some(d) = todo.pop() {
+            if reached.insert(d) {
+                todo.extend(t.calls.get(d).into_iter().flatten().map(String::as_str));
+            }
+        }
+        let reached: BTreeSet<String> = reached.into_iter().map(str::to_string).collect();
+        queue.retain(|q| reached.contains(&q.0));
+    }
     let mut lowered: BTreeSet<String> = queue.iter().map(|q| q.0.clone()).collect();
     let mut used_types: BTreeMap<String, TypeKind> = BTreeMap::new();
     // The proved obligations by place (file, start, end, code), so that a
@@ -4162,7 +4282,12 @@ pub fn emit_with(
     while let Some((path, base, mod_path, f, tsub)) = queue.pop_front() {
         let instance = !tsub.is_empty();
         // The entry point is a unit's `main`, not an `impl` function.
-        if f.name.name == "main" && path == format!("{mod_path}::main") {
+        let entry = if run_on() {
+            format!("{RUN_PREFIX}main")
+        } else {
+            "main".to_string()
+        };
+        if f.name.name == entry && path == format!("{mod_path}::{entry}") {
             main = Some(path.clone());
         }
         // In the order of `proven` (by code, then place), as before.
@@ -4210,6 +4335,7 @@ pub fn emit_with(
         let mut g = Gen {
             t,
             proven,
+            asked: Default::default(),
             path: path.clone(),
             base: base.clone(),
             tsub,
@@ -4317,6 +4443,7 @@ pub fn emit_with(
                 }
             }
         }
+        g.run_entry(&f.name.name);
         let rv = g.block_expr(&f.body);
         g.emit_return(rv);
         let ret = if g.ret_in_memory() {
@@ -4404,6 +4531,14 @@ pub fn emit_with(
             )
         } else {
             ("", "")
+        };
+        // A bounded run starts at the input its first argument names.
+        let start = "  %run.has = icmp sgt i32 %argc, 1\n  br i1 %run.has, label %run.arg, label %run.go\nrun.arg:\n  %run.p = getelementptr ptr, ptr %argv, i64 1\n  %run.s = load ptr, ptr %run.p\n  %run.n = call i64 @atol(ptr %run.s)\n  store i64 %run.n, ptr @bmb_run_start\n  br label %run.go\nrun.go:\n";
+        let (params, keep) = if run_on() {
+            ir.push_str(RUN_RUNTIME);
+            ("i32 %argc, ptr %argv", format!("{start}{keep}"))
+        } else {
+            (params, keep.to_string())
         };
         // A program with recursion runs on a large stack (ADR-0091 §5).
         let deep = t
