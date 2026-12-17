@@ -919,41 +919,14 @@ fn bounded_runs(
         {
             continue;
         }
-        let plan = run::plan(&fe.program, &fe.tables, &fe.sm, &path);
-        let skipped = |why: &str| format!(",\"skipped\":\"{why}\"");
-        if let Some(why) = plan.skipped {
-            rows.insert(path, skipped(why));
-            continue;
-        }
-        // The program with the driver in the definition's unit.
-        let mut files = fe.files.clone();
-        let Some(file) = files.get_mut(plan.file as usize) else {
-            rows.insert(path, skipped("library"));
-            continue;
+        let plan = run::plan(&fe.program, &fe.tables, &fe.sm, &path, false);
+        let (ran, checks) = match run_plan(fe, &plan, n) {
+            Ok(r) => r,
+            Err(why) => {
+                rows.insert(path, format!(",\"skipped\":\"{why}\""));
+                continue;
+            }
         };
-        file.1.insert_str(plan.at, &plan.driver);
-        let with = frontend(&files);
-        if with.diags.has_errors() {
-            if std::env::var_os("BMB_RUN_DEBUG").is_some() {
-                eprint!("{}", with.diags.to_jsonl(&with.sm));
-            }
-            rows.insert(path, skipped("driver"));
-            continue;
-        }
-        let (module, checks) = codegen::emit_run(&with.program, &with.tables);
-        let exe = std::env::temp_dir().join(format!("bmb-run-{}-{n}", std::process::id()));
-        let exe = exe.to_string_lossy().into_owned();
-        if let Err(e) = toolchain::build_executable(&module.ir, &exe) {
-            if std::env::var_os("BMB_RUN_DEBUG").is_some() {
-                eprintln!("{e}");
-            }
-            rows.insert(path, skipped("build"));
-            continue;
-        }
-        let ran = run::execute(&exe, plan.inputs.len());
-        if std::env::var_os("BMB_RUN_DEBUG").is_none() {
-            let _ = std::fs::remove_file(&exe);
-        }
         // A check of the driver is the precondition's: that input was not run.
         let driver = |def: &str| {
             def.rsplit("::")
@@ -1027,6 +1000,90 @@ fn bounded_runs(
     rows
 }
 
+/// The checks of a run's build by the number each leaves: the obligation
+/// and the definition it is in.
+type RunChecks = Vec<(verify::ObKey, String)>;
+
+/// Builds the driver of `plan` into the program, with every check kept, and
+/// runs it: what the run gave and the checks by number, or why the
+/// definition is passed over.
+fn run_plan(
+    fe: &Frontend,
+    plan: &run::Plan,
+    n: usize,
+) -> Result<(run::Ran, RunChecks), &'static str> {
+    if let Some(why) = plan.skipped {
+        return Err(why);
+    }
+    // The program with the driver in the definition's unit.
+    let mut files = fe.files.clone();
+    let file = files.get_mut(plan.file as usize).ok_or("library")?;
+    file.1.insert_str(plan.at, &plan.driver);
+    let with = frontend(&files);
+    let debug = std::env::var_os("BMB_RUN_DEBUG").is_some();
+    if with.diags.has_errors() {
+        if debug {
+            eprint!("{}", with.diags.to_jsonl(&with.sm));
+        }
+        return Err("driver");
+    }
+    let (module, checks) = codegen::emit_run(&with.program, &with.tables);
+    let exe = std::env::temp_dir().join(format!("bmb-run-{}-{n}", std::process::id()));
+    let exe = exe.to_string_lossy().into_owned();
+    if let Err(e) = toolchain::build_executable(&module.ir, &exe) {
+        if debug {
+            eprintln!("{e}");
+        }
+        return Err("build");
+    }
+    let ran = run::execute(&exe, plan.inputs.len());
+    if !debug {
+        let _ = std::fs::remove_file(&exe);
+    }
+    Ok((ran, checks))
+}
+
+/// `bmb dump closed --def PATH.. FILE..` (experimental): each named
+/// definition is run on the inputs of a bounded run, with every check kept
+/// and no solver. A row per definition (its head, or why it is passed over)
+/// and a row per input that came to its end: the input, the literal of each
+/// parameter's value, and what the driver printed (`ran;`, the result and
+/// the value each `&mut` parameter is left with, each followed by `;`).
+pub fn closed(files: &[(String, String)], defs: &[String]) -> Result<String, String> {
+    let fe = frontend(files);
+    if fe.diags.has_errors() {
+        return Err(fe.diags.to_jsonl(&fe.sm));
+    }
+    let mut out = String::new();
+    for (n, def) in defs.iter().enumerate() {
+        let name = diag::json_str(def);
+        let plan = run::plan(&fe.program, &fe.tables, &fe.sm, def, true);
+        match run_plan(&fe, &plan, n) {
+            Err(why) => out.push_str(&format!("{{\"def\":{name},\"skipped\":\"{why}\"}}\n")),
+            Ok((ran, _)) => {
+                let error = ran.error.as_deref().map_or("null".into(), diag::json_str);
+                out.push_str(&format!(
+                    "{{\"def\":{name},{},\"inputs\":{},\"complete\":{},\"ended\":{},\"fuel\":{},\"error\":{error}}}\n",
+                    plan.head,
+                    plan.inputs.len(),
+                    plan.complete,
+                    ran.outs.len(),
+                    ran.fuel.len()
+                ));
+                for (k, printed) in ran.outs.iter().filter(|(_, p)| !p.is_empty()) {
+                    out.push_str(&format!(
+                        "{{\"def\":{name},\"n\":{k},\"input\":{},\"lits\":{},\"out\":{}}}\n",
+                        plan.inputs[*k],
+                        plan.lits[*k],
+                        diag::json_str(printed)
+                    ));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// `bmb dump run`: what a bounded run would do with each executable
 /// definition of the program's own files, with no solver and no build: the
 /// reason it is passed over, or the number of its inputs.
@@ -1040,7 +1097,7 @@ pub fn run_plans(files: &[(String, String)]) -> Result<String, String> {
         if f.kind != ast::FnKind::Exec || f.span.file as usize >= files.len() {
             continue;
         }
-        let plan = run::plan(&fe.program, &fe.tables, &fe.sm, &path);
+        let plan = run::plan(&fe.program, &fe.tables, &fe.sm, &path, false);
         let keys = match plan.skipped {
             Some(why) => format!("\"skipped\":\"{why}\""),
             None => format!(

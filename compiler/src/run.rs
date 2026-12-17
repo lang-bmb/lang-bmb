@@ -47,13 +47,25 @@ struct Value {
     pre: String,
     arg: String,
     show: String,
+    /// The value as an expression a contract can hold, when it has one.
+    lit: Option<String>,
+}
+
+/// The literal of a value built of `vs` and written `arg`: there is one when
+/// each part is passed as its own literal.
+fn lit_of(vs: &[Value], arg: &str) -> Option<String> {
+    vs.iter()
+        .all(|v| v.lit.as_deref() == Some(v.arg.as_str()))
+        .then(|| arg.to_string())
 }
 
 impl Value {
     fn of(arg: impl Into<String>, show: impl Into<String>) -> Value {
+        let arg = arg.into();
         Value {
             pre: String::new(),
-            arg: arg.into(),
+            lit: Some(arg.clone()),
+            arg,
             show: show.into(),
         }
     }
@@ -71,6 +83,11 @@ pub struct Plan {
     pub inputs: Vec<String>,
     /// Every input within the sizes is among `inputs`.
     pub complete: bool,
+    /// Of a closed run: per input, the literal of each parameter's value
+    /// (`null` for a value that has none), as a JSON array; and the
+    /// definition's head as the keys of a JSON object.
+    pub lits: Vec<String>,
+    pub head: String,
 }
 
 fn skip(why: &'static str) -> Plan {
@@ -81,6 +98,8 @@ fn skip(why: &'static str) -> Plan {
         driver: String::new(),
         inputs: Vec::new(),
         complete: false,
+        lits: Vec::new(),
+        head: String::new(),
     }
 }
 
@@ -155,6 +174,13 @@ struct Planner<'a> {
     consts: Vec<i128>,
     /// Some list of values was cut at `M`.
     cut: bool,
+    /// The names bound so far by the statements that print a value.
+    fresh: usize,
+}
+
+/// A statement of the driver that prints `s`.
+fn say(s: &str) -> String {
+    format!("        print_str({});\n", crate::diag::json_str(s))
 }
 
 impl Planner<'_> {
@@ -170,6 +196,114 @@ impl Planner<'_> {
         ix.into_iter()
             .map(|t| t.iter().zip(lists).map(|(i, l)| l[*i].clone()).collect())
             .collect()
+    }
+
+    /// The statements that print the value of type `ty` at `place` as a
+    /// literal of the language (a number ends its line: the reader joins the
+    /// lines); `None` for a type whose values have no such literal.
+    fn show(&mut self, ty: &TypeKind, place: &str, open: &mut Vec<String>) -> Option<String> {
+        // A field or an element is read through a reference directly.
+        let inner = place.strip_prefix("(*").and_then(|p| p.strip_suffix(')'));
+        let base = inner.unwrap_or(place);
+        Some(match ty {
+            TypeKind::Unit => say("()"),
+            TypeKind::Bool => format!(
+                "        if {place} {{ print_str(\"true\"); }} else {{ print_str(\"false\"); }}\n"
+            ),
+            TypeKind::Int(i) => {
+                let t = if i.signed() { "i64" } else { "u64" };
+                format!("        print_{t}({place} as {t});\n")
+            }
+            TypeKind::Array(e, n) if *n <= 64 => {
+                let mut s = say("[");
+                for k in 0..*n {
+                    if k > 0 {
+                        s.push_str(&say(", "));
+                    }
+                    s.push_str(&self.show(&e.kind, &format!("{base}[{k}]"), open)?);
+                }
+                s + &say("]")
+            }
+            TypeKind::Named { path, args } => {
+                let full = path.join("::");
+                let bare = TypeKind::Named {
+                    path: path.clone(),
+                    args: Vec::new(),
+                };
+                let written = ty_str_in(&bare, self.unit);
+                let kinds: Vec<TypeKind> = args.iter().map(|a| a.kind.clone()).collect();
+                let (head, kind) = match (full.as_str(), kinds.as_slice()) {
+                    ("Option", [a]) => (
+                        String::new(),
+                        AdtKind::Enum(vec![
+                            ("None".into(), vec![]),
+                            ("Some".into(), vec![a.clone()]),
+                        ]),
+                    ),
+                    ("Result", [a, b]) => (
+                        String::new(),
+                        AdtKind::Enum(vec![
+                            ("Ok".into(), vec![a.clone()]),
+                            ("Err".into(), vec![b.clone()]),
+                        ]),
+                    ),
+                    _ => {
+                        let adt = self.t.adts.get(&full)?;
+                        if adt.inv.is_some()
+                            || !adt.generics.is_empty()
+                            || !args.is_empty()
+                            || open.contains(&full)
+                        {
+                            return None;
+                        }
+                        (format!("{written}::"), adt.kind.clone())
+                    }
+                };
+                open.push(full);
+                let mut s = String::new();
+                match kind {
+                    AdtKind::Struct(fields) => {
+                        for (k, (f, ft)) in fields.iter().enumerate() {
+                            let sep = if k == 0 {
+                                format!("{written} {{ ")
+                            } else {
+                                ", ".into()
+                            };
+                            s.push_str(&say(&format!("{sep}{f}: ")));
+                            s.push_str(&self.show(ft, &format!("{base}.{f}"), open)?);
+                        }
+                        s.push_str(&say(if fields.is_empty() { "{}" } else { " }" }));
+                    }
+                    AdtKind::Enum(variants) => {
+                        s.push_str(&format!("        match {place} {{\n"));
+                        for (vn, payload) in &variants {
+                            let mut names = Vec::new();
+                            let mut body = say(&format!("{head}{vn}"));
+                            for (k, pt) in payload.iter().enumerate() {
+                                self.fresh += 1;
+                                let b = format!("{RUN_PREFIX}b{}", self.fresh);
+                                body.push_str(&say(if k == 0 { "(" } else { ", " }));
+                                body.push_str(&self.show(pt, &b, open)?);
+                                names.push(b);
+                            }
+                            let binds = if names.is_empty() {
+                                String::new()
+                            } else {
+                                body.push_str(&say(")"));
+                                format!("({})", names.join(", "))
+                            };
+                            s.push_str(&format!(
+                                "        {head}{vn}{binds} => {{\n{body}        }},\n"
+                            ));
+                        }
+                        s.push_str("        }\n");
+                    }
+                }
+                open.pop();
+                s
+            }
+            _ => return None,
+        })
     }
 
     /// Sequences of at most `L` of the items, shorter first.
@@ -221,6 +355,7 @@ impl Planner<'_> {
                             pre,
                             arg: name.to_string(),
                             show: format!("[{}]", show.join(",")),
+                            lit: None,
                         }
                     })
                     .collect()
@@ -248,6 +383,7 @@ impl Planner<'_> {
                             pre,
                             arg: name.to_string(),
                             show: crate::diag::json_str(&text),
+                            lit: None,
                         }
                     })
                     .collect()
@@ -301,6 +437,7 @@ impl Planner<'_> {
                             pre: format!("{}        let mut {name}: {text} = {};\n", v.pre, v.arg),
                             arg: format!("{amp}{name}"),
                             show: v.show,
+                            lit: v.lit,
                         })
                         .collect()
                 }
@@ -317,9 +454,11 @@ impl Planner<'_> {
                 if full == "Option" && args.len() == 1 {
                     let mut out = vec![Value::of("None", "null")];
                     for v in self.values(&args[0].kind, &format!("{name}_0"), open)? {
+                        let arg = format!("Some({})", v.arg);
                         out.push(Value {
+                            lit: lit_of(std::slice::from_ref(&v), &arg),
                             pre: v.pre,
-                            arg: format!("Some({})", v.arg),
+                            arg,
                             show: format!("{{\"Some\":{}}}", v.show),
                         });
                     }
@@ -358,9 +497,11 @@ impl Planner<'_> {
                                             format!("{}:{}", crate::diag::json_str(n), v.show)
                                         })
                                         .collect();
+                                    let arg = format!("{written} {{ {} }}", lit.join(", "));
                                     Value {
                                         pre: vs.iter().map(|v| v.pre.as_str()).collect(),
-                                        arg: format!("{written} {{ {} }}", lit.join(", ")),
+                                        lit: lit_of(&vs, &arg),
+                                        arg,
                                         show: format!("{{{}}}", show.join(",")),
                                     }
                                 })
@@ -387,9 +528,11 @@ impl Planner<'_> {
                                 } else {
                                     format!("({})", args.join(", "))
                                 };
+                                let arg = format!("{written}::{vn}{call}");
                                 acc.push(Value {
                                     pre: vs.iter().map(|v| v.pre.as_str()).collect(),
-                                    arg: format!("{written}::{vn}{call}"),
+                                    lit: lit_of(&vs, &arg),
+                                    arg,
                                     show: format!(
                                         "{{{}:[{}]}}",
                                         crate::diag::json_str(vn),
@@ -447,8 +590,12 @@ fn unit_end<'p>(mods: &'p [Mod], path: &str) -> Option<&'p Mod> {
     }
 }
 
-/// The plan of a bounded run of the executable definition `def`.
-pub fn plan(p: &Program, t: &Tables, sm: &SourceMap, def: &str) -> Plan {
+/// The plan of a bounded run of the executable definition `def`. A closed
+/// run (`closed`) also runs a definition whose precondition is not
+/// executable (no input is left out then), and its driver prints what each
+/// input gives: `ran;`, the result and the value each `&mut` parameter is
+/// left with, each followed by `;`, and `end;` after every input.
+pub fn plan(p: &Program, t: &Tables, sm: &SourceMap, def: &str, closed: bool) -> Plan {
     let defs = crate::check::defs_of(p, &t.fns);
     let by_path: BTreeMap<&str, (&str, &FnDef)> = defs
         .iter()
@@ -488,7 +635,8 @@ pub fn plan(p: &Program, t: &Tables, sm: &SourceMap, def: &str) -> Plan {
     {
         return skip("external");
     }
-    if !f.requires.iter().all(runnable) {
+    let filtered = f.requires.iter().all(runnable);
+    if !filtered && !closed {
         return skip("requires");
     }
     let text = |s: crate::source::Span| &sm.file(s.file).text[s.lo as usize..s.hi as usize];
@@ -517,6 +665,7 @@ pub fn plan(p: &Program, t: &Tables, sm: &SourceMap, def: &str) -> Plan {
         unit,
         consts,
         cut: false,
+        fresh: 0,
     };
     let mut lists = Vec::new();
     for (prm, ty) in f.params.iter().zip(&sig.params) {
@@ -543,14 +692,65 @@ pub fn plan(p: &Program, t: &Tables, sm: &SourceMap, def: &str) -> Plan {
         .collect();
     let names: Vec<&str> = f.params.iter().map(|q| q.name.name.as_str()).collect();
     let call = format!("{}({})", f.name.name, names.join(", "));
-    let call = if sig.ret == TypeKind::Unit {
+    let mut call = if sig.ret == TypeKind::Unit {
         format!("{call};")
     } else {
         format!("let {RUN_PREFIX}r: {} = {call};", ty_str_in(&sig.ret, unit))
     };
+    let effect = if closed { "alloc, io" } else { "alloc" };
+    let mut head = String::new();
+    if closed {
+        let mut shown = pl.show(&sig.ret, &format!("{RUN_PREFIX}r"), &mut Vec::new());
+        for (q, ty) in f.params.iter().zip(&sig.params) {
+            if let (
+                TypeKind::Ref {
+                    mutable: true,
+                    inner,
+                },
+                Some(s),
+            ) = (ty, shown.as_mut())
+            {
+                let place = format!("(*{})", q.name.name);
+                match pl.show(&inner.kind, &place, &mut Vec::new()) {
+                    Some(more) => *s += &format!("{}{more}", say(";")),
+                    None => shown = None,
+                }
+            }
+        }
+        let Some(shown) = shown else {
+            return skip("out");
+        };
+        call = format!("{}        {call}\n{shown}{}", say("ran;"), say(";"));
+        let js = crate::diag::json_str;
+        let list = |es: &[Expr]| {
+            let v: Vec<String> = es.iter().map(|e| js(text(e.span))).collect();
+            format!("[{}]", v.join(","))
+        };
+        let ps: Vec<String> = f
+            .params
+            .iter()
+            .map(|q| format!("[{},{}]", js(&q.name.name), js(text(q.ty.span))))
+            .collect();
+        let ret = f.ret.name.as_ref().map_or("null".into(), |n| js(&n.name));
+        let uses: Vec<&str> = f
+            .attrs
+            .iter()
+            .filter(|a| a.name.name == "uses")
+            .map(|a| text(a.span))
+            .collect();
+        head = format!(
+            "\"params\":[{}],\"ret\":[{ret},{}],\"requires\":{},\"ensures\":{},\"uses\":{},\"filtered\":{filtered}",
+            ps.join(","),
+            js(text(f.ret.ty.span)),
+            list(&f.requires),
+            list(&f.ensures),
+            js(&uses.join(" "))
+        );
+    }
     let pre: Vec<String> = f
         .requires
         .iter()
+        .filter(|_| filtered)
         .map(|e| format!("({})", text(e.span)))
         .collect();
     let body = if pre.is_empty() {
@@ -562,16 +762,18 @@ pub fn plan(p: &Program, t: &Tables, sm: &SourceMap, def: &str) -> Plan {
         )
     };
     let mut driver = format!(
-        "\n    #[effects(alloc)]\n    fn {RUN_PREFIX}go({}) -> () {{\n{body}    }}\n",
+        "\n    #[effects({effect})]\n    fn {RUN_PREFIX}go({}) -> () {{\n{body}    }}\n",
         params.join(", ")
     );
     let mut main = String::new();
     let mut shown = Vec::new();
+    let mut lits = Vec::new();
+    let end = if closed { say("end;") } else { String::new() };
     for (n, vs) in inputs.iter().enumerate() {
         let pre: String = vs.iter().map(|v| v.pre.as_str()).collect();
         let args: Vec<&str> = vs.iter().map(|v| v.arg.as_str()).collect();
         driver.push_str(&format!(
-            "\n    #[effects(alloc)]\n    fn {RUN_PREFIX}case_{n}() -> () {{\n{pre}        {RUN_PREFIX}go({});\n    }}\n",
+            "\n    #[effects({effect})]\n    fn {RUN_PREFIX}case_{n}() -> () {{\n{pre}        {RUN_PREFIX}go({});\n{end}    }}\n",
             args.join(", ")
         ));
         main.push_str(&format!("        {RUN_PREFIX}case_{n}();\n"));
@@ -581,9 +783,18 @@ pub fn plan(p: &Program, t: &Tables, sm: &SourceMap, def: &str) -> Plan {
             .map(|(n, v)| format!("{}:{}", crate::diag::json_str(n), v.show))
             .collect();
         shown.push(format!("{{{}}}", show.join(",")));
+        let ls: Vec<String> = vs
+            .iter()
+            .map(|v| {
+                v.lit
+                    .as_deref()
+                    .map_or("null".into(), crate::diag::json_str)
+            })
+            .collect();
+        lits.push(format!("[{}]", ls.join(",")));
     }
     driver.push_str(&format!(
-        "\n    #[effects(alloc)]\n    fn {RUN_PREFIX}main() -> () {{\n{main}    }}\n"
+        "\n    #[effects({effect})]\n    fn {RUN_PREFIX}main() -> () {{\n{main}    }}\n"
     ));
     Plan {
         skipped: None,
@@ -592,6 +803,8 @@ pub fn plan(p: &Program, t: &Tables, sm: &SourceMap, def: &str) -> Plan {
         driver,
         inputs: shown,
         complete: !pl.cut,
+        lits,
+        head,
     }
 }
 
@@ -604,6 +817,9 @@ pub struct Ran {
     pub stops: Vec<(usize, usize)>,
     pub fuel: Vec<usize>,
     pub error: Option<String>,
+    /// What the driver of a closed run printed for each input that came to
+    /// its end (nothing for an input its precondition left out).
+    pub outs: Vec<(usize, String)>,
 }
 
 /// Runs the driver `exe` over its `inputs` inputs: each run starts after the
@@ -625,6 +841,12 @@ pub fn execute(exe: &str, inputs: usize) -> Ran {
                 break;
             }
         };
+        let printed = String::from_utf8_lossy(&out.stdout).replace('\n', "");
+        let mut ended: Vec<&str> = printed.split("end;").collect();
+        ended.pop();
+        for (k, s) in ended.into_iter().enumerate() {
+            ran.outs.push((start + k, s.to_string()));
+        }
         let err = String::from_utf8_lossy(&out.stderr);
         let line = err.lines().last().unwrap_or("");
         let mut words = line.split(' ');

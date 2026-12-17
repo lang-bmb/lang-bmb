@@ -1099,6 +1099,28 @@ fn run() -> ExitCode {
         // implementation stage by stage: the tokens, and
         // the parsed program in normal form before any check.
         // The code generator's constant IR texts.
+        Some("dump") if args.len() > 2 && args[1] == "closed" => {
+            let mut rest = &args[2..];
+            let mut defs = Vec::new();
+            while rest.len() > 2 && rest[0] == "--def" {
+                defs.push(rest[1].clone());
+                rest = &rest[2..];
+            }
+            let files = match read_files(rest) {
+                Ok(f) => f,
+                Err(code) => return code,
+            };
+            match bmb::with_stack(move || bmb::closed(&files, &defs)) {
+                Ok(out) => {
+                    print!("{out}");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    print!("{e}");
+                    ExitCode::from(1)
+                }
+            }
+        }
         Some("dump") if args.len() > 2 && args[1] == "run" => {
             let files = match read_files(&args[2..]) {
                 Ok(f) => f,

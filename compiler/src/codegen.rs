@@ -56,8 +56,8 @@ const RUN_RUNTIME: &str = "@bmb_run_start = internal global i64 0\n\
          @bmb.run.out = private unnamed_addr constant [10 x i8] c\"fuel %ld\\0A\\00\"\n\
          declare i32 @dprintf(i32, ptr, ...)\n\
          declare i64 @atol(ptr)\n\
-         define internal void @bmb_run_stop(i32 %n) cold noreturn nounwind {\n  %c = load i64, ptr @bmb_run_case\n  call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @bmb.run.stop, i64 %c, i32 %n)\n  call void @_exit(i32 86)\n  unreachable\n}\n\
-         define internal void @bmb_run_out() cold noreturn nounwind {\n  %c = load i64, ptr @bmb_run_case\n  call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @bmb.run.out, i64 %c)\n  call void @_exit(i32 87)\n  unreachable\n}\n";
+         define internal void @bmb_run_stop(i32 %n) cold noreturn nounwind {\n  call i32 @fflush(ptr null)\n  %c = load i64, ptr @bmb_run_case\n  call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @bmb.run.stop, i64 %c, i32 %n)\n  call void @_exit(i32 86)\n  unreachable\n}\n\
+         define internal void @bmb_run_out() cold noreturn nounwind {\n  call i32 @fflush(ptr null)\n  %c = load i64, ptr @bmb_run_case\n  call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @bmb.run.out, i64 %c)\n  call void @_exit(i32 87)\n  unreachable\n}\n";
 
 #[derive(Clone)]
 enum CVal {
