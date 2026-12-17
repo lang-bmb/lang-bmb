@@ -1983,6 +1983,28 @@
       }
     },
     {
+      "name": "diverging-arguments",
+      "component": "C6",
+      "a": [
+        "{bmb}",
+        "dump",
+        "smt",
+        "{inputs}"
+      ],
+      "b": [
+        "{build:stage1}",
+        "dump",
+        "smt",
+        "{inputs}"
+      ],
+      "inputs": {
+        "files": [
+          "tests/verify/pass/diverging_arguments.bmb"
+        ],
+        "chunk": 1
+      }
+    },
+    {
       "name": "verify-bounded",
       "component": "C6",
       "a": [
