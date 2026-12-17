@@ -1,0 +1,51 @@
+#[summary("Blocks that end in an expression that does not end (return, break) where an array is expected: the value an array local starts with, the value assigned to one, and a field of a struct literal. The block gives the unit value, and the code generator copies nothing from it")]
+mod dvb {
+    struct Pair { x: u64, y: [u8; 4] }
+
+    #[effects(pure)]
+    fn assigned(b: [u8; 4]) -> (r: u8)
+        ensures r == b[2],
+    {
+        let mut c: [u8; 4] = b;
+        c = {
+            return b[2];
+        };
+        c[0]
+    }
+
+    #[effects(pure)]
+    fn broken(b: [u8; 4]) -> (r: u8)
+        ensures r == b[0],
+    {
+        let mut c: [u8; 4] = b;
+        let mut k: usize = 0;
+        while k < 4
+            invariant k <= 4, c == b,
+            decreases 4 - k,
+        {
+            c = {
+                break;
+            };
+            k = k + 1;
+        }
+        c[0]
+    }
+
+    #[effects(pure)]
+    fn field(b: [u8; 4]) -> (r: u64)
+        ensures r == 7,
+    {
+        let p: Pair = Pair { x: 1, y: { return 7; } };
+        p.x
+    }
+
+    #[effects(pure)]
+    fn started(b: [u8; 4]) -> (r: u8)
+        ensures r == b[1],
+    {
+        let q: [u8; 4] = {
+            return b[1];
+        };
+        q[0]
+    }
+}

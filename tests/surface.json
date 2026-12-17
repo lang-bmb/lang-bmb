@@ -1125,6 +1125,10 @@
    "out": "e6eea2a3445f4683",
    "src": "9d58bfcfa29824b6"
   },
+  "tests/verify/pass/diverging_blocks.bmb": {
+   "out": "37e081b153217b6d",
+   "src": "7653ff887c0b05d1"
+  },
   "tests/verify/pass/elem_preds.bmb": {
    "out": "0a9392152bb5b0f7",
    "src": "d1cd71dcccdedd0f"

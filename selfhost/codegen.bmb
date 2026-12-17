@@ -1639,7 +1639,7 @@ mod codegen {
             if is_arr(&v) {
                 let bytes: u64 = dec(arr_len(&v).as_str()).wrapping_mul(align(elem) as u64);
                 self.memcpy(ptr, arr_ptr(&v).as_str(), bytes);
-            } else if !is_never(&v) {
+            } else if !is_never(&v) && !is_unit(&v) {
                 self.todo_at("an array filled from a value that is not an array", e.span);
             }
         }
@@ -5012,6 +5012,18 @@ mod codegen {
         match body::int_of(t) {
             None => false,
             Some(i) => body::signed(i),
+        }
+    }
+
+    #[summary("Whether it is the unit value: what a block that ends in a non-terminating expression gives")]
+    #[effects(pure)]
+    fn is_unit(v: &CVal) -> bool {
+        match v {
+            CVal::Imm(iu_x) => false,
+            CVal::Arr(iu_p, iu_n) => false,
+            CVal::Ptr(iu_q, iu_t) => false,
+            CVal::Unit => true,
+            CVal::Never => false,
         }
     }
 
