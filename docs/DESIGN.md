@@ -247,7 +247,7 @@ Every view is a projection of the same graph. These views can be exact because t
 | Auto-fill of mechanical notation | Explicit types, imports, normal form conversion, candidates for `decreases`, triggers and frame conditions, proof context (`#[uses]`, `bmb uses`), correction of Rust habits |
 | Preserving refactoring | Provides rename, move, split and merge as transaction operations that do not break proofs |
 | Impact analysis in advance | Shows, before commit, the proofs that will break, the callers and the effect changes |
-| Pointing out mistakes | SMT counterexamples as concrete input values, vacuous contracts, isomorphic and duplicate definitions. Proposed and not implemented: for a definition the solver left undecided, the input on which a build that keeps every check stops ([ADR-0194](adr/0194-a-bounded-run-reports-the-input-on-which-an-undecided-definition-stops.md)) |
+| Pointing out mistakes | SMT counterexamples as concrete input values, vacuous contracts, isomorphic and duplicate definitions. Measured and not adopted: for a definition the solver left undecided, the input on which a build that keeps every check stops (on 361 undecided mutants of two packages it named an input for 14.1%; most such mutants return a wrong value and stop on no input: [ADR-0194](adr/0194-a-bounded-run-reports-the-input-on-which-an-undecided-definition-stops.md)) |
 
 ### 8.3 Practice level (ADR-0145)
 

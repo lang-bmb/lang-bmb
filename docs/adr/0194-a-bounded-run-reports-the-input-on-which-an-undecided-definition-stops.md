@@ -1,6 +1,6 @@
 # ADR-0194: A bounded run reports the input on which an undecided definition stops
 
-- Status: Proposed
+- Status: Rejected (the maintainer closed it on 2026-12-17, on the measurements under "Result")
 - Date: 2026-12-14
 - Related: ADR-0108 (undecided obligations carry a verdict), ADR-0050 (text is cut at character boundaries), ADR-0060 (a struct's invariant is a predicate), DESIGN.md §6 (an undecided obligation is a failure)
 
@@ -53,3 +53,29 @@ To be registered in a commit before the first measurement, with the values of th
 | R6 | How far the narrow shape reaches on real material | The compiler's own port and the official packages: definitions passed over, by reason | Reported, no line | — | Sets what is widened next (invariants filtered, constructors, depth) |
 
 Not claimed by these lines: anything about undecided definitions written by a person or a model. The 84 are mutants.
+
+## Result (2026-12-17)
+
+The shape was implemented on an experiment branch of the Rust compiler that was never merged, and measured twice, each time against lines written down before the run. The rows are in the [`bmb-bench`](https://github.com/lang-bmb/bmb-bench) repository, `bench/units/results/` (the files named `brun` and `brun2`).
+
+| | Material | Reported | Line | Verdict |
+| --- | --- | --- | --- | --- |
+| First | The 53 of the 84 mutants where the hand-written runs had stopped | 17 of 53 | At least 51; refuted below 45 | Refuted. 50 mutants were lost to one defect of the implementation (drop glue emitted for types the run build did not carry) |
+| Second, after the defect was fixed and the order of values changed | The same 53, shown but not judged (the change was made knowing them) | 51 of 53 | — | — |
+| Second | New material: every mutant of two official packages (`semver`, `siphash`) that was rejected only as undecided, 361 of them. The mutants of a third package (`hex`) could not be applied by the harness and are not in the count | 51 of 361 (14.1%) | At least 80%; refuted below 60% | Refuted |
+
+What stood both times: every reported input reproduced when replayed (71 inputs), two runs gave the same bytes, and with the flag off no verdict and no byte of generated IR changed.
+
+Why the new material was missed, read mutant by mutant from the rows and the sources:
+
+| Cause | Mutants |
+| --- | --- |
+| The mutated body stops on no input at all: it returns a wrong value, and what fails is a postcondition or a loop invariant | 244 |
+| Some input stops it, and that input was outside the enumeration (cut at `M`, or one element longer than `L`) | 8 |
+| Passed over: a precondition that is a `spec fn` (47), a parameter type that is not enumerated (11) | 58 |
+
+So the miss is not in how inputs are chosen. Decision 2 reports stopping checks only, and two thirds of these undecided mutants break no executable check on any input. With a perfect choice of inputs the count is 59 of 361 (16.3%); if every definition passed over were also reached, 117 of 361 (32.4%). Neither is near the line. The bodies of this material guard their indexes with the loop condition and do arithmetic through `checked_*` and `wrapping_*`, written that way to pass the proof gate: a body written to be proved leaves few places where a mutant can stop.
+
+What this closes: the flag, the driver, the step counter and the `run` field are not added to either compiler. Getting inputs from the solver's candidate models instead of from the types is bound by the same ceiling and is not proposed.
+
+What it leaves open is the question this record set aside under "Open, and decided elsewhere": what it means to judge a postcondition on a closed input. A later proposal starts from the table above: among undecided mutants of bodies written to be proved, the common case is a wrong value, not a stop.
