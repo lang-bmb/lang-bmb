@@ -107,7 +107,7 @@ A section that has no rule to check (the index of a chapter, and the like) is re
 | 05 | References only in parameters | 6 | `array_ref_and_mut_str`, `lifetimes_rejected`, `ref_local_rejected`, `ref_param_inner_fault`, `ref_params_read_and_write`, `refs_only_in_parameters` |
 | 05 | Reference arguments | 10 | `borrow_outside_argument`, `method_receiver_adjustment`, `mut_subslice_rejected`, `ref_local_rejected`, `ref_t_arguments`, `ref_value_mismatch`, `slice_arguments`, `str_arguments`, `vec_or_string_as_view`, `views_outside_argument` |
 | 05 | Writable places | 4 | `assign_immutable_places`, `mut_parameter_rejected`, `mutating_receivers_need_mut`, `writable_places` |
-| 05 | Aliasing | 6 | `alias_accepted_forms`, `alias_is_per_variable`, `alias_mut_and_borrow`, `alias_mut_and_move`, `alias_non_reading_expressions`, `swap_within_one_variable` |
+| 05 | Aliasing | 7 | `alias_accepted_forms`, `alias_changed_while_held`, `alias_is_per_variable`, `alias_mut_and_borrow`, `alias_mut_and_move`, `alias_non_reading_expressions`, `swap_within_one_variable` |
 | 05 | Reference `match` | 4 | `mut_match_borrows_scrutinee`, `mut_match_writes`, `ref_match_binding_move`, `shared_match_bindings` |
 | 05 | Closure captures | 5 | `closure_capture_moves_owned`, `closure_captures_typed_local`, `closure_kinds_run`, `closure_move_capture_accepted`, `fn_once_called_twice` |
 | 06 | Contract clauses | 8 | `all_clauses_hold`, `clause_is_bool`, `clause_order_accepted`, `clause_order_fixed`, `mut_param_in_ensures`, `quantified_clause_needs_predicate`, `result_needs_a_name`, `vacuous_predicate_clause` |
@@ -141,6 +141,6 @@ A section that has no rule to check (the index of a chapter, and the like) is re
 | 08 | Rationale: `#[rationale(..)]` | 8 | `assume_needs_rationale`, `external_body_needs_rationale`, `rationale_hash_not_an_error`, `rationale_kinds`, `rationale_malformed`, `rationale_several_faults`, `statement_attributes`, `unconfirmed_rationale_builds` |
 | 08 | Escape hatches and trust levels | 10 | `false_assume_ends_in_trap`, `false_assume_traps_at_index`, `needless_assume_has_no_trust`, `no_escape_no_trust`, `no_escape_no_trust_key`, `true_assume_runs_to_the_end`, `trust_does_not_spread`, `trust_field_of_status_lines`, `trusted_definitions_are_verified`, `unconfirmed_rationale_builds` |
 
-86 sections, 447 cases, 0 sections with neither a case nor an exemption.
+86 sections, 448 cases, 0 sections with neither a case nor an exemption.
 
 <!-- conformance:table end -->

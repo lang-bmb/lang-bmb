@@ -3128,7 +3128,7 @@ mod encode_exec {
             ast::ExprKind::Loop(lp) => assigned_in_block(&lp.body, out, f - 1),
             ast::ExprKind::Break(bk) => { match &bk.value { None => {}, Some(bvx) => assigned_in_expr(&**bvx, out, f - 1), } },
             ast::ExprKind::Continue(aie_continue0) => {},
-            ast::ExprKind::Range(aie_range0) => {},
+            ast::ExprKind::Range(rg) => { assigned_in_expr(&*rg.lo, out, f - 1); assigned_in_expr(&*rg.hi, out, f - 1); },
             ast::ExprKind::Error => {},
         }
     }

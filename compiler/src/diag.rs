@@ -243,7 +243,7 @@ pub const CODES: &[(&str, &str)] = &[
     ),
     (
         "E0410",
-        "a `&mut` argument aliases another argument of the same call",
+        "a variable is changed while another operand of the same expression refers to it",
     ),
     ("E0411", "cannot negate an unsigned value"),
     (

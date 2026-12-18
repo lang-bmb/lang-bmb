@@ -146,6 +146,40 @@ pub const RECEIVER_MUT_METHODS: &[&str] = &[
     "push_str",
 ];
 
+/// What an operand still refers to while the operands after it run.
+enum Held {
+    /// A place under this variable.
+    Var(String),
+    /// One of several places (a reference picked by an `if`).
+    Some,
+    /// Nothing: a value of its own.
+    None,
+}
+
+/// What operand `h` holds: `&place`, a view of a place, or (`place`: a
+/// receiver or the base of an index) the place itself.
+fn held_root(h: &Expr, place: bool) -> Held {
+    match &h.kind {
+        ExprKind::Ref { expr, .. } => held_root(expr, true),
+        ExprKind::Method { recv, name, .. } if VIEW_METHODS.contains(&name.name.as_str()) => {
+            held_root(recv, true)
+        }
+        ExprKind::If { .. }
+        | ExprKind::Match { .. }
+        | ExprKind::Loop { .. }
+        | ExprKind::Block(_)
+            if place =>
+        {
+            Held::Some
+        }
+        _ if place => root_name(h).map_or(Held::None, Held::Var),
+        _ => Held::None,
+    }
+}
+
+/// The methods whose value is a view of the receiver's memory.
+const VIEW_METHODS: &[&str] = &["as_slice", "as_mut_slice", "as_str", "as_bytes"];
+
 /// A variable or a field path on one (`a`, `m.keys`, `(*s).v`).
 fn is_place_path(e: &Expr) -> bool {
     match &e.kind {
@@ -4892,6 +4926,76 @@ impl<'a> Checker<'a> {
 
     // ---------- functions ----------
 
+    /// E0410: an operand may not change a variable that an earlier operand
+    /// of the same expression still refers to. The earlier one is an
+    /// address (`&p`, `v.as_slice()`, the receiver of a method, the base of
+    /// an index) and is read after the later one ran, so the proof, which
+    /// takes the operands in order, and the program would disagree, and a
+    /// `Vec` that grew would be read where it no longer is.
+    fn held_writes(&mut self, f: &FnDef) {
+        let passed_on = |n: &str| {
+            f.params.iter().any(|p| {
+                p.name.name == n && matches!(p.ty.kind, TypeKind::Ref { mutable: true, .. })
+            })
+        };
+        let mut found: Vec<(Span, String)> = Vec::new();
+        for e in crate::lint::block_exprs(&f.body) {
+            crate::lint::each_expr(e, &mut |n| {
+                let (ops, first): (Vec<&Expr>, bool) = match &n.kind {
+                    ExprKind::Call { args, .. } => (args.iter().collect(), false),
+                    ExprKind::Method { recv, args, .. } => {
+                        (std::iter::once(&**recv).chain(args).collect(), true)
+                    }
+                    ExprKind::Index { base, index } => (vec![base, index], true),
+                    ExprKind::Binary(_, l, r) => (vec![l, r], false),
+                    _ => return,
+                };
+                for (j, later) in ops.iter().enumerate().skip(1) {
+                    let mut w = BTreeSet::new();
+                    crate::verify::assigned_in_expr(later, &mut w);
+                    let held = |r: &str| {
+                        ops[..j].iter().enumerate().any(|(i, h)| {
+                            match held_root(h, first && i == 0) {
+                                Held::Var(x) => x == r,
+                                Held::Some => mentions_strict(h, r),
+                                Held::None => false,
+                            }
+                        })
+                    };
+                    let hit = w.iter().find_map(|r| match r.strip_prefix('?') {
+                        Some(n) => (passed_on(n) && held(n)).then_some(n),
+                        None => held(r).then_some(r.as_str()),
+                    });
+                    if let Some(r) = hit {
+                        found.push((later.span, r.to_string()));
+                    }
+                }
+            });
+        }
+        for (span, r) in found {
+            if !self
+                .diags
+                .items
+                .iter()
+                .any(|d| d.code == "E0410" && d.span == span)
+            {
+                self.diags.push(
+                    Diag::new(
+                        "E0410",
+                        span,
+                        format!(
+                            "`{r}` is changed here while an earlier operand still refers to it"
+                        ),
+                    )
+                    .fix(
+                        "compute this operand into a `let` before the expression",
+                        None,
+                    ),
+                );
+            }
+        }
+    }
+
     fn check_fn(&mut self, f: &FnDef, mod_path: &str, path: &str) {
         let path = path.to_string();
         let Some(sig) = self.fns.get(&path).cloned() else {
@@ -5028,6 +5132,7 @@ impl<'a> Checker<'a> {
         self.spec_widen = false;
         self.settle_lets(f, mod_path);
         if f.kind == FnKind::Exec {
+            self.held_writes(f);
             if f.attrs.iter().any(|a| a.name.name == "external_body") {
                 cx.need_own(Effects::PANIC, || "`#[external_body]`".into());
                 self.external.insert(path.clone());

@@ -111,7 +111,7 @@
 | E0407 | value is not indexable |
 | E0408 | assignment to an immutable place |
 | E0409 | `&` / `&mut` may only appear directly as a call argument |
-| E0410 | a `&mut` argument aliases another argument of the same call |
+| E0410 | a variable is changed while another operand of the same expression refers to it |
 | E0411 | cannot negate an unsigned value |
 | E0412 | `T::try_from(x)` takes an integer and is used as `.unwrap()` or `.ok()` |
 | E0413 | use of a moved value, or a move out of a place |

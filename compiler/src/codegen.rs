@@ -3941,9 +3941,11 @@ impl<'p> Gen<'p> {
                     }
                     self.put(v, &p, &t);
                 }
+                // The value, then the place, as above: the value may change
+                // the index or grow the `Vec`.
                 ExprKind::Index { base, index } => {
-                    let (ptr, ty) = self.elem_ptr(target, base, index);
                     let v = self.expr(value).imm();
+                    let (ptr, ty) = self.elem_ptr(target, base, index);
                     self.store_elem(ty, &v, &ptr);
                 }
                 _ => {

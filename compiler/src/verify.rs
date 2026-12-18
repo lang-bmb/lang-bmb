@@ -7791,7 +7791,7 @@ fn assigned_in_block(b: &Block, out: &mut BTreeSet<String>) {
     }
 }
 
-fn assigned_in_expr(e: &Expr, out: &mut BTreeSet<String>) {
+pub(crate) fn assigned_in_expr(e: &Expr, out: &mut BTreeSet<String>) {
     match &e.kind {
         ExprKind::Call { args, .. } => {
             for a in args {
@@ -7865,6 +7865,10 @@ fn assigned_in_expr(e: &Expr, out: &mut BTreeSet<String>) {
         ExprKind::Array(items) => items.iter().for_each(|a| assigned_in_expr(a, out)),
         ExprKind::StructLit { fields, .. } => {
             fields.iter().for_each(|(_, a)| assigned_in_expr(a, out))
+        }
+        ExprKind::Range { lo, hi, .. } => {
+            assigned_in_expr(lo, out);
+            assigned_in_expr(hi, out);
         }
         _ => {}
     }

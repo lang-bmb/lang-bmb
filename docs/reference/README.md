@@ -128,7 +128,7 @@ The text of the chapters was carried over from the rule tables of `compiler/READ
 | E0407 | value is not indexable | [03](03-types-and-values.md), [04](04-expressions-and-control.md) |
 | E0408 | assignment to an immutable place | [04](04-expressions-and-control.md), [05](05-ownership.md) |
 | E0409 | `&` / `&mut` may only appear directly as a call argument | [03](03-types-and-values.md), [05](05-ownership.md) |
-| E0410 | a `&mut` argument aliases another argument of the same call | [05](05-ownership.md) |
+| E0410 | a variable is changed while another operand of the same expression refers to it | [05](05-ownership.md) |
 | E0411 | cannot negate an unsigned value | [03](03-types-and-values.md), [04](04-expressions-and-control.md) |
 | E0412 | `T::try_from(x)` takes an integer and is used as `.unwrap()` or `.ok()` | [03](03-types-and-values.md), [04](04-expressions-and-control.md) |
 | E0413 | use of a moved value, or a move out of a place | [05](05-ownership.md) |

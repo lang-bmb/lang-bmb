@@ -1,0 +1,24 @@
+{
+  "sections": [
+    "Aliasing"
+  ],
+  "note": "An operand that changes a variable an earlier operand of the same expression refers to (a `&` argument, a view, the base of an index, a receiver) is E0410; computed into a `let` first it is accepted.",
+  "check": [
+    {
+      "code": "E0410",
+      "line": 26
+    },
+    {
+      "code": "E0410",
+      "line": 31
+    },
+    {
+      "code": "E0410",
+      "line": 38
+    },
+    {
+      "code": "E0410",
+      "line": 45
+    }
+  ]
+}

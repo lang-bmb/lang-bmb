@@ -18,8 +18,8 @@
         "selfhost/json.bmb"
       ],
       "pin": {
-        "stage0": "b8e4e30daae7558a953c6e3b5e01d8fd4a8eba5e6b3308d5757f8cc12d953abd",
-        "port": "75304dd6f94d0c563696494e8e0586512bc621fa33a5dec493a72cf8a45f57a5"
+        "stage0": "9c62462e5ace7a67f7e3b8c37554322188d99678cb1de62b9337f50ab0e54ab5",
+        "port": "ec75aa37a3cf8b4977e1323845ede9288250ab5f3cc836195b4f94259afeaed9"
       },
       "ledger": {
         "session_tokens": null,
@@ -181,8 +181,8 @@
         "selfhost/escape.bmb"
       ],
       "pin": {
-        "stage0": "73f9eeaaae552b453fbc285e6ceff9dedcbf364fb0aeb9d56e9febf5d0d7504a",
-        "port": "e9dd5a6e30192221910a8ffad040afe66b7026627e3dc6904a06a75797a2ce16"
+        "stage0": "ae2e284f0f5793dde4d63c49aeae6cb295cb300dfcc811ab6473741b70fca16b",
+        "port": "822008c9881da9ae16df9647ab6a2d57558d8b586b43126fba3df590b397da20"
       },
       "ledger": {
         "session_tokens": null,
@@ -300,8 +300,8 @@
         "selfhost/examples.bmb"
       ],
       "pin": {
-        "stage0": "82fe60a5ba3b83576f44af90c72b7fe4d8579525389ff34c4a4a5e93acbf3b1e",
-        "port": "d7517ee8dd18f0a734546f71ad8ddc4266a795edbff431e604135a943f906655"
+        "stage0": "e3368fd1cb4c67763824af197fd92973fd3dfbaf96b8cae58a34f2911be70ae5",
+        "port": "1310c1f38bcae9867a51d24215b3c89c333bc40f03ff58e4bb9569e2ffce6e43"
       },
       "ledger": {
         "session_tokens": null,
@@ -467,8 +467,8 @@
         "selfhost/codegen_text.bmb"
       ],
       "pin": {
-        "stage0": "1f5556a0801b61d98fb29d120fb0d875d30d8abc8e9bdc2cfa4e10af246cc3c2",
-        "port": "30975807ef7474b9c3df7c2e627843b28f7aea70df370da9330d8077297e9a99"
+        "stage0": "a5fb3d317c6df281444745b1390e60b1eb1c6ab7f5591c44b9921c3703e3da5f",
+        "port": "85e7bbbf58116e07c760409b723b644f4e80386542922c386b7406444684c7bc"
       },
       "ledger": {
         "session_tokens": null,

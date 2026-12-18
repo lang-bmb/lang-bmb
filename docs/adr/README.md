@@ -245,3 +245,4 @@ appears as (a), (b), (c), or as (i), (ii), (iii) where the record already used L
 | [0192](0192-query-slice-answers-for-a-type-declaration.md) | `query slice` answers for a type declaration | Accepted |
 | [0193](0193-the-official-packages-are-headed-for-callers-in-the-languages-models-already-write.md) | The official packages are headed for callers in the languages models already write | Accepted |
 | [0194](0194-a-bounded-run-reports-the-input-on-which-an-undecided-definition-stops.md) | A bounded run reports the input on which an undecided definition stops | Rejected |
+| [0195](0195-an-operand-may-not-change-what-an-earlier-operand-refers-to.md) | An operand may not change what an earlier operand refers to | Accepted |

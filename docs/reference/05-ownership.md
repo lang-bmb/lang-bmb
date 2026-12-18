@@ -177,7 +177,9 @@ fn ok() -> bool {
 
 - An expression that only reads is one made only of variables, literals, indexing, unary and binary operations and method calls: `x.len()`, `x[0]`, `k + 1`. An expression that contains a call, a block or an `if`, or that reads a field (`p.x`), is an E0410 error.
 - Aliasing is judged per variable. Different fields or different elements of the same variable are also taken to overlap.
-- Corpus: `tests/check/err/types.bmb`, `tests/check/err/moves.bmb`, `tests/check/err/data_values.bmb`, `tests/run/swap.bmb`.
+- An operand may not change a variable that an earlier operand of the same expression still refers to (E0410, ADR-0195). An earlier operand refers to a variable when it is `&place` or `&mut place`, a view (`as_slice`, `as_mut_slice`, `as_str`, `as_bytes`), the receiver of a method call or the base of an index. A later operand changes a variable when, anywhere inside it, the variable is assigned, borrowed with `&mut`, the receiver of a method that changes it, or a `&mut` parameter passed on. `read(&p, bump(&mut p))`, `first(v.as_slice(), grow(&mut v))` and `v[grow(&mut v)]` are errors; compute the later operand into a `let` first.
+- An assignment evaluates its value, then its place: in `a[i] = v`, `v` may change `i` or grow `a`.
+- Corpus: `tests/check/err/types.bmb`, `tests/check/err/moves.bmb`, `tests/check/err/data_values.bmb`, `tests/run/swap.bmb`, `tests/conformance/05/alias_changed_while_held.bmb`, `tests/run/assign_order.bmb`.
 
 ## Reference `match`
 

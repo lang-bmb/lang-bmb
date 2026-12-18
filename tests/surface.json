@@ -517,6 +517,10 @@
    "out": "6bb39953a58191b3",
    "src": "41ff6b68200ce8d7"
   },
+  "tests/run/assign_order.bmb": {
+   "out": "4ed7e02209e4ab0c",
+   "src": "c01566254011547a"
+  },
   "tests/run/basics.bmb": {
    "out": "677c4c4d34f5c65e",
    "src": "a61e5a12f7abb0cd"

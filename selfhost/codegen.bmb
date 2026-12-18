@@ -256,7 +256,7 @@ mod codegen {
                 ast::ExprKind::Var(id) => { if decls::is_unit(&self.ty(&a.target, tb)) { let unit_v: CVal = self.expr(&a.value, ck, tb, f - 1); return; } match self.arr_slot(id.name.as_str()) { None => {}, Some(asl) => { if is_mem_elem(&asl.ety) { match self.local_ty(id.name.as_str(), tb) { None => self.todo_at("an assignment to an array without a type", a.span), Some(alt) => self.init_data_array(&a.value, asl.ptr.as_str(), &alt, ck, tb, f - 1), } } else { self.init_array(&a.value, asl.ptr.as_str(), asl.elem.as_str(), ck, tb, f - 1); } return; }, } match self.data_slot(id.name.as_str()) { None => {}, Some(dsl) => { let dval: CVal = self.expr(&a.value, ck, tb, f - 1); if self.replaces(a.span, ck) { self.drop_at(dsl.ptr.as_str(), &dsl.ty, tb); } self.drop_moves(4, a.span, ck, tb); self.put(&dval, dsl.ptr.as_str(), &dsl.ty); return; }, } match self.scalar_slot(id.name.as_str()) { None => self.todo_at("an assignment to a local without a slot", a.span), Some(slot) => { let v: String = imm(&self.expr(&a.value, ck, tb, f - 1)); self.emit(types::cat7("store ", slot.ty.as_str(), " ", v.as_str(), ", ptr ", slot.ptr.as_str(), "").as_str()); }, } },
                 ast::ExprKind::Call(as_call0) => self.assign_place(a, true, ck, tb, f - 1),
                 ast::ExprKind::Method(as_method0) => self.assign_place(a, true, ck, tb, f - 1),
-                ast::ExprKind::Index(ib, ii) => { let scalar_elem: bool = match var_name(&**ib) { None => false, Some(bn) => { match self.arr_slot(bn.as_str()) { None => { match self.data_slot(bn.as_str()) { None => true, Some(vsl) => { match body::vec_elem(&lowered::value_ty(&vsl.ty)) { None => true, Some(vel) => !is_mem_elem(&vel), } }, } }, Some(isl) => !is_mem_elem(&isl.ety), } }, }; if scalar_elem { let ep: ElemPtr = self.elem_ptr(&a.target, &**ib, &**ii, ck, tb, f - 1); let ev: String = imm(&self.expr(&a.value, ck, tb, f - 1)); self.store_elem(ep.elem.as_str(), ev.as_str(), ep.ptr.as_str()); } else { self.assign_place(a, false, ck, tb, f - 1); } },
+                ast::ExprKind::Index(ib, ii) => { let scalar_elem: bool = match var_name(&**ib) { None => false, Some(bn) => { match self.arr_slot(bn.as_str()) { None => { match self.data_slot(bn.as_str()) { None => true, Some(vsl) => { match body::vec_elem(&lowered::value_ty(&vsl.ty)) { None => true, Some(vel) => !is_mem_elem(&vel), } }, } }, Some(isl) => !is_mem_elem(&isl.ety), } }, }; if scalar_elem { let ev: String = imm(&self.expr(&a.value, ck, tb, f - 1)); let ep: ElemPtr = self.elem_ptr(&a.target, &**ib, &**ii, ck, tb, f - 1); self.store_elem(ep.elem.as_str(), ev.as_str(), ep.ptr.as_str()); } else { self.assign_place(a, false, ck, tb, f - 1); } },
                 ast::ExprKind::Unary(as_unary0, as_unary1) => self.assign_place(a, true, ck, tb, f - 1),
                 ast::ExprKind::Binary(as_binary0, as_binary1, as_binary2) => self.assign_place(a, true, ck, tb, f - 1),
                 ast::ExprKind::Ref(as_ref0, as_ref1) => self.assign_place(a, true, ck, tb, f - 1),
@@ -3241,7 +3241,8 @@ mod codegen {
                 return String::from("undef");
             }
             if self.fresh(e, tb) {
-                self.pending.push(Pend { ptr: ptr_of(&v), ty: lowered::value_ty(&self.ty(e, tb)) });
+                let vt: ast::TypeKind = lowered::value_ty(&self.ty(e, tb));
+                self.pending.push(Pend { ptr: ptr_of(&v), ty: vt });
             }
             ptr_of(&v)
         }

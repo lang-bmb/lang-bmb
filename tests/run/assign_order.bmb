@@ -1,0 +1,47 @@
+#[summary("An element assignment evaluates its value before its place: the value may change the index or grow the Vec")]
+mod order {
+    #[effects(alloc)]
+    fn grow(v: &mut Vec<i64>) -> (r: i64)
+        requires v.len() >= 1,
+        ensures v.len() >= 1 && r == 7,
+    {
+        let mut i: i64 = 0;
+        while i < 1000
+            invariant v.len() >= 1,
+            decreases 1000 - i,
+        {
+            v.push(i);
+            i = i + 1;
+        }
+        7
+    }
+
+    #[effects(pure)]
+    fn index_changed() -> (r: i64)
+        ensures r == 109,
+    {
+        let mut a: [i64; 3] = [1, 1, 1];
+        let mut i: usize = 0;
+        a[i] = {
+            i = 2;
+            9
+        };
+        a[0] * 100 + a[2]
+    }
+
+    #[effects(alloc, io)]
+    fn main() -> () {
+        print_i64(index_changed());
+        print_i64(vec_grown());
+    }
+
+    #[effects(alloc)]
+    fn vec_grown() -> (r: i64)
+        ensures r == 7,
+    {
+        let mut v: Vec<i64> = Vec::new();
+        v.push(1);
+        v[0] = grow(&mut v);
+        v[0]
+    }
+}

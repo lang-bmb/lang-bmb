@@ -163,7 +163,7 @@ mod diag {
         v.push(Code { code: String::from("E0407"), text: String::from("value is not indexable") });
         v.push(Code { code: String::from("E0408"), text: String::from("assignment to an immutable place") });
         v.push(Code { code: String::from("E0409"), text: String::from("`&` / `&mut` may only appear directly as a call argument") });
-        v.push(Code { code: String::from("E0410"), text: String::from("a `&mut` argument aliases another argument of the same call") });
+        v.push(Code { code: String::from("E0410"), text: String::from("a variable is changed while another operand of the same expression refers to it") });
         v.push(Code { code: String::from("E0411"), text: String::from("cannot negate an unsigned value") });
         v.push(Code { code: String::from("E0412"), text: String::from("`T::try_from(x)` takes an integer and is used as `.unwrap()` or `.ok()`") });
         v.push(Code { code: String::from("E0413"), text: String::from("use of a moved value, or a move out of a place") });
