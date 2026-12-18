@@ -2739,6 +2739,10 @@ pub struct Enc<'p, 'q> {
     dead: bool,
     /// The loops around the code being encoded, innermost last.
     loops: Vec<VLoop>,
+    /// The arms of `&mut` matches being encoded, innermost last: the place
+    /// matched, its type, the variant, and the bindings with the payload
+    /// values (ADR-0055).
+    backs: Vec<MutArm>,
     /// Encoding ghost code (ADR-0062 §2): a `proof fn` body or a `proof`
     /// block. Its expressions are specifications (no overflow or index
     /// obligations); its effects are the facts it proves.
@@ -2754,6 +2758,11 @@ pub struct Enc<'p, 'q> {
     valid_depth: u32,
     valid_defs: Vec<AxiomParts>,
 }
+
+/// An arm of a `match` on `&mut` the path is inside: the place matched, its
+/// type and variant, the bindings (`None` is `_`) and the payload's values
+/// on entry.
+type MutArm = (Expr, TypeKind, String, Vec<Option<Ident>>, Vec<Val>);
 
 /// A loop a `break` or `continue` may leave (ADR-0049 §3).
 struct VLoop {
@@ -2771,6 +2780,8 @@ struct VLoop {
     /// A range `for`'s variable and bounds: the end of an iteration (the
     /// body's or a `continue`) steps it (ADR-0049 §2).
     step: Option<ForStep>,
+    /// The length of `backs` when the loop began.
+    backs: usize,
     /// The loop, and the locals it havocs that have a validity: valid
     /// again when an iteration goes back to the head (ADR-0060 §2).
     span: Span,
@@ -3901,6 +3912,7 @@ impl<'p, 'q> Enc<'p, 'q> {
             reach: Vec::new(),
             dead: false,
             loops: Vec::new(),
+            backs: Vec::new(),
             ghost: false,
             texts: Vec::new(),
             valid_decl: BTreeSet::new(),
@@ -4996,6 +5008,7 @@ impl<'p, 'q> Enc<'p, 'q> {
                 };
                 if !self.dead {
                     let k = self.jump_target(label);
+                    self.write_backs(self.loops[k].backs);
                     self.record_break(k, v);
                 }
                 Val::Unit
@@ -5005,6 +5018,7 @@ impl<'p, 'q> Enc<'p, 'q> {
             ExprKind::Continue { label } => {
                 if !self.dead {
                     let k = self.jump_target(label);
+                    self.write_backs(self.loops[k].backs);
                     self.end_iteration(k);
                     self.dead = true;
                 }
@@ -5030,6 +5044,7 @@ impl<'p, 'q> Enc<'p, 'q> {
                     let (vals, facts) = s.payload(&st, bad, &sv);
                     s.pc.extend(facts);
                     let r = s.variant_value(&rt, bad, &vals);
+                    s.write_backs(0);
                     s.post_check(r, e.span, "at this `?`");
                     s.dead = true;
                     Val::Unit
@@ -5049,6 +5064,7 @@ impl<'p, 'q> Enc<'p, 'q> {
                     None => Val::Unit,
                 };
                 if !self.dead {
+                    self.write_backs(0);
                     self.post_check(v, e.span, "at this `return`");
                     self.dead = true;
                 }
@@ -6460,6 +6476,7 @@ impl<'p, 'q> Enc<'p, 'q> {
             measure,
             breaks: Vec::new(),
             step,
+            backs: self.backs.len(),
             span,
             valid_vars,
         });
@@ -7009,25 +7026,18 @@ impl<'p, 'q> Enc<'p, 'q> {
                     s.bind_var(id.name.clone(), val.clone());
                 }
             }
+            let Some(place) = back else {
+                return s.eval(&arm.body);
+            };
+            let n = s.backs.len();
+            let binds = arm.pat.binds.clone();
+            s.backs
+                .push((place.clone(), st.clone(), v.clone(), binds, vals));
             let r = s.eval(&arm.body);
-            if let Some(place) = back {
-                let now: Vec<Val> = arm
-                    .pat
-                    .binds
-                    .iter()
-                    .zip(vals)
-                    .map(|(b, val)| match b {
-                        Some(id) => s.vars[&id.name].clone(),
-                        None => val,
-                    })
-                    .collect();
-                let new = s.variant_value(st, &v, &now);
-                let mut steps = Vec::new();
-                let root = s.place(place, &mut steps, false);
-                let cur = s.vars[&root].clone();
-                let nv = s.set_at(cur, &steps, new);
-                s.bind_var(root, nv);
+            if !s.dead {
+                s.write_backs(n);
             }
+            s.backs.truncate(n);
             r
         };
         if i + 1 == arms.len() {
@@ -7035,6 +7045,30 @@ impl<'p, 'q> Enc<'p, 'q> {
         }
         let c = format!("((_ is {}) {sv})", ctor(st, &v));
         self.branch(&c, t, run, |s| s.match_arms(sv, st, arms, i + 1, t, back))
+    }
+
+    /// Writes the bindings of the `&mut` match arms entered since `from`
+    /// to the places matched, innermost first (ADR-0055): at the end of an
+    /// arm, and wherever the path leaves one (`return`, `?`, `break`,
+    /// `continue`).
+    fn write_backs(&mut self, from: usize) {
+        let backs = self.backs[from..].to_vec();
+        for (place, st, v, binds, vals) in backs.into_iter().rev() {
+            let now: Vec<Val> = binds
+                .iter()
+                .zip(vals)
+                .map(|(b, val)| match b {
+                    Some(id) => self.vars[&id.name].clone(),
+                    None => val,
+                })
+                .collect();
+            let new = self.variant_value(&st, &v, &now);
+            let mut steps = Vec::new();
+            let root = self.place(&place, &mut steps, false);
+            let cur = self.vars[&root].clone();
+            let nv = self.set_at(cur, &steps, new);
+            self.bind_var(root, nv);
+        }
     }
 
     /// A `match` in a specification: an `ite` over the testers.

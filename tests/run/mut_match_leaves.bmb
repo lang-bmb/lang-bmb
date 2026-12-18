@@ -1,0 +1,115 @@
+#[summary("A write through a binding of a match on &mut is kept when the arm leaves by return, ?, break or continue: scalar and struct payloads, with proved results")]
+mod leave {
+    struct P { x: i64 }
+
+    #[effects(pure)]
+    fn by_break(o: &mut Option<i64>) -> (r: i64)
+        ensures r != 2 || holds(*o, 9),
+    {
+        loop
+            decreases 1,
+        {
+            match o {
+                None => {},
+                Some(w) => { *w = 9; break 2; },
+            }
+            break 3;
+        }
+    }
+
+    #[effects(pure)]
+    fn by_jumps(o: &mut Option<i64>, n: i64) -> i64 {
+        let mut i: i64 = 0;
+        while i < n
+            decreases n - i,
+        {
+            i = i + 1;
+            match o {
+                None => {},
+                Some(w) => { *w = (*w).wrapping_add(10); if i == 1 { continue; } if i == 3 { break; } },
+            }
+        }
+        i
+    }
+
+    #[effects(pure)]
+    fn by_return(o: &mut Option<i64>) -> (r: i64)
+        ensures r != 1 || holds(*o, 5),
+    {
+        match o {
+            None => 0,
+            Some(w) => { *w = 5; return 1; },
+        }
+    }
+
+    #[effects(pure)]
+    fn by_try(o: &mut Option<i64>, z: Option<i64>) -> (r: Option<i64>)
+        ensures none(*o) || holds(*o, 77),
+    {
+        match o {
+            None => None,
+            Some(x) => { *x = 77; let y: i64 = z?; Some(y) },
+        }
+    }
+
+    spec fn holds(o: Option<i64>, k: i64) -> bool {
+        match o {
+            None => false,
+            Some(v) => v == k,
+        }
+    }
+
+    spec fn holds_p(o: Option<P>, k: i64) -> bool {
+        match o {
+            None => false,
+            Some(v) => v.x == k,
+        }
+    }
+
+    #[effects(io)]
+    fn main() -> () {
+        let mut a: Option<i64> = Some(1);
+        print_i64(by_return(&mut a));
+        show(a);
+        let mut b: Option<P> = Some(P { x: 1 });
+        print_i64(struct_by_return(&mut b));
+        match b {
+            None => print_i64(-1),
+            Some(q) => print_i64(q.x),
+        }
+        let mut c: Option<i64> = Some(1);
+        show(by_try(&mut c, None));
+        show(c);
+        let mut d: Option<i64> = Some(1);
+        print_i64(by_jumps(&mut d, 5));
+        show(d);
+        let mut e: Option<i64> = Some(1);
+        print_i64(by_break(&mut e));
+        show(e);
+    }
+
+    spec fn none(o: Option<i64>) -> bool {
+        match o {
+            None => true,
+            Some(v) => false,
+        }
+    }
+
+    #[effects(io)]
+    fn show(o: Option<i64>) -> () {
+        match o {
+            None => print_i64(-1),
+            Some(a) => print_i64(a),
+        }
+    }
+
+    #[effects(pure)]
+    fn struct_by_return(o: &mut Option<P>) -> (r: i64)
+        ensures r != 1 || holds_p(*o, 5),
+    {
+        match o {
+            None => 0,
+            Some(w) => { w.x = 5; return 1; },
+        }
+    }
+}

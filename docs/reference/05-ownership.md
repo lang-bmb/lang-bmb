@@ -184,9 +184,9 @@ fn ok() -> bool {
 ## Reference `match`
 
 - The bindings of a `match` on a `&T` parameter are references that point to the payload. They are read with `*n` and cannot be written (E0408).
-- The bindings of a `match` on a `&mut T` parameter are written with `*n = v`. Writing the scrutinee inside an arm (`*s = ..`) is an E0410 error: the `match` is borrowing it (ADR-0055).
+- The bindings of a `match` on a `&mut T` parameter are written with `*n = v`. Writing the scrutinee inside an arm (`*s = ..`) is an E0410 error: the `match` is borrowing it (ADR-0055). A write through a binding is a write to the payload on every path out of the arm, `return`, `?`, `break` and `continue` included (ADR-0196).
 - Moving a value of a move type out of a binding of a reference `match` is an E0413 error.
-- Corpus: `tests/run/mut_match.bmb`, `tests/check/err/mut_match.bmb`.
+- Corpus: `tests/run/mut_match.bmb`, `tests/run/mut_match_leaves.bmb`, `tests/check/err/mut_match.bmb`.
 
 ## Closure captures
 

@@ -4,7 +4,7 @@ mod encode_exec {
     struct Branch { vars: table::Table<encode_terms::Val>, n: usize, c: String }
 
     #[summary("Symbolic state of one executable or proof definition (stage0 Enc, the fields code reads). enc is the state specifications read: the declarations, the path condition, the obligations. vars are the locals, var_rank the order in which each was first bound (ADR-0063 §2), was the values behind &mut parameters on entry (`old`), entry_measure the decreases measure on entry, inputs the entry values of the parameters in order. dead says the current path has returned or left a loop (ADR-0049 §3). loops are the loops around the code being encoded, innermost last. ghost says ghost code is being encoded (ADR-0062 §2): a proof fn body or a proof block, whose expressions are specifications and whose effects are the facts it proves. texts are the text values known valid UTF-8, bytes and length. valid_decl are the validity symbols declared, valid_depth the nesting depth of element quantifiers, valid_defs the definitions of the recursive types' validity functions, valid_memo whether a type has a validity, by its text (a RefCell of stage0 Prog: a memo, so each definition may fill its own). reaching and reach are stage0's thread-local REACH and the points it records; trust is its thread-local TRUST, None trusting everything")]
-    struct Exec { enc: encode_spec::Enc, vars: table::Table<encode_terms::Val>, var_rank: table::Table<usize>, was: table::Table<encode_terms::Val>, entry_measure: Option<encode_spec::Measure>, inputs: Vec<encode_spec::Shown>, dead: bool, ghost: bool, texts: Vec<encode_terms::Pair>, valid_decl: table::Table<bool>, valid_depth: u64, valid_defs: Vec<encode_spec::AxiomParts>, valid_memo: table::Table<bool>, reaching: bool, reach: Vec<Reach>, trust: Option<Trust>, loops: Vec<VLoop> }
+    struct Exec { enc: encode_spec::Enc, vars: table::Table<encode_terms::Val>, var_rank: table::Table<usize>, was: table::Table<encode_terms::Val>, entry_measure: Option<encode_spec::Measure>, inputs: Vec<encode_spec::Shown>, dead: bool, ghost: bool, texts: Vec<encode_terms::Pair>, valid_decl: table::Table<bool>, valid_depth: u64, valid_defs: Vec<encode_spec::AxiomParts>, valid_memo: table::Table<bool>, reaching: bool, reach: Vec<Reach>, trust: Option<Trust>, loops: Vec<VLoop>, backs: Vec<MutArm> }
 
     impl Exec {
         #[summary("abstract_reads for block b (stage0 Enc::abstract_block): each `let` binds its name for what follows it")]
@@ -753,7 +753,7 @@ mod encode_exec {
                 ast::ExprKind::Try(tx) => self.eval_try(e, &**tx, pg, f - 1),
                 ast::ExprKind::Loop(lp) => self.eval_loop(e, lp, pg, f - 1),
                 ast::ExprKind::Break(bk) => self.eval_break(bk, pg, f - 1),
-                ast::ExprKind::Continue(label) => self.eval_continue(label, pg),
+                ast::ExprKind::Continue(label) => self.eval_continue(label, pg, f - 1),
                 ast::ExprKind::Range(eve_range0) => encode_terms::Val::Unit,
                 ast::ExprKind::Error => encode_terms::Val::Unit,
             }
@@ -912,6 +912,8 @@ mod encode_exec {
             };
             if !self.dead {
                 let k: usize = self.jump_target(&x.label);
+                let from: usize = self.loop_backs(k);
+                self.write_backs(from, pg, f - 1);
                 self.record_break(k, v.clone());
             }
             encode_terms::Val::Unit
@@ -987,9 +989,16 @@ mod encode_exec {
 
         #[summary("`continue` in code (the Continue arm of stage0 Enc::eval): back to the head of its loop, which owes its invariants and its measure (a `for` steps its variable first), and the path ends")]
         #[effects(alloc)]
-        fn eval_continue(self: &mut Exec, label: &Option<ast::Ident>, pg: &encode_spec::Prog) -> encode_terms::Val {
+        fn eval_continue(self: &mut Exec, label: &Option<ast::Ident>, pg: &encode_spec::Prog, f: usize) -> encode_terms::Val
+            decreases f,
+        {
+            if f == 0 {
+                return encode_terms::Val::Unit;
+            }
             if !self.dead {
                 let k: usize = self.jump_target(label);
+                let from: usize = self.loop_backs(k);
+                self.write_backs(from, pg, f - 1);
                 self.end_iteration(k, pg);
                 self.dead = true;
             }
@@ -1258,6 +1267,7 @@ mod encode_exec {
                 Some(rx) => self.eval(&**rx, pg, f - 1),
             };
             if !self.dead {
+                self.write_backs(0, pg, f - 1);
                 self.post_check(&v, e.span, "at this `return`", pg);
                 self.dead = true;
             }
@@ -1325,7 +1335,7 @@ mod encode_exec {
             let t: ast::TypeKind = self.enc.ty(e, pg);
             if option {
                 let b: Branch = self.branch_start(types::cat5("((_ is ", encode_decls::ctor(&st, "None").as_str(), ") ", sv.as_str(), ")").as_str());
-                let tv: encode_terms::Val = self.try_leave(e, &st, "None", sv.as_str(), pg);
+                let tv: encode_terms::Val = self.try_leave(e, &st, "None", sv.as_str(), pg, f - 1);
                 let first: Side = self.branch_else(&b);
                 let ev: encode_terms::Val = self.try_go_on(&st, "Some", sv.as_str(), pg);
                 return self.branch_join(&b, &first, tv, ev, &t, pg);
@@ -1333,7 +1343,7 @@ mod encode_exec {
             let b2: Branch = self.branch_start(types::cat5("((_ is ", encode_decls::ctor(&st, "Ok").as_str(), ") ", sv.as_str(), ")").as_str());
             let tv2: encode_terms::Val = self.try_go_on(&st, "Ok", sv.as_str(), pg);
             let first2: Side = self.branch_else(&b2);
-            let ev2: encode_terms::Val = self.try_leave(e, &st, "Err", sv.as_str(), pg);
+            let ev2: encode_terms::Val = self.try_leave(e, &st, "Err", sv.as_str(), pg, f - 1);
             self.branch_join(&b2, &first2, tv2, ev2, &t, pg)
         }
 
@@ -1671,7 +1681,7 @@ mod encode_exec {
                 None => None,
                 Some(l) => Some(l.name.clone()),
             };
-            self.loops.push(VLoop { label: name, start: n, invariants: copy_exprs(invariants), dec: dec.clone(), measure: measure, breaks: Vec::new(), step: step.clone(), span: span, valid_vars: valid_vars });
+            self.loops.push(VLoop { label: name, start: n, invariants: copy_exprs(invariants), dec: dec.clone(), measure: measure, breaks: Vec::new(), step: step.clone(), span: span, valid_vars: valid_vars, backs: self.backs.len() });
             self.block(body, pg, f - 1);
             if !self.dead && self.loops.len() > 0 {
                 let k: usize = self.loops.len() - 1;
@@ -1924,6 +1934,49 @@ mod encode_exec {
             let first: Side = self.branch_else(&b);
             let ev: encode_terms::Val = self.match_arms(sv, st, arms, i + 1, t, back, pg, f - 1);
             self.branch_join(&b, &first, tv, ev, t, pg)
+        }
+
+        #[summary("The length of backs when loop k began. 0 for a loop that is not there")]
+        #[effects(pure)]
+        fn loop_backs(self: &Exec, k: usize) -> usize {
+            if k < self.loops.len() {
+                self.loops[k].backs
+            } else {
+                0
+            }
+        }
+
+        #[summary("Writes the bindings of the &mut match arms entered since from to the places matched, innermost first (stage0 Enc::write_backs, ADR-0055): at the end of an arm, and wherever the path leaves one (return, ?, break, continue)")]
+        #[effects(alloc)]
+        fn write_backs(self: &mut Exec, from: usize, pg: &encode_spec::Prog, f: usize) -> ()
+            decreases f,
+        {
+            if f == 0 {
+                return;
+            }
+            let mut k: usize = self.backs.len();
+            while k > from
+                decreases k,
+            {
+                k = k - 1;
+                if k < self.backs.len() {
+                    let mut now: Vec<encode_terms::Val> = Vec::new();
+                    for j in 0..self.backs[k].names.len()
+                        invariant 0 <= j && k < self.backs.len() && j <= self.backs[k].names.len(),
+                    {
+                        if j < self.backs[k].vals.len() {
+                            if self.backs[k].names[j].len() == 0 {
+                                now.push(self.backs[k].vals[j].clone());
+                            } else {
+                                now.push(var_of(&self.vars, self.backs[k].names[j].as_str()));
+                            }
+                        }
+                    }
+                    let new: encode_terms::Val = encode_spec::variant_value(&self.backs[k].st, self.backs[k].v.as_str(), now.as_slice());
+                    let place: ast::Expr = self.backs[k].place.clone();
+                    self.write_place(&place, &new, false, pg, f - 1);
+                }
+            }
         }
 
         #[summary("std::mem::replace(&mut p, v), the old value of p, which now holds v; std::mem::swap(&mut a, &mut b) exchanges the values of two places (stage0 Enc::mem_call, ADR-0047 §2). Both values are read before either place is written")]
@@ -2393,7 +2446,7 @@ mod encode_exec {
             types::subst(&ret_of(pg, self.enc.path.as_str()), &self.enc.tsub)
         }
 
-        #[summary("One arm of an executable `match` on sv of type st, read as variant v (the run closure of stage0 Enc::match_arms): the payload's range facts hold, the bindings are locals, the body runs; for a match on &mut the bindings as they are at the end are written back to the scrutinee's place back")]
+        #[summary("One arm of an executable `match` on sv of type st, read as variant v (the run closure of stage0 Enc::match_arms): the payload's range facts hold, the bindings are locals, the body runs; for a match on &mut the arm is entered in backs, and its bindings as they are at the end are written back to the scrutinee's place back (write_backs)")]
         #[effects(alloc)]
         fn run_arm(self: &mut Exec, sv: &str, st: &ast::TypeKind, arm: &ast::Arm, v: &str, back: &Option<ast::Expr>, pg: &encode_spec::Prog, f: usize) -> encode_terms::Val
             decreases f,
@@ -2413,10 +2466,32 @@ mod encode_exec {
                     }
                 }
             }
-            let r: encode_terms::Val = self.eval(&arm.body, pg, f - 1);
+            let n: usize = self.backs.len();
             match back {
                 None => {},
-                Some(place) => { let mut now: Vec<encode_terms::Val> = Vec::new(); for k in 0..arm.pat.binds.len() invariant 0 <= k && k <= arm.pat.binds.len(), { if k < pl.vals.len() { match &arm.pat.binds[k] { None => now.push(pl.vals[k].clone()), Some(bid) => now.push(var_of(&self.vars, bid.name.as_str())), } } } let new: encode_terms::Val = encode_spec::variant_value(st, v, now.as_slice()); self.write_place(place, &new, false, pg, f - 1); },
+                Some(place) => {
+                    let mut names: Vec<String> = Vec::new();
+                    let mut vals: Vec<encode_terms::Val> = Vec::new();
+                    for k in 0..arm.pat.binds.len()
+                        invariant 0 <= k && k <= arm.pat.binds.len(),
+                    {
+                        if k < pl.vals.len() {
+                            match &arm.pat.binds[k] {
+                                None => names.push(String::new()),
+                                Some(bid) => names.push(bid.name.clone()),
+                            }
+                            vals.push(pl.vals[k].clone());
+                        }
+                    }
+                    self.backs.push(MutArm { place: place.clone(), st: st.clone(), v: String::from(v), names: names, vals: vals });
+                },
+            }
+            let r: encode_terms::Val = self.eval(&arm.body, pg, f - 1);
+            if self.backs.len() > n {
+                if !self.dead {
+                    self.write_backs(n, pg, f - 1);
+                }
+                self.backs.truncate(n);
             }
             r
         }
@@ -2717,11 +2792,17 @@ mod encode_exec {
 
         #[summary("The side of `x?` that leaves (the leave closure of stage0 Enc::eval): sv is variant bad of st, the function returns that variant of its own result type with the same payload, the postconditions hold there, and the path ends")]
         #[effects(alloc)]
-        fn try_leave(self: &mut Exec, e: &ast::Expr, st: &ast::TypeKind, bad: &str, sv: &str, pg: &encode_spec::Prog) -> encode_terms::Val {
+        fn try_leave(self: &mut Exec, e: &ast::Expr, st: &ast::TypeKind, bad: &str, sv: &str, pg: &encode_spec::Prog, f: usize) -> encode_terms::Val
+            decreases f,
+        {
+            if f == 0 {
+                return encode_terms::Val::Unit;
+            }
             let rt: ast::TypeKind = self.ret_ty(pg);
             let pl: encode_spec::Payload = encode_spec::payload(pg, st, bad, sv);
             extend(&mut self.enc.pc, pl.facts.as_slice());
             let r: encode_terms::Val = encode_spec::variant_value(&rt, bad, pl.vals.as_slice());
+            self.write_backs(0, pg, f - 1);
             self.post_check(&r, e.span, "at this `?`", pg);
             self.dead = true;
             encode_terms::Val::Unit
@@ -3054,8 +3135,11 @@ mod encode_exec {
     #[summary("A local and its type")]
     struct Typed { name: String, ty: ast::TypeKind }
 
+    #[summary("An arm of a `match` on &mut being encoded (ADR-0055): the place matched, its type, the variant, and for each payload the name bound to it (empty for `_`) and its value on entry")]
+    struct MutArm { place: ast::Expr, st: ast::TypeKind, v: String, names: Vec<String>, vals: Vec<encode_terms::Val> }
+
     #[summary("A loop a `break` or `continue` may leave (stage0 VLoop, ADR-0049 §3). start is the length of the path condition at the head of the iteration: what was assumed in the iteration up to a `break` follows it. dec is the decreases clause and measure its term at the head of the iteration. step is a range `for`'s variable and bounds: the end of an iteration steps it (ADR-0049 §2). valid_vars are the locals the loop havocs that have a validity: valid again when an iteration goes back to the head (ADR-0060 §2)")]
-    struct VLoop { label: Option<String>, start: usize, invariants: Vec<ast::Expr>, dec: Option<ast::Expr>, measure: Option<String>, breaks: Vec<Jump>, step: Option<ForStep>, span: source::Span, valid_vars: Vec<Typed> }
+    struct VLoop { label: Option<String>, start: usize, invariants: Vec<ast::Expr>, dec: Option<ast::Expr>, measure: Option<String>, breaks: Vec<Jump>, step: Option<ForStep>, span: source::Span, valid_vars: Vec<Typed>, backs: usize }
 
     #[summary("The locals block b may assign, added to out (stage0 assigned_in_block): the root of each assignment's target, what its expressions assign, and the variable of each `for` (local to its loop, and stepped by it). Ghost code assigns nothing (E0257)")]
     #[effects(alloc)]
@@ -3448,7 +3532,7 @@ mod encode_exec {
     #[summary("The state of executable definition path of unit before anything is encoded (stage0 Enc::new): no reach points are recorded and every fact is trusted, as in a pass without escapes")]
     #[effects(alloc)]
     fn new_exec(pg: &encode_spec::Prog, path: &str, unit: &str) -> Exec {
-        Exec { enc: encode_spec::new_enc(pg, path, unit), vars: table::new::<encode_terms::Val>(), var_rank: table::new::<usize>(), was: table::new::<encode_terms::Val>(), entry_measure: None, inputs: Vec::new(), dead: false, ghost: false, texts: Vec::new(), valid_decl: table::new::<bool>(), valid_depth: 0, valid_defs: Vec::new(), valid_memo: table::new::<bool>(), reaching: false, reach: Vec::new(), trust: None, loops: Vec::new() }
+        Exec { enc: encode_spec::new_enc(pg, path, unit), vars: table::new::<encode_terms::Val>(), var_rank: table::new::<usize>(), was: table::new::<encode_terms::Val>(), entry_measure: None, inputs: Vec::new(), dead: false, ghost: false, texts: Vec::new(), valid_decl: table::new::<bool>(), valid_depth: 0, valid_defs: Vec::new(), valid_memo: table::new::<bool>(), reaching: false, reach: Vec::new(), trust: None, loops: Vec::new(), backs: Vec::new() }
     }
 
     #[summary("The name of a type parameter, if t is one")]

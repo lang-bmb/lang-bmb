@@ -279,8 +279,8 @@ MUTANTS = [
                 "true".into()''',
      "a structural `decreases` holds for any argument, not only a part of the caller's value"),
     ("c-mut-match-write-back-dropped", "miscompile", C,
-     '''            for (tmp, fp, t) in write_back {''',
-     '''            for (tmp, fp, t) in write_back.into_iter().take(0) {''',
+     '''        for (tmp, fp, t) in backs {''',
+     '''        for (tmp, fp, t) in backs.into_iter().take(0) {''',
      "a scalar written through a `&mut` match binding is not stored back to the payload"),
     ("v-struct-field-write-dropped", "unsound", V,
      '''            fs[*k] = set_at(f, rest, new, tb, mk);
@@ -296,10 +296,12 @@ MUTANTS = [
      "the field facts of recursive struct values also cover values made later or on another path"),
     ("v-return-post-dropped", "unsound", V,
      '''                if !self.dead {
+                    self.write_backs(0);
                     self.post_check(v, e.span, "at this `return`");
                     self.dead = true;
                 }''',
      '''                if !self.dead {
+                    self.write_backs(0);
                     let _ = (v, e.span);
                     self.dead = true;
                 }''',
@@ -338,14 +340,18 @@ MUTANTS = [
      "a `while` is left only with its condition false: the `break` states are not among the exits"),
     ("v-continue-head-skipped", "unsound", V,
      '''                    let k = self.jump_target(label);
+                    self.write_backs(self.loops[k].backs);
                     self.end_iteration(k);''',
      '''                    let k = self.jump_target(label);
+                    self.write_backs(self.loops[k].backs);
                     let _ = k;''',
      "a `continue` goes back to the head without its invariant or measure obligations"),
     ("v-for-continue-no-step", "incomplete", V,
      '''                    let k = self.jump_target(label);
+                    self.write_backs(self.loops[k].backs);
                     self.end_iteration(k);''',
      '''                    let k = self.jump_target(label);
+                    self.write_backs(self.loops[k].backs);
                     self.back_to_head(k);''',
      "a `continue` in a `for` goes back to the head without stepping the variable (its measure does not decrease, so no such loop proves)"),
     ("v-for-var-not-havocked", "unsound", V,
@@ -372,8 +378,10 @@ MUTANTS = [
      "`lo..hi` runs its end too and `lo..=hi` skips it"),
     ("v-try-return-post-skipped", "unsound", V,
      '''                    let r = s.variant_value(&rt, bad, &vals);
+                    s.write_backs(0);
                     s.post_check(r, e.span, "at this `?`");''',
      '''                    let r = s.variant_value(&rt, bad, &vals);
+                    s.write_backs(0);
                     let _ = (r, e.span);''',
      "the `None`/`Err` a `?` returns is not checked against the postconditions"),
     ("c-try-exit-drops-skipped", "miscompile", C,

@@ -685,6 +685,10 @@
    "out": "bface9b4c1ab819e",
    "src": "be114f2669231e66"
   },
+  "tests/run/mut_match_leaves.bmb": {
+   "out": "7d3a6bfd148873d2",
+   "src": "414c16a41808fdd6"
+  },
   "tests/run/nested_vecs.bmb": {
    "out": "c35f5ff65ec67203",
    "src": "f710f4d9801f7a64"

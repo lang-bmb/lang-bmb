@@ -923,6 +923,9 @@ struct Gen<'p> {
     /// value holding one) read but not moved, dropped when their region
     /// (statement, block value, arm, operand, loop condition) ends.
     pending: Vec<(String, TypeKind)>,
+    /// The scalar bindings of the `&mut` match arms being lowered: the
+    /// register slot, the payload's place and the type (ADR-0055).
+    backs: Vec<(String, String, TypeKind)>,
     /// The byte strings of this function as private constants, emitted with
     /// its IR (so a cached fragment carries them).
     globals: String,
@@ -942,6 +945,8 @@ struct GLoop {
     /// The length of `pending` when the loop began: the temporaries after it
     /// belong to regions inside the loop.
     mark: usize,
+    /// The length of `backs` when the loop began.
+    backs: usize,
     /// Where a `loop`'s `break e` puts its value, and its type.
     slot: Option<String>,
     ty: TypeKind,
@@ -1332,7 +1337,7 @@ impl<'p> Gen<'p> {
             self.block(l);
             let v = a.pat.path.last().unwrap().name.clone();
             let ps = vs.iter().find(|(n, _)| *n == v).unwrap().1.clone();
-            let mut write_back: Vec<(String, String, TypeKind)> = Vec::new();
+            let mark = self.backs.len();
             for (j, (b, pt)) in a.pat.binds.iter().zip(&ps).enumerate() {
                 let bound = b.is_some();
                 if !bound && !(consumed && crate::check::is_move(pt, &self.t.adts)) {
@@ -1347,7 +1352,8 @@ impl<'p> Gen<'p> {
                 match b {
                     // A binding of a `&mut` match (ADR-0055) is the payload's
                     // place; a scalar is read into a register slot and
-                    // written back at the end of the arm.
+                    // written back at the end of the arm and wherever
+                    // control leaves it.
                     Some(id)
                         if matches!(
                             self.local_ty(&id.name),
@@ -1367,7 +1373,7 @@ impl<'p> Gen<'p> {
                                 let tmp = self.alloca(lt);
                                 let x = self.load_mem(&fp, &t);
                                 self.emit(format!("store {lt} {x}, ptr {tmp}"));
-                                write_back.push((tmp.clone(), fp, t));
+                                self.backs.push((tmp.clone(), fp, t));
                                 Slot::Scalar { ptr: tmp, ty: lt }
                             }
                         };
@@ -1378,11 +1384,8 @@ impl<'p> Gen<'p> {
                 }
             }
             let v = self.region(|g| g.expr(&a.body));
-            for (tmp, fp, t) in write_back {
-                let x = self.t();
-                self.emit(format!("{x} = load {}, ptr {tmp}", llty(&t)));
-                self.put(CVal::Imm(x), &fp, &t);
-            }
+            self.write_backs(mark);
+            self.backs.truncate(mark);
             self.store_result(&slot, v, &rt);
             let owned = self
                 .t
@@ -1561,11 +1564,23 @@ impl<'p> Gen<'p> {
     /// `return e` (ADR-0049 §4, §5): the owned temporaries of the regions
     /// around it and the locals the move check left owned on this exit are
     /// dropped, then the function returns; what follows is unreachable.
+    /// Writes the scalar bindings of the `&mut` match arms entered since
+    /// `from` back to their payloads.
+    fn write_backs(&mut self, from: usize) {
+        let backs = self.backs[from..].to_vec();
+        for (tmp, fp, t) in backs {
+            let x = self.t();
+            self.emit(format!("{x} = load {}, ptr {tmp}", llty(&t)));
+            self.put(CVal::Imm(x), &fp, &t);
+        }
+    }
+
     fn return_expr(&mut self, e: &Expr, x: Option<&Expr>) -> CVal {
         let v = match x {
             Some(x) => self.expr(x),
             None => CVal::Unit,
         };
+        self.write_backs(0);
         // The value may point into a buffer dropped here.
         let v = self.detach(v);
         for (h, t) in self.pending.clone() {
@@ -1635,6 +1650,7 @@ impl<'p> Gen<'p> {
             ));
             self.copy(&dst, &src, pt);
         }
+        self.write_backs(0);
         for (h, t) in self.pending.clone() {
             self.drop_at(&h, &t);
         }
@@ -1692,6 +1708,7 @@ impl<'p> Gen<'p> {
             head: head.clone(),
             end: end.clone(),
             mark: self.pending.len(),
+            backs: self.backs.len(),
             slot: slot.clone(),
             ty: ty.clone(),
         });
@@ -1726,6 +1743,7 @@ impl<'p> Gen<'p> {
             let ty = self.loops[k].ty.clone();
             self.store_result(&Some(slot), v, &ty);
         }
+        self.write_backs(self.loops[k].backs);
         let inside: Vec<(String, TypeKind)> = self.pending[self.loops[k].mark..].to_vec();
         for (h, t) in inside {
             self.drop_at(&h, &t);
@@ -3976,6 +3994,7 @@ impl<'p> Gen<'p> {
                     head: head.clone(),
                     end: end.clone(),
                     mark: self.pending.len(),
+                    backs: self.backs.len(),
                     slot: None,
                     ty: TypeKind::Unit,
                 });
@@ -4032,6 +4051,7 @@ impl<'p> Gen<'p> {
                     head: next.clone(),
                     end: end.clone(),
                     mark: self.pending.len(),
+                    backs: self.backs.len(),
                     slot: None,
                     ty: TypeKind::Unit,
                 });
@@ -4320,6 +4340,7 @@ pub fn emit_with(
             slots: BTreeMap::new(),
             checks: 0,
             pending: Vec::new(),
+            backs: Vec::new(),
             globals: String::new(),
             ret: TypeKind::Unit,
             loops: Vec::new(),
