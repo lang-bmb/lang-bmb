@@ -336,6 +336,7 @@ tests/run/arith_methods.bmb
 tests/run/array_if.bmb
 tests/run/array_if_mem.bmb
 tests/run/array_loop_match.bmb
+tests/run/array_of_never.bmb
 tests/run/arrays.bmb
 tests/run/assign_order.bmb
 tests/run/basics.bmb

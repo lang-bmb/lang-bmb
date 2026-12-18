@@ -2063,6 +2063,9 @@ impl<'p> Gen<'p> {
             }
             ExprKind::Index { base, index } => {
                 let (ptr, ty) = self.elem_ptr(e, base, index);
+                if ptr == "undef" {
+                    return CVal::Never;
+                }
                 CVal::Imm(self.load_elem(ty, &ptr))
             }
             // A conversion keeps the 64-bit value: the range check is the
@@ -2139,6 +2142,7 @@ impl<'p> Gen<'p> {
                 match name.name.as_str() {
                     "len" => match rv {
                         CVal::Arr { len, .. } => CVal::Imm(len),
+                        CVal::Never => CVal::Never,
                         _ => unreachable!(),
                     },
                     // An integer's bytes: each byte is the
@@ -2379,6 +2383,19 @@ impl<'p> Gen<'p> {
                 let TypeKind::Array(el, n) = &ty else {
                     unreachable!()
                 };
+                // Elements that never arrive: their code is written and no
+                // array is. An empty literal has no element to wait for.
+                match &e.kind {
+                    ExprKind::Array(items) if el.kind == TypeKind::Never && !items.is_empty() => {
+                        items.iter().for_each(|it| drop(self.expr(it)));
+                        return CVal::Never;
+                    }
+                    ExprKind::Repeat { value, .. } if el.kind == TypeKind::Never => {
+                        self.expr(value);
+                        return CVal::Never;
+                    }
+                    _ => {}
+                }
                 let elem = elem_kind(&el.kind);
                 let ptr = self.alloca(&format!("[{n} x {}]", mem(elem)));
                 self.init_array(e, &ptr, elem);
@@ -3438,8 +3455,10 @@ impl<'p> Gen<'p> {
             },
             _ => elem_kind(&elem_of(&self.ty(base))),
         };
+        // A base that never arrives has no element.
         let CVal::Arr { ptr, len } = self.array_of(base) else {
-            unreachable!()
+            self.expr(index);
+            return ("undef".to_string(), elem);
         };
         let i = self.expr(index).imm();
         let note = if self.proved("E0805", e) {

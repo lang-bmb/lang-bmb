@@ -1274,8 +1274,8 @@ mod codegen {
                 ast::ExprKind::Ref(ref_m, ref_x) => self.ref_expr(&**ref_x, ck, tb, f - 1),
                 ast::ExprKind::If(ifx) => { let fin: CVal = self.if_expr(e, ifx, ck, tb, f - 1); self.ended(e, fin, tb) },
                 ast::ExprKind::Block(b) => { let fin: CVal = self.block_expr(b, ck, tb, f - 1); self.ended(e, fin, tb) },
-                ast::ExprKind::Array(ex_items) => self.array_lit(e, ck, tb, f - 1),
-                ast::ExprKind::Repeat(ex_rp) => self.array_lit(e, ck, tb, f - 1),
+                ast::ExprKind::Array(ex_items) => { if ex_items.len() > 0 && self.never_elems(e, tb) { self.never_items(ex_items.as_slice(), ck, tb, f - 1) } else { self.array_lit(e, ck, tb, f - 1) } },
+                ast::ExprKind::Repeat(ex_rp) => { if self.never_elems(e, tb) { let nv: CVal = self.expr(&*ex_rp.value, ck, tb, f - 1); CVal::Never } else { self.array_lit(e, ck, tb, f - 1) } },
                 ast::ExprKind::Old(ex_old0) => self.todo_expr("an expression not lowered yet", e),
                 ast::ExprKind::Quant(ex_quant0) => self.todo_expr("an expression not lowered yet", e),
                 ast::ExprKind::Trigger(ex_trigger0) => self.todo_expr("an expression not lowered yet", e),
@@ -1588,7 +1588,7 @@ mod codegen {
                 let dp: String = self.data_elem(e, arr_ptr(&av).as_str(), arr_len(&av).as_str(), di.as_str(), &ety);
                 return self.read(dp.as_str(), &ety);
             }
-            if !is_scalar_ty(&ety) {
+            if !is_scalar_ty(&ety) && !body::is_never(&ety) {
                 return self.todo_expr("an element that is not a scalar", e);
             }
             let ep: ElemPtr = self.elem_ptr(e, base, index, ck, tb, f - 1);
@@ -2305,6 +2305,30 @@ mod codegen {
             let t: String = self.t();
             self.emit(types::cat5(t.as_str(), " = trunc i64 ", v, " to ", it).as_str());
             t
+        }
+
+        #[summary("Whether e is an array of elements that never arrive (its type is an array of !): stage0 writes the code of the elements and no array")]
+        #[effects(alloc)]
+        fn never_elems(self: &mut Gen, e: &ast::Expr, tb: &lowered::Tables) -> bool {
+            let ty: ast::TypeKind = self.ty(e, tb);
+            body::is_array(&ty) && body::is_never(&elem_of(&ty))
+        }
+
+        #[summary("The code of the elements of an array that never arrives, in order, and no value")]
+        #[effects(alloc)]
+        fn never_items(self: &mut Gen, items: &[ast::Expr], ck: &body::Checked, tb: &lowered::Tables, f: usize) -> CVal
+            decreases f,
+        {
+            if f == 0 {
+                self.todo.push(types::cat2("nesting too deep in ", self.path.as_str()));
+                return CVal::Never;
+            }
+            for j in 0..items.len()
+                invariant 0 <= j && j <= items.len(),
+            {
+                let nv: CVal = self.expr(&items[j], ck, tb, f - 1);
+            }
+            CVal::Never
         }
 
         #[summary("Option value of e that is Some(v) if ok, otherwise None (stage0 option)")]

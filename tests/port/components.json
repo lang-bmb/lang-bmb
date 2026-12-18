@@ -474,8 +474,8 @@
         "selfhost/codegen_text.bmb"
       ],
       "pin": {
-        "stage0": "252da66e46f4356a067529aa8d1462ce4edebf4a5b366ed9f7c94dba47cd7e55",
-        "port": "218c40c9d90b76408c94a88d0e257d7cd5c38a9f0950fac61d2e85fec7060009"
+        "stage0": "dd53652b55e37a002e157e08be1214522246539cd4f65652309651603e5b1e4c",
+        "port": "92f560fb2b2401d514f2b28093d19b34e84f5fea6fad110455f672fd7f4876fa"
       },
       "ledger": {
         "session_tokens": null,
@@ -514,6 +514,13 @@
           "port_before": "ef7aec322e4452cd7d787fa25d97583c0719cb88e9d72a7beb838bfeffb5060e",
           "port_after": "6becaab73313aa49c62b2da1381a570889049e422f60ce3910aff03f60c0e14f",
           "reason": "the port already answers a diverging argument (return, break) where an array or an element is expected: its from_bytes_val, store_val, from_bytes and init_copy go on with what follows as dead, where stage0 panicked; stage0 now does the same (tests/verify/pass/diverging_arguments.bmb, compared by the verify and build-emit cases)"
+        },
+        {
+          "stage0_before": "274a15035652759e61a7239150d23d41812db4edcb96bc93d3e2a309c9dd6520",
+          "stage0_after": "dd53652b55e37a002e157e08be1214522246539cd4f65652309651603e5b1e4c",
+          "port_before": "92f560fb2b2401d514f2b28093d19b34e84f5fea6fad110455f672fd7f4876fa",
+          "port_after": "92f560fb2b2401d514f2b28093d19b34e84f5fea6fad110455f672fd7f4876fa",
+          "reason": "the order of two statements in elem_ptr changed on the Rust side only; the IR is the same and the port already evaluates the base before the index"
         }
       ]
     },

@@ -513,6 +513,10 @@
    "out": "49a6e5a5fb223808",
    "src": "be9ebee386b0cb47"
   },
+  "tests/run/array_of_never.bmb": {
+   "out": "84bdbbc1147d5344",
+   "src": "20d03f31156cc39f"
+  },
   "tests/run/arrays.bmb": {
    "out": "6bb39953a58191b3",
    "src": "41ff6b68200ce8d7"

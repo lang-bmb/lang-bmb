@@ -1,0 +1,55 @@
+#[summary("Arrays whose elements never arrive: the code of the elements runs and no array is made, as a statement, under an index, under len, and inside another array")]
+mod an {
+    #[effects(io)]
+    fn first(k: i64) -> i64 {
+        let x: i64 = [return k, return 2][{ print_i64(99); 0 }];
+        x
+    }
+
+    #[effects(pure)]
+    fn indexed(k: i64) -> i64 {
+        let x: i64 = [return k, return 6][0];
+        x
+    }
+
+    #[effects(pure)]
+    fn inner(k: i64) -> i64 {
+        let v: [[i64; 1]; 1] = [[return k]];
+        1
+    }
+
+    #[effects(pure)]
+    fn length(k: i64) -> i64 {
+        let n: usize = [return k].len();
+        1
+    }
+
+    #[effects(io)]
+    fn main() -> () {
+        print_i64(stmt(1));
+        print_i64(indexed(2));
+        print_i64(length(3));
+        print_i64(repeated(4));
+        print_i64(inner(6));
+        print_i64(mixed(7));
+        print_i64(first(8));
+    }
+
+    #[effects(pure)]
+    fn mixed(k: i64) -> i64 {
+        let a: [i64; 2] = [return k, 2];
+        5
+    }
+
+    #[effects(pure)]
+    fn repeated(k: i64) -> i64 {
+        let n: usize = [return k; 3].len();
+        1
+    }
+
+    #[effects(pure)]
+    fn stmt(k: i64) -> i64 {
+        [return k, return 2];
+        3
+    }
+}
