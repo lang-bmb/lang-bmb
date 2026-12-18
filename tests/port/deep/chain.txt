@@ -1,4 +1,4 @@
-#[summary("An operator chain about 43,000 deep: the port refuses it as not ported (nesting too deep) and does not end in a crash")]
+#[summary("An operator chain about 43,000 deep: the port refuses it as not ported (nesting too deep) and does not end in a crash (tests/port/deep/refuses.sh)")]
 mod dp {
     #[effects(pure)]
     fn g(x: u64) -> u64 {

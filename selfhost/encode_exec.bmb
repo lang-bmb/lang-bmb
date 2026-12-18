@@ -1654,6 +1654,16 @@ mod encode_exec {
             }
         }
 
+        #[summary("The length of backs when loop k began. 0 for a loop that is not there")]
+        #[effects(pure)]
+        fn loop_backs(self: &Exec, k: usize) -> usize {
+            if k < self.loops.len() {
+                self.loops[k].backs
+            } else {
+                0
+            }
+        }
+
         #[summary("A `while` (with cond), a range `for` (with step) or a `loop` (with neither), stage0 Enc::loop_core (ADR-0049 §2, §3): the invariants hold on entry; everything the loop may change is havocked and the invariants assumed; one arbitrary iteration runs under the condition and comes back to the head; the state after the loop is the head with the condition false or the state at a `break`. Its value is that of the breaks that leave a `loop`")]
         #[effects(alloc)]
         fn loop_core(self: &mut Exec, label: &Option<ast::Ident>, cond: &Option<ast::Expr>, invariants: &[ast::Expr], dec: &Option<ast::Expr>, body: &ast::Block, step: &Option<ForStep>, span: source::Span, pg: &encode_spec::Prog, f: usize) -> encode_terms::Val
@@ -1934,49 +1944,6 @@ mod encode_exec {
             let first: Side = self.branch_else(&b);
             let ev: encode_terms::Val = self.match_arms(sv, st, arms, i + 1, t, back, pg, f - 1);
             self.branch_join(&b, &first, tv, ev, t, pg)
-        }
-
-        #[summary("The length of backs when loop k began. 0 for a loop that is not there")]
-        #[effects(pure)]
-        fn loop_backs(self: &Exec, k: usize) -> usize {
-            if k < self.loops.len() {
-                self.loops[k].backs
-            } else {
-                0
-            }
-        }
-
-        #[summary("Writes the bindings of the &mut match arms entered since from to the places matched, innermost first (stage0 Enc::write_backs, ADR-0055): at the end of an arm, and wherever the path leaves one (return, ?, break, continue)")]
-        #[effects(alloc)]
-        fn write_backs(self: &mut Exec, from: usize, pg: &encode_spec::Prog, f: usize) -> ()
-            decreases f,
-        {
-            if f == 0 {
-                return;
-            }
-            let mut k: usize = self.backs.len();
-            while k > from
-                decreases k,
-            {
-                k = k - 1;
-                if k < self.backs.len() {
-                    let mut now: Vec<encode_terms::Val> = Vec::new();
-                    for j in 0..self.backs[k].names.len()
-                        invariant 0 <= j && k < self.backs.len() && j <= self.backs[k].names.len(),
-                    {
-                        if j < self.backs[k].vals.len() {
-                            if self.backs[k].names[j].len() == 0 {
-                                now.push(self.backs[k].vals[j].clone());
-                            } else {
-                                now.push(var_of(&self.vars, self.backs[k].names[j].as_str()));
-                            }
-                        }
-                    }
-                    let new: encode_terms::Val = encode_spec::variant_value(&self.backs[k].st, self.backs[k].v.as_str(), now.as_slice());
-                    let place: ast::Expr = self.backs[k].place.clone();
-                    self.write_place(&place, &new, false, pg, f - 1);
-                }
-            }
         }
 
         #[summary("std::mem::replace(&mut p, v), the old value of p, which now holds v; std::mem::swap(&mut a, &mut b) exchanges the values of two places (stage0 Enc::mem_call, ADR-0047 §2). Both values are read before either place is written")]
@@ -2469,22 +2436,7 @@ mod encode_exec {
             let n: usize = self.backs.len();
             match back {
                 None => {},
-                Some(place) => {
-                    let mut names: Vec<String> = Vec::new();
-                    let mut vals: Vec<encode_terms::Val> = Vec::new();
-                    for k in 0..arm.pat.binds.len()
-                        invariant 0 <= k && k <= arm.pat.binds.len(),
-                    {
-                        if k < pl.vals.len() {
-                            match &arm.pat.binds[k] {
-                                None => names.push(String::new()),
-                                Some(bid) => names.push(bid.name.clone()),
-                            }
-                            vals.push(pl.vals[k].clone());
-                        }
-                    }
-                    self.backs.push(MutArm { place: place.clone(), st: st.clone(), v: String::from(v), names: names, vals: vals });
-                },
+                Some(place) => { let mut names: Vec<String> = Vec::new(); let mut vals: Vec<encode_terms::Val> = Vec::new(); for k in 0..arm.pat.binds.len() invariant 0 <= k && k <= arm.pat.binds.len(), { if k < pl.vals.len() { match &arm.pat.binds[k] { None => names.push(String::new()), Some(bid) => names.push(bid.name.clone()), } vals.push(pl.vals[k].clone()); } } self.backs.push(MutArm { place: place.clone(), st: st.clone(), v: String::from(v), names: names, vals: vals }); },
             }
             let r: encode_terms::Val = self.eval(&arm.body, pg, f - 1);
             if self.backs.len() > n {
@@ -3098,6 +3050,39 @@ mod encode_exec {
             encode_terms::Val::A(self.enc.fresh_elems("vec", &el, false), String::from("0"))
         }
 
+        #[summary("Writes the bindings of the &mut match arms entered since from to the places matched, innermost first (stage0 Enc::write_backs, ADR-0055): at the end of an arm, and wherever the path leaves one (return, ?, break, continue)")]
+        #[effects(alloc)]
+        fn write_backs(self: &mut Exec, from: usize, pg: &encode_spec::Prog, f: usize) -> ()
+            decreases f,
+        {
+            if f == 0 {
+                return;
+            }
+            let mut k: usize = self.backs.len();
+            while k > from
+                decreases k,
+            {
+                k = k - 1;
+                if k < self.backs.len() {
+                    let mut now: Vec<encode_terms::Val> = Vec::new();
+                    for j in 0..self.backs[k].names.len()
+                        invariant 0 <= j && k < self.backs.len() && j <= self.backs[k].names.len(),
+                    {
+                        if j < self.backs[k].vals.len() {
+                            if self.backs[k].names[j].len() == 0 {
+                                now.push(self.backs[k].vals[j].clone());
+                            } else {
+                                now.push(var_of(&self.vars, self.backs[k].names[j].as_str()));
+                            }
+                        }
+                    }
+                    let new: encode_terms::Val = encode_spec::variant_value(&self.backs[k].st, self.backs[k].v.as_str(), now.as_slice());
+                    let place: ast::Expr = self.backs[k].place.clone();
+                    self.write_place(&place, &new, false, pg, f - 1);
+                }
+            }
+        }
+
         #[summary("Writes new to place expression e (the place, set_at and bind_var steps of stage0 Enc::stmt, mem_call and match_arms): the variable's value with the place replaced is bound to the variable")]
         #[effects(alloc)]
         fn write_place(self: &mut Exec, e: &ast::Expr, new: &encode_terms::Val, check: bool, pg: &encode_spec::Prog, f: usize) -> ()
@@ -3120,6 +3105,9 @@ mod encode_exec {
     #[summary("A `break` of a loop (the breaks of stage0 VLoop): the path condition of the iteration there, the locals, and the value it carries")]
     struct Jump { pc: Vec<String>, vars: table::Table<encode_terms::Val>, v: encode_terms::Val }
 
+    #[summary("An arm of a `match` on &mut being encoded (ADR-0055): the place matched, its type, the variant, and for each payload the name bound to it (empty for `_`) and its value on entry")]
+    struct MutArm { place: ast::Expr, st: ast::TypeKind, v: String, names: Vec<String>, vals: Vec<encode_terms::Val> }
+
     #[summary("A reach point (stage0 Enc::reach): where, what it is, and the path condition there")]
     struct Reach { span: source::Span, what: String, pc: Vec<String> }
 
@@ -3134,9 +3122,6 @@ mod encode_exec {
 
     #[summary("A local and its type")]
     struct Typed { name: String, ty: ast::TypeKind }
-
-    #[summary("An arm of a `match` on &mut being encoded (ADR-0055): the place matched, its type, the variant, and for each payload the name bound to it (empty for `_`) and its value on entry")]
-    struct MutArm { place: ast::Expr, st: ast::TypeKind, v: String, names: Vec<String>, vals: Vec<encode_terms::Val> }
 
     #[summary("A loop a `break` or `continue` may leave (stage0 VLoop, ADR-0049 §3). start is the length of the path condition at the head of the iteration: what was assumed in the iteration up to a `break` follows it. dec is the decreases clause and measure its term at the head of the iteration. step is a range `for`'s variable and bounds: the end of an iteration steps it (ADR-0049 §2). valid_vars are the locals the loop havocs that have a validity: valid again when an iteration goes back to the head (ADR-0060 §2)")]
     struct VLoop { label: Option<String>, start: usize, invariants: Vec<ast::Expr>, dec: Option<ast::Expr>, measure: Option<String>, breaks: Vec<Jump>, step: Option<ForStep>, span: source::Span, valid_vars: Vec<Typed>, backs: usize }

@@ -57,28 +57,6 @@ mod body {
             }
         }
 
-        #[summary("E0410 (stage0 held_writes): an operand may not change a variable that an earlier operand of the same expression still refers to. The earlier one is an address and is read after the later one ran: the proof, which takes the operands in order, and the program would disagree, and a Vec that grew would be read where it no longer is")]
-        #[effects(alloc)]
-        fn held_writes(self: &mut Body, d: &ast::FnDef) -> () {
-            let mut found: Vec<HeldHit> = Vec::new();
-            held_block(&d.body, d, &mut found, 1000000000);
-            for i in 0..found.len()
-                invariant 0 <= i && i <= found.len(),
-            {
-                let mut seen: bool = false;
-                for k in 0..self.c.diags.len()
-                    invariant 0 <= k && k <= self.c.diags.len(),
-                {
-                    if self.c.diags[k].code.as_str() == "E0410" && same_span(self.c.diags[k].span, found[i].span) {
-                        seen = true;
-                    }
-                }
-                if !seen {
-                    self.c.help("E0410", found[i].span, types::cat3("`", found[i].root.as_str(), "` is changed here while an earlier operand still refers to it").as_str(), "compute this operand into a `let` before the expression");
-                }
-            }
-        }
-
         #[summary("Argument a while type arguments are being inferred (parameter type pt0 has parameters not yet bound): literals that take their type from context are deferred, value arguments bind from the checked type, reference arguments from the type read from syntax. Whether this argument is finished (reference arguments are then looked at by ref_arg)")]
         #[effects(alloc)]
         fn arg_infer(self: &mut Body, cx: &mut FnCtx, sig: &types::FnSig, tm: &mut types::Subst, a: &ast::Expr, i: usize, pt0: &ast::TypeKind, mode: Mode, deferred: &mut Vec<usize>, f: usize) -> bool
@@ -2671,6 +2649,28 @@ mod body {
         #[effects(alloc)]
         fn ghost_violation(self: &mut Body, span: source::Span, what: &str, fix: &str) -> () {
             self.c.help("E0257", span, types::cat2(what, " is not allowed in ghost code (a `proof fn` body or a `proof { .. }` block)").as_str(), fix);
+        }
+
+        #[summary("E0410 (stage0 held_writes): an operand may not change a variable that an earlier operand of the same expression still refers to. The earlier one is an address and is read after the later one ran: the proof, which takes the operands in order, and the program would disagree, and a Vec that grew would be read where it no longer is")]
+        #[effects(alloc)]
+        fn held_writes(self: &mut Body, d: &ast::FnDef) -> () {
+            let mut found: Vec<HeldHit> = Vec::new();
+            held_block(&d.body, d, &mut found, 1000000000);
+            for i in 0..found.len()
+                invariant 0 <= i && i <= found.len(),
+            {
+                let mut seen: bool = false;
+                for k in 0..self.c.diags.len()
+                    invariant 0 <= k && k <= self.c.diags.len(),
+                {
+                    if self.c.diags[k].code.as_str() == "E0410" && same_span(self.c.diags[k].span, found[i].span) {
+                        seen = true;
+                    }
+                }
+                if !seen {
+                    self.c.help("E0410", found[i].span, types::cat3("`", found[i].root.as_str(), "` is changed here while an earlier operand still refers to it").as_str(), "compute this operand into a `let` before the expression");
+                }
+            }
         }
 
         #[summary("Whether t holds only values (ADR-0052 §2): integers, bool, char, and arrays·structs·enums of them")]
@@ -5967,6 +5967,9 @@ mod body {
     #[summary("One call with type arguments: calling function, called function, position, type arguments")]
     struct GCall { caller: String, callee: String, span: source::Span, args: Vec<ast::TypeKind> }
 
+    #[summary("One finding of held_writes: the operand that changes root while an earlier operand refers to it")]
+    struct HeldHit { span: source::Span, root: String }
+
     #[summary("One name in a scope")]
     struct Local { name: String, ty: ast::TypeKind, mutable: bool, is_param: bool }
 
@@ -7494,6 +7497,246 @@ mod body {
         }
     }
 
+    #[summary("Whether head or one of the first upto of earlier still refers to variable r (held_one)")]
+    #[effects(alloc)]
+    fn held_any(head: &ast::Expr, mode: usize, earlier: &[ast::Expr], upto: usize, r: &str) -> bool {
+        if mode != 0 && held_one(head, mode == 1, r, 1000000000) {
+            return true;
+        }
+        for i in 0..upto
+            invariant 0 <= i && i <= upto,
+        {
+            if i < earlier.len() && held_one(&earlier[i], false, r, 1000000000) {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[summary("held_node on every expression of block b, in order (stage0 block_exprs and each_expr)")]
+    #[effects(alloc)]
+    fn held_block(b: &ast::Block, d: &ast::FnDef, found: &mut Vec<HeldHit>, f: usize) -> ()
+        decreases f,
+    {
+        if f == 0 {
+            return;
+        }
+        for i in 0..b.stmts.len()
+            invariant 0 <= i && i <= b.stmts.len(),
+        {
+            match &b.stmts[i] {
+                ast::Stmt::Let(sl) => held_expr(&sl.init, d, found, f - 1),
+                ast::Stmt::Assign(sa) => { held_expr(&sa.target, d, found, f - 1); held_expr(&sa.value, d, found, f - 1); },
+                ast::Stmt::While(sw) => { held_expr(&sw.cond, d, found, f - 1); held_exprs(sw.invariants.as_slice(), d, found, f - 1); match &sw.measure { None => {}, Some(wm) => held_expr(wm, d, found, f - 1), } held_block(&sw.body, d, found, f - 1); },
+                ast::Stmt::For(sf) => { held_expr(&sf.lo, d, found, f - 1); held_expr(&sf.hi, d, found, f - 1); held_exprs(sf.invariants.as_slice(), d, found, f - 1); held_block(&sf.body, d, found, f - 1); },
+                ast::Stmt::Assert(st) => held_expr(&st.cond, d, found, f - 1),
+                ast::Stmt::Assume(su) => held_expr(&su.cond, d, found, f - 1),
+                ast::Stmt::Proof(sp) => held_block(&sp.body, d, found, f - 1),
+                ast::Stmt::LetFields(lf) => held_expr(&lf.init, d, found, f - 1),
+                ast::Stmt::Expr(se) => held_expr(se, d, found, f - 1),
+            }
+        }
+        held_opt(&b.tail, d, found, f - 1);
+    }
+
+    #[summary("held_node on e and on every expression inside it, the node before what it holds. The parts of a closure are not entered")]
+    #[effects(alloc)]
+    fn held_expr(e: &ast::Expr, d: &ast::FnDef, found: &mut Vec<HeldHit>, f: usize) -> ()
+        decreases f,
+    {
+        if f == 0 {
+            return;
+        }
+        held_node(e, d, found);
+        match &e.kind {
+            ast::ExprKind::Int(hx_int0, hx_int1) => {},
+            ast::ExprKind::Float(hx_float0) => {},
+            ast::ExprKind::ByteLit(hx_bytelit0) => {},
+            ast::ExprKind::ByteStr(hx_bytestr0) => {},
+            ast::ExprKind::StrLit(hx_strlit0) => {},
+            ast::ExprKind::CharLit(hx_charlit0) => {},
+            ast::ExprKind::Bool(hx_bool0) => {},
+            ast::ExprKind::Unit => {},
+            ast::ExprKind::Var(hx_var0) => {},
+            ast::ExprKind::Call(ca) => held_exprs(ca.args.as_slice(), d, found, f - 1),
+            ast::ExprKind::Method(me) => { held_expr(&*me.recv, d, found, f - 1); held_exprs(me.args.as_slice(), d, found, f - 1); },
+            ast::ExprKind::Index(ib, ii) => { held_expr(&**ib, d, found, f - 1); held_expr(&**ii, d, found, f - 1); },
+            ast::ExprKind::Unary(hx_uo, ux) => held_expr(&**ux, d, found, f - 1),
+            ast::ExprKind::Binary(hx_bop, bl, br) => { held_expr(&**bl, d, found, f - 1); held_expr(&**br, d, found, f - 1); },
+            ast::ExprKind::Ref(hx_rm, rx) => held_expr(&**rx, d, found, f - 1),
+            ast::ExprKind::If(ife) => { held_expr(&*ife.cond, d, found, f - 1); held_block(&ife.then, d, found, f - 1); held_opt(&ife.els, d, found, f - 1); },
+            ast::ExprKind::Block(blk) => held_block(blk, d, found, f - 1),
+            ast::ExprKind::Array(ar) => held_exprs(ar.as_slice(), d, found, f - 1),
+            ast::ExprKind::Repeat(rp) => held_expr(&*rp.value, d, found, f - 1),
+            ast::ExprKind::Old(ox) => held_expr(&**ox, d, found, f - 1),
+            ast::ExprKind::Quant(qu) => held_expr(&*qu.body, d, found, f - 1),
+            ast::ExprKind::Trigger(tx) => held_expr(&**tx, d, found, f - 1),
+            ast::ExprKind::Closure(hx_closure0) => {},
+            ast::ExprKind::StructLit(sl) => { for i in 0..sl.fields.len() invariant 0 <= i && i <= sl.fields.len(), { held_expr(&sl.fields[i].value, d, found, f - 1); } held_opt(&sl.rest, d, found, f - 1); },
+            ast::ExprKind::Path(hx_path0) => {},
+            ast::ExprKind::Deref(dx) => held_expr(&**dx, d, found, f - 1),
+            ast::ExprKind::Field(fx, hx_fnm) => held_expr(&**fx, d, found, f - 1),
+            ast::ExprKind::Match(ma) => { held_expr(&*ma.scrut, d, found, f - 1); for j in 0..ma.arms.len() invariant 0 <= j && j <= ma.arms.len(), { held_expr(&ma.arms[j].body, d, found, f - 1); } },
+            ast::ExprKind::Return(rv) => held_opt(rv, d, found, f - 1),
+            ast::ExprKind::Try(tr) => held_expr(&**tr, d, found, f - 1),
+            ast::ExprKind::Loop(lp) => { held_exprs(lp.invariants.as_slice(), d, found, f - 1); held_opt(&lp.measure, d, found, f - 1); held_block(&lp.body, d, found, f - 1); },
+            ast::ExprKind::Break(bk) => held_opt(&bk.value, d, found, f - 1),
+            ast::ExprKind::Continue(hx_continue0) => {},
+            ast::ExprKind::Range(rg) => { held_expr(&*rg.lo, d, found, f - 1); held_expr(&*rg.hi, d, found, f - 1); },
+            ast::ExprKind::Error => {},
+        }
+    }
+
+    #[summary("held_expr of each expression of xs in order")]
+    #[effects(alloc)]
+    fn held_exprs(xs: &[ast::Expr], d: &ast::FnDef, found: &mut Vec<HeldHit>, f: usize) -> ()
+        decreases f,
+    {
+        if f == 0 {
+            return;
+        }
+        for i in 0..xs.len()
+            invariant 0 <= i && i <= xs.len(),
+        {
+            held_expr(&xs[i], d, found, f - 1);
+        }
+    }
+
+    #[summary("Operand later of one expression against the operands before it: adds a finding if later may change a variable that head (mode 1: a place, a receiver or the base of an index; mode 2: an operand; mode 0: none) or one of the first upto of earlier still refers to. The first such variable in the order of the written names, as stage0")]
+    #[effects(alloc)]
+    fn held_later(later: &ast::Expr, head: &ast::Expr, mode: usize, earlier: &[ast::Expr], upto: usize, d: &ast::FnDef, found: &mut Vec<HeldHit>) -> () {
+        let mut w: table::Table<bool> = table::new::<bool>();
+        encode_exec::assigned_in_expr(later, &mut w, 1000000000);
+        let wn: usize = w.len();
+        for n in 0..wn
+            invariant 0 <= n && n <= wn,
+        {
+            let k: String = w.key(n);
+            let passed: bool = moves::starts_with(k.as_str(), "?");
+            let name: String = if passed {
+                lexer::cut(k.as_str(), 1, k.len())
+            } else {
+                k.clone()
+            };
+            if (!passed || passed_on(d, name.as_str())) && held_any(head, mode, earlier, upto, name.as_str()) {
+                found.push(HeldHit { span: later.span, root: name });
+                return;
+            }
+        }
+    }
+
+    #[summary("What happens at node e for held_writes: each operand of a call, of a method call (the receiver is a place), of an index (the base is a place) and of an operator against the operands before it")]
+    #[effects(alloc)]
+    fn held_node(e: &ast::Expr, d: &ast::FnDef, found: &mut Vec<HeldHit>) -> () {
+        match &e.kind {
+            ast::ExprKind::Int(hn_int0, hn_int1) => {},
+            ast::ExprKind::Float(hn_float0) => {},
+            ast::ExprKind::ByteLit(hn_bytelit0) => {},
+            ast::ExprKind::ByteStr(hn_bytestr0) => {},
+            ast::ExprKind::StrLit(hn_strlit0) => {},
+            ast::ExprKind::CharLit(hn_charlit0) => {},
+            ast::ExprKind::Bool(hn_bool0) => {},
+            ast::ExprKind::Unit => {},
+            ast::ExprKind::Var(hn_var0) => {},
+            ast::ExprKind::Call(c) => { for j in 0..c.args.len() invariant 0 <= j && j <= c.args.len(), { if j > 0 { held_later(&c.args[j], e, 0, c.args.as_slice(), j, d, found); } } },
+            ast::ExprKind::Method(mc) => { for j in 0..mc.args.len() invariant 0 <= j && j <= mc.args.len(), { held_later(&mc.args[j], &*mc.recv, 1, mc.args.as_slice(), j, d, found); } },
+            ast::ExprKind::Index(ib, ii) => { let none: Vec<ast::Expr> = Vec::new(); held_later(&**ii, &**ib, 1, none.as_slice(), 0, d, found); },
+            ast::ExprKind::Unary(hn_unary0, hn_unary1) => {},
+            ast::ExprKind::Binary(hn_op, bl, br) => { let none: Vec<ast::Expr> = Vec::new(); held_later(&**br, &**bl, 2, none.as_slice(), 0, d, found); },
+            ast::ExprKind::Ref(hn_ref0, hn_ref1) => {},
+            ast::ExprKind::If(hn_if0) => {},
+            ast::ExprKind::Block(hn_block0) => {},
+            ast::ExprKind::Array(hn_array0) => {},
+            ast::ExprKind::Repeat(hn_repeat0) => {},
+            ast::ExprKind::Old(hn_old0) => {},
+            ast::ExprKind::Quant(hn_quant0) => {},
+            ast::ExprKind::Trigger(hn_trigger0) => {},
+            ast::ExprKind::Closure(hn_closure0) => {},
+            ast::ExprKind::StructLit(hn_structlit0) => {},
+            ast::ExprKind::Path(hn_path0) => {},
+            ast::ExprKind::Deref(hn_deref0) => {},
+            ast::ExprKind::Field(hn_field0, hn_field1) => {},
+            ast::ExprKind::Match(hn_match0) => {},
+            ast::ExprKind::Return(hn_return0) => {},
+            ast::ExprKind::Try(hn_try0) => {},
+            ast::ExprKind::Loop(hn_loop0) => {},
+            ast::ExprKind::Break(hn_break0) => {},
+            ast::ExprKind::Continue(hn_continue0) => {},
+            ast::ExprKind::Range(hn_range0) => {},
+            ast::ExprKind::Error => {},
+        }
+    }
+
+    #[summary("Whether operand h still refers to variable r while the operands after it run (stage0 held_root): &place, a view of a place (as_slice and the like), or with place the place itself (under r, or a reference picked by an if, match, loop or block that names r). A value of its own refers to nothing")]
+    #[effects(alloc)]
+    fn held_one(h: &ast::Expr, place: bool, r: &str, f: usize) -> bool
+        decreases f,
+    {
+        if f == 0 {
+            return true;
+        }
+        match &h.kind {
+            ast::ExprKind::Int(ho_int0, ho_int1) => false,
+            ast::ExprKind::Float(ho_float0) => false,
+            ast::ExprKind::ByteLit(ho_bytelit0) => false,
+            ast::ExprKind::ByteStr(ho_bytestr0) => false,
+            ast::ExprKind::StrLit(ho_strlit0) => false,
+            ast::ExprKind::CharLit(ho_charlit0) => false,
+            ast::ExprKind::Bool(ho_bool0) => false,
+            ast::ExprKind::Unit => false,
+            ast::ExprKind::Var(ho_var0) => place && held_var(h, r),
+            ast::ExprKind::Call(ho_call0) => false,
+            ast::ExprKind::Method(ho_mc) => is_view_method(ho_mc.name.name.as_str()) && held_one(&*ho_mc.recv, true, r, f - 1),
+            ast::ExprKind::Index(ho_index0, ho_index1) => place && held_var(h, r),
+            ast::ExprKind::Unary(ho_unary0, ho_unary1) => false,
+            ast::ExprKind::Binary(ho_binary0, ho_binary1, ho_binary2) => false,
+            ast::ExprKind::Ref(ho_m, ho_x) => held_one(&**ho_x, true, r, f - 1),
+            ast::ExprKind::If(ho_if0) => place && mentions_strict(h, r, 1000000000),
+            ast::ExprKind::Block(ho_block0) => place && mentions_strict(h, r, 1000000000),
+            ast::ExprKind::Array(ho_array0) => false,
+            ast::ExprKind::Repeat(ho_repeat0) => false,
+            ast::ExprKind::Old(ho_old0) => false,
+            ast::ExprKind::Quant(ho_quant0) => false,
+            ast::ExprKind::Trigger(ho_trigger0) => false,
+            ast::ExprKind::Closure(ho_closure0) => false,
+            ast::ExprKind::StructLit(ho_structlit0) => false,
+            ast::ExprKind::Path(ho_path0) => false,
+            ast::ExprKind::Deref(ho_deref0) => place && held_var(h, r),
+            ast::ExprKind::Field(ho_field0, ho_field1) => place && held_var(h, r),
+            ast::ExprKind::Match(ho_match0) => place && mentions_strict(h, r, 1000000000),
+            ast::ExprKind::Return(ho_return0) => false,
+            ast::ExprKind::Try(ho_try0) => false,
+            ast::ExprKind::Loop(ho_loop0) => place && mentions_strict(h, r, 1000000000),
+            ast::ExprKind::Break(ho_break0) => false,
+            ast::ExprKind::Continue(ho_continue0) => false,
+            ast::ExprKind::Range(ho_range0) => false,
+            ast::ExprKind::Error => false,
+        }
+    }
+
+    #[summary("held_expr of the expression of o, if there is one")]
+    #[effects(alloc)]
+    fn held_opt(o: &Option<Box<ast::Expr>>, d: &ast::FnDef, found: &mut Vec<HeldHit>, f: usize) -> ()
+        decreases f,
+    {
+        if f == 0 {
+            return;
+        }
+        match o {
+            None => {},
+            Some(x) => held_expr(&**x, d, found, f - 1),
+        }
+    }
+
+    #[summary("Whether place h is under variable r")]
+    #[effects(alloc)]
+    fn held_var(h: &ast::Expr, r: &str) -> bool {
+        match root_name(h, 1000000000) {
+            None => false,
+            Some(x) => x.as_str() == r,
+        }
+    }
+
     #[summary("Whether t holds a child process (through arrays·Vec·Box·structs·enums)")]
     #[effects(alloc)]
     fn holds_child(t: &ast::TypeKind, adts: &table::Table<types::Adt>, seen: &mut Vec<String>, f: usize) -> bool
@@ -8704,6 +8947,12 @@ mod body {
         }
     }
 
+    #[summary("Whether the value of method m is a view of the receiver's memory (stage0 VIEW_METHODS)")]
+    #[effects(pure)]
+    fn is_view_method(m: &str) -> bool {
+        m == "as_slice" || m == "as_mut_slice" || m == "as_str" || m == "as_bytes"
+    }
+
     #[summary("Ten-digit number starting at from in the key")]
     #[effects(pure)]
     fn key_part(k: &str, from: usize) -> u32 {
@@ -9509,6 +9758,19 @@ mod body {
         types::Effects { alloc: false, io: false, nondet: false, panic: true }
     }
 
+    #[summary("Whether n is a parameter of d taken by &mut: a variable passed on may be changed only then")]
+    #[effects(alloc)]
+    fn passed_on(d: &ast::FnDef, n: &str) -> bool {
+        for i in 0..d.params.len()
+            invariant 0 <= i && i <= d.params.len(),
+        {
+            if d.params[i].name.name.as_str() == n && types::is_ref_mut(&d.params[i].ty.kind) {
+                return true;
+            }
+        }
+        false
+    }
+
     #[effects(pure)]
     fn place_lt(a: source::Span, b: source::Span) -> bool {
         a.file < b.file || a.file == b.file && a.lo < b.lo
@@ -9912,264 +10174,6 @@ mod body {
             ast::ExprKind::Range(q4_ek_range0) => None,
             ast::ExprKind::Error => None,
         }
-    }
-
-    #[summary("One finding of held_writes: the operand that changes root while an earlier operand refers to it")]
-    struct HeldHit { span: source::Span, root: String }
-
-    #[summary("held_node on every expression of block b, in order (stage0 block_exprs and each_expr)")]
-    #[effects(alloc)]
-    fn held_block(b: &ast::Block, d: &ast::FnDef, found: &mut Vec<HeldHit>, f: usize) -> ()
-        decreases f,
-    {
-        if f == 0 {
-            return;
-        }
-        for i in 0..b.stmts.len()
-            invariant 0 <= i && i <= b.stmts.len(),
-        {
-            match &b.stmts[i] {
-                ast::Stmt::Let(sl) => held_expr(&sl.init, d, found, f - 1),
-                ast::Stmt::Assign(sa) => { held_expr(&sa.target, d, found, f - 1); held_expr(&sa.value, d, found, f - 1); },
-                ast::Stmt::While(sw) => { held_expr(&sw.cond, d, found, f - 1); held_exprs(sw.invariants.as_slice(), d, found, f - 1); match &sw.measure { None => {}, Some(wm) => held_expr(wm, d, found, f - 1), } held_block(&sw.body, d, found, f - 1); },
-                ast::Stmt::For(sf) => { held_expr(&sf.lo, d, found, f - 1); held_expr(&sf.hi, d, found, f - 1); held_exprs(sf.invariants.as_slice(), d, found, f - 1); held_block(&sf.body, d, found, f - 1); },
-                ast::Stmt::Assert(st) => held_expr(&st.cond, d, found, f - 1),
-                ast::Stmt::Assume(su) => held_expr(&su.cond, d, found, f - 1),
-                ast::Stmt::Proof(sp) => held_block(&sp.body, d, found, f - 1),
-                ast::Stmt::LetFields(lf) => held_expr(&lf.init, d, found, f - 1),
-                ast::Stmt::Expr(se) => held_expr(se, d, found, f - 1),
-            }
-        }
-        held_opt(&b.tail, d, found, f - 1);
-    }
-
-    #[summary("held_node on e and on every expression inside it, the node before what it holds. The parts of a closure are not entered")]
-    #[effects(alloc)]
-    fn held_expr(e: &ast::Expr, d: &ast::FnDef, found: &mut Vec<HeldHit>, f: usize) -> ()
-        decreases f,
-    {
-        if f == 0 {
-            return;
-        }
-        held_node(e, d, found);
-        match &e.kind {
-            ast::ExprKind::Int(hx_int0, hx_int1) => {},
-            ast::ExprKind::Float(hx_float0) => {},
-            ast::ExprKind::ByteLit(hx_bytelit0) => {},
-            ast::ExprKind::ByteStr(hx_bytestr0) => {},
-            ast::ExprKind::StrLit(hx_strlit0) => {},
-            ast::ExprKind::CharLit(hx_charlit0) => {},
-            ast::ExprKind::Bool(hx_bool0) => {},
-            ast::ExprKind::Unit => {},
-            ast::ExprKind::Var(hx_var0) => {},
-            ast::ExprKind::Call(ca) => held_exprs(ca.args.as_slice(), d, found, f - 1),
-            ast::ExprKind::Method(me) => { held_expr(&*me.recv, d, found, f - 1); held_exprs(me.args.as_slice(), d, found, f - 1); },
-            ast::ExprKind::Index(ib, ii) => { held_expr(&**ib, d, found, f - 1); held_expr(&**ii, d, found, f - 1); },
-            ast::ExprKind::Unary(hx_uo, ux) => held_expr(&**ux, d, found, f - 1),
-            ast::ExprKind::Binary(hx_bop, bl, br) => { held_expr(&**bl, d, found, f - 1); held_expr(&**br, d, found, f - 1); },
-            ast::ExprKind::Ref(hx_rm, rx) => held_expr(&**rx, d, found, f - 1),
-            ast::ExprKind::If(ife) => { held_expr(&*ife.cond, d, found, f - 1); held_block(&ife.then, d, found, f - 1); held_opt(&ife.els, d, found, f - 1); },
-            ast::ExprKind::Block(blk) => held_block(blk, d, found, f - 1),
-            ast::ExprKind::Array(ar) => held_exprs(ar.as_slice(), d, found, f - 1),
-            ast::ExprKind::Repeat(rp) => held_expr(&*rp.value, d, found, f - 1),
-            ast::ExprKind::Old(ox) => held_expr(&**ox, d, found, f - 1),
-            ast::ExprKind::Quant(qu) => held_expr(&*qu.body, d, found, f - 1),
-            ast::ExprKind::Trigger(tx) => held_expr(&**tx, d, found, f - 1),
-            ast::ExprKind::Closure(hx_closure0) => {},
-            ast::ExprKind::StructLit(sl) => { for i in 0..sl.fields.len() invariant 0 <= i && i <= sl.fields.len(), { held_expr(&sl.fields[i].value, d, found, f - 1); } held_opt(&sl.rest, d, found, f - 1); },
-            ast::ExprKind::Path(hx_path0) => {},
-            ast::ExprKind::Deref(dx) => held_expr(&**dx, d, found, f - 1),
-            ast::ExprKind::Field(fx, hx_fnm) => held_expr(&**fx, d, found, f - 1),
-            ast::ExprKind::Match(ma) => { held_expr(&*ma.scrut, d, found, f - 1); for j in 0..ma.arms.len() invariant 0 <= j && j <= ma.arms.len(), { held_expr(&ma.arms[j].body, d, found, f - 1); } },
-            ast::ExprKind::Return(rv) => held_opt(rv, d, found, f - 1),
-            ast::ExprKind::Try(tr) => held_expr(&**tr, d, found, f - 1),
-            ast::ExprKind::Loop(lp) => { held_exprs(lp.invariants.as_slice(), d, found, f - 1); held_opt(&lp.measure, d, found, f - 1); held_block(&lp.body, d, found, f - 1); },
-            ast::ExprKind::Break(bk) => held_opt(&bk.value, d, found, f - 1),
-            ast::ExprKind::Continue(hx_continue0) => {},
-            ast::ExprKind::Range(rg) => { held_expr(&*rg.lo, d, found, f - 1); held_expr(&*rg.hi, d, found, f - 1); },
-            ast::ExprKind::Error => {},
-        }
-    }
-
-    #[summary("held_expr of each expression of xs in order")]
-    #[effects(alloc)]
-    fn held_exprs(xs: &[ast::Expr], d: &ast::FnDef, found: &mut Vec<HeldHit>, f: usize) -> ()
-        decreases f,
-    {
-        if f == 0 {
-            return;
-        }
-        for i in 0..xs.len()
-            invariant 0 <= i && i <= xs.len(),
-        {
-            held_expr(&xs[i], d, found, f - 1);
-        }
-    }
-
-    #[summary("Operand later of one expression against the operands before it: adds a finding if later may change a variable that head (mode 1: a place, a receiver or the base of an index; mode 2: an operand; mode 0: none) or one of the first upto of earlier still refers to. The first such variable in the order of the written names, as stage0")]
-    #[effects(alloc)]
-    fn held_later(later: &ast::Expr, head: &ast::Expr, mode: usize, earlier: &[ast::Expr], upto: usize, d: &ast::FnDef, found: &mut Vec<HeldHit>) -> () {
-        let mut w: table::Table<bool> = table::new::<bool>();
-        encode_exec::assigned_in_expr(later, &mut w, 1000000000);
-        let wn: usize = w.len();
-        for n in 0..wn
-            invariant 0 <= n && n <= wn,
-        {
-            let k: String = w.key(n);
-            let passed: bool = moves::starts_with(k.as_str(), "?");
-            let name: String = if passed { lexer::cut(k.as_str(), 1, k.len()) } else { k.clone() };
-            if (!passed || passed_on(d, name.as_str())) && held_any(head, mode, earlier, upto, name.as_str()) {
-                found.push(HeldHit { span: later.span, root: name });
-                return;
-            }
-        }
-    }
-
-    #[summary("Whether head or one of the first upto of earlier still refers to variable r (held_one)")]
-    #[effects(alloc)]
-    fn held_any(head: &ast::Expr, mode: usize, earlier: &[ast::Expr], upto: usize, r: &str) -> bool {
-        if mode != 0 && held_one(head, mode == 1, r, 1000000000) {
-            return true;
-        }
-        for i in 0..upto
-            invariant 0 <= i && i <= upto,
-        {
-            if i < earlier.len() && held_one(&earlier[i], false, r, 1000000000) {
-                return true;
-            }
-        }
-        false
-    }
-
-    #[summary("What happens at node e for held_writes: each operand of a call, of a method call (the receiver is a place), of an index (the base is a place) and of an operator against the operands before it")]
-    #[effects(alloc)]
-    fn held_node(e: &ast::Expr, d: &ast::FnDef, found: &mut Vec<HeldHit>) -> () {
-        match &e.kind {
-            ast::ExprKind::Int(hn_int0, hn_int1) => {},
-            ast::ExprKind::Float(hn_float0) => {},
-            ast::ExprKind::ByteLit(hn_bytelit0) => {},
-            ast::ExprKind::ByteStr(hn_bytestr0) => {},
-            ast::ExprKind::StrLit(hn_strlit0) => {},
-            ast::ExprKind::CharLit(hn_charlit0) => {},
-            ast::ExprKind::Bool(hn_bool0) => {},
-            ast::ExprKind::Unit => {},
-            ast::ExprKind::Var(hn_var0) => {},
-            ast::ExprKind::Call(c) => { for j in 0..c.args.len() invariant 0 <= j && j <= c.args.len(), { if j > 0 { held_later(&c.args[j], e, 0, c.args.as_slice(), j, d, found); } } },
-            ast::ExprKind::Method(mc) => { for j in 0..mc.args.len() invariant 0 <= j && j <= mc.args.len(), { held_later(&mc.args[j], &*mc.recv, 1, mc.args.as_slice(), j, d, found); } },
-            ast::ExprKind::Index(ib, ii) => { let none: Vec<ast::Expr> = Vec::new(); held_later(&**ii, &**ib, 1, none.as_slice(), 0, d, found); },
-            ast::ExprKind::Unary(hn_unary0, hn_unary1) => {},
-            ast::ExprKind::Binary(hn_op, bl, br) => { let none: Vec<ast::Expr> = Vec::new(); held_later(&**br, &**bl, 2, none.as_slice(), 0, d, found); },
-            ast::ExprKind::Ref(hn_ref0, hn_ref1) => {},
-            ast::ExprKind::If(hn_if0) => {},
-            ast::ExprKind::Block(hn_block0) => {},
-            ast::ExprKind::Array(hn_array0) => {},
-            ast::ExprKind::Repeat(hn_repeat0) => {},
-            ast::ExprKind::Old(hn_old0) => {},
-            ast::ExprKind::Quant(hn_quant0) => {},
-            ast::ExprKind::Trigger(hn_trigger0) => {},
-            ast::ExprKind::Closure(hn_closure0) => {},
-            ast::ExprKind::StructLit(hn_structlit0) => {},
-            ast::ExprKind::Path(hn_path0) => {},
-            ast::ExprKind::Deref(hn_deref0) => {},
-            ast::ExprKind::Field(hn_field0, hn_field1) => {},
-            ast::ExprKind::Match(hn_match0) => {},
-            ast::ExprKind::Return(hn_return0) => {},
-            ast::ExprKind::Try(hn_try0) => {},
-            ast::ExprKind::Loop(hn_loop0) => {},
-            ast::ExprKind::Break(hn_break0) => {},
-            ast::ExprKind::Continue(hn_continue0) => {},
-            ast::ExprKind::Range(hn_range0) => {},
-            ast::ExprKind::Error => {},
-        }
-    }
-
-    #[summary("Whether operand h still refers to variable r while the operands after it run (stage0 held_root): &place, a view of a place (as_slice and the like), or with place the place itself (under r, or a reference picked by an if, match, loop or block that names r). A value of its own refers to nothing")]
-    #[effects(alloc)]
-    fn held_one(h: &ast::Expr, place: bool, r: &str, f: usize) -> bool
-        decreases f,
-    {
-        if f == 0 {
-            return true;
-        }
-        match &h.kind {
-            ast::ExprKind::Int(ho_int0, ho_int1) => false,
-            ast::ExprKind::Float(ho_float0) => false,
-            ast::ExprKind::ByteLit(ho_bytelit0) => false,
-            ast::ExprKind::ByteStr(ho_bytestr0) => false,
-            ast::ExprKind::StrLit(ho_strlit0) => false,
-            ast::ExprKind::CharLit(ho_charlit0) => false,
-            ast::ExprKind::Bool(ho_bool0) => false,
-            ast::ExprKind::Unit => false,
-            ast::ExprKind::Var(ho_var0) => place && held_var(h, r),
-            ast::ExprKind::Call(ho_call0) => false,
-            ast::ExprKind::Method(ho_mc) => is_view_method(ho_mc.name.name.as_str()) && held_one(&*ho_mc.recv, true, r, f - 1),
-            ast::ExprKind::Index(ho_index0, ho_index1) => place && held_var(h, r),
-            ast::ExprKind::Unary(ho_unary0, ho_unary1) => false,
-            ast::ExprKind::Binary(ho_binary0, ho_binary1, ho_binary2) => false,
-            ast::ExprKind::Ref(ho_m, ho_x) => held_one(&**ho_x, true, r, f - 1),
-            ast::ExprKind::If(ho_if0) => place && mentions_strict(h, r, 1000000000),
-            ast::ExprKind::Block(ho_block0) => place && mentions_strict(h, r, 1000000000),
-            ast::ExprKind::Array(ho_array0) => false,
-            ast::ExprKind::Repeat(ho_repeat0) => false,
-            ast::ExprKind::Old(ho_old0) => false,
-            ast::ExprKind::Quant(ho_quant0) => false,
-            ast::ExprKind::Trigger(ho_trigger0) => false,
-            ast::ExprKind::Closure(ho_closure0) => false,
-            ast::ExprKind::StructLit(ho_structlit0) => false,
-            ast::ExprKind::Path(ho_path0) => false,
-            ast::ExprKind::Deref(ho_deref0) => place && held_var(h, r),
-            ast::ExprKind::Field(ho_field0, ho_field1) => place && held_var(h, r),
-            ast::ExprKind::Match(ho_match0) => place && mentions_strict(h, r, 1000000000),
-            ast::ExprKind::Return(ho_return0) => false,
-            ast::ExprKind::Try(ho_try0) => false,
-            ast::ExprKind::Loop(ho_loop0) => place && mentions_strict(h, r, 1000000000),
-            ast::ExprKind::Break(ho_break0) => false,
-            ast::ExprKind::Continue(ho_continue0) => false,
-            ast::ExprKind::Range(ho_range0) => false,
-            ast::ExprKind::Error => false,
-        }
-    }
-
-    #[summary("held_expr of the expression of o, if there is one")]
-    #[effects(alloc)]
-    fn held_opt(o: &Option<Box<ast::Expr>>, d: &ast::FnDef, found: &mut Vec<HeldHit>, f: usize) -> ()
-        decreases f,
-    {
-        if f == 0 {
-            return;
-        }
-        match o {
-            None => {},
-            Some(x) => held_expr(&**x, d, found, f - 1),
-        }
-    }
-
-    #[summary("Whether place h is under variable r")]
-    #[effects(alloc)]
-    fn held_var(h: &ast::Expr, r: &str) -> bool {
-        match root_name(h, 1000000000) {
-            None => false,
-            Some(x) => x.as_str() == r,
-        }
-    }
-
-    #[summary("Whether the value of method m is a view of the receiver's memory (stage0 VIEW_METHODS)")]
-    #[effects(pure)]
-    fn is_view_method(m: &str) -> bool {
-        m == "as_slice" || m == "as_mut_slice" || m == "as_str" || m == "as_bytes"
-    }
-
-    #[summary("Whether n is a parameter of d taken by &mut: a variable passed on may be changed only then")]
-    #[effects(alloc)]
-    fn passed_on(d: &ast::FnDef, n: &str) -> bool {
-        for i in 0..d.params.len()
-            invariant 0 <= i && i <= d.params.len(),
-        {
-            if d.params[i].name.name.as_str() == n && types::is_ref_mut(&d.params[i].ty.kind) {
-                return true;
-            }
-        }
-        false
     }
 
     #[effects(pure)]

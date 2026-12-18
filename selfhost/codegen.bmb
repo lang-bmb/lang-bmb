@@ -1333,6 +1333,14 @@ mod codegen {
             CVal::Imm(r)
         }
 
+        #[summary("Where the length of the fat reference at slot is (stage0 fat_len)")]
+        #[effects(alloc)]
+        fn fat_len(self: &mut Gen, slot: &str) -> String {
+            let at: String = self.t();
+            self.emit(types::cat4(at.as_str(), " = getelementptr { ptr, i64 }, ptr ", slot, ", i32 0, i32 1").as_str());
+            at
+        }
+
         #[summary("Field read (stage0 expr's Field): from the address of the struct value (through Box) points at the field and reads it. An array read from a temporary is moved aside before that temporary is dropped")]
         #[effects(alloc)]
         fn field_expr(self: &mut Gen, e: &ast::Expr, base: &ast::Expr, name: &str, ck: &body::Checked, tb: &lowered::Tables, f: usize) -> CVal
@@ -1406,6 +1414,12 @@ mod codegen {
                 None => self.todo_at("a `for` variable without a type", x.span),
                 Some(t) => { let lt: String = llty(&t); let signed: bool = is_signed(&t); let ptr: String = self.alloca(lt.as_str()); let a: String = imm(&self.region_expr(&x.lo, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", a.as_str(), ", ptr ", ptr.as_str(), "").as_str()); let b: String = imm(&self.region_expr(&x.hi, ck, tb, f - 1)); self.slots.insert(x.var.name.as_str(), Slot::Scalar(ptr.clone(), lt.clone())); let head: String = self.l("for"); let lb: String = self.l("body"); let next: String = self.l("next"); let end: String = self.l("endfor"); self.emit(types::cat2("br label %", head.as_str()).as_str()); self.block(head.as_str()); let i1: String = self.t(); self.emit(types::cat5(i1.as_str(), " = load ", lt.as_str(), ", ptr ", ptr.as_str()).as_str()); let c: String = self.t(); let op: String = if x.inclusive { if signed { String::from("sle") } else { String::from("ule") } } else if signed { String::from("slt") } else { String::from("ult") }; let mut cmp: String = types::cat5(c.as_str(), " = icmp ", op.as_str(), " ", lt.as_str()); cmp.push_str(" "); cmp.push_str(i1.as_str()); cmp.push_str(", "); cmp.push_str(b.as_str()); self.emit(cmp.as_str()); self.emit(types::cat7("br i1 ", c.as_str(), ", label %", lb.as_str(), ", label %", end.as_str(), "").as_str()); self.block(lb.as_str()); let depth: usize = self.loops.len(); self.loops.push(GLoop { label: label_name(&x.label), head: next.clone(), end: end.clone(), slot: None, ty: ast::TypeKind::Unit, mark: self.pending.len(), backs: self.mbacks.len() }); let body_v: CVal = self.block_expr(&x.body, ck, tb, f - 1); self.loops.truncate(depth); self.emit(types::cat2("br label %", next.as_str()).as_str()); self.block(next.as_str()); let i2: String = self.t(); self.emit(types::cat5(i2.as_str(), " = load ", lt.as_str(), ", ptr ", ptr.as_str()).as_str()); if x.inclusive { let at_end: String = self.t(); let step: String = self.l("step"); let mut eq: String = types::cat5(at_end.as_str(), " = icmp eq ", lt.as_str(), " ", i2.as_str()); eq.push_str(", "); eq.push_str(b.as_str()); self.emit(eq.as_str()); self.emit(types::cat7("br i1 ", at_end.as_str(), ", label %", end.as_str(), ", label %", step.as_str(), "").as_str()); self.block(step.as_str()); } let n: String = self.t(); self.emit(types::cat7(n.as_str(), " = add ", lt.as_str(), " ", i2.as_str(), ", 1", "").as_str()); self.emit(types::cat7("store ", lt.as_str(), " ", n.as_str(), ", ptr ", ptr.as_str(), "").as_str()); self.emit(types::cat2("br label %", head.as_str()).as_str()); self.block(end.as_str()); },
             }
+        }
+
+        #[summary("Whether e yields a value of its own (stage0 fresh): an expression whose type is a reference is some owner's value, never its own")]
+        #[effects(alloc)]
+        fn fresh(self: &mut Gen, e: &ast::Expr, tb: &lowered::Tables) -> bool {
+            !body::is_ref(&self.ty(e, tb)) && fresh(e)
         }
 
         #[summary("Integer from bytes (stage0 expr's from_bytes_call): reads each byte, shifts it into position and combines them. A narrow signed type sign-extends from its own width")]
@@ -2036,39 +2050,6 @@ mod codegen {
             }
             self.emit(types::cat3(r.as_str(), " = load i64, ptr ", ptr).as_str());
             r
-        }
-
-        #[summary("Where the length of the fat reference at slot is (stage0 fat_len)")]
-        #[effects(alloc)]
-        fn fat_len(self: &mut Gen, slot: &str) -> String {
-            let at: String = self.t();
-            self.emit(types::cat4(at.as_str(), " = getelementptr { ptr, i64 }, ptr ", slot, ", i32 0, i32 1").as_str());
-            at
-        }
-
-        #[summary("Whether e yields a value of its own (stage0 fresh): an expression whose type is a reference is some owner's value, never its own")]
-        #[effects(alloc)]
-        fn fresh(self: &mut Gen, e: &ast::Expr, tb: &lowered::Tables) -> bool {
-            !body::is_ref(&self.ty(e, tb)) && fresh(e)
-        }
-
-        #[summary("Writes the scalar bindings of the &mut match arms entered since from back to their payloads (stage0 write_backs): at the end of an arm and wherever control leaves it")]
-        #[effects(alloc)]
-        fn write_backs(self: &mut Gen, from: usize) -> () {
-            let n: usize = self.mbacks.len();
-            for b in 0..n
-                invariant 0 <= b && b <= n,
-            {
-                if b >= from && b < self.mbacks.len() {
-                    let wl: String = self.mbacks[b].lt.clone();
-                    let wm: String = self.mbacks[b].tmp.clone();
-                    let wp: String = self.mbacks[b].ptr.clone();
-                    let wt: ast::TypeKind = self.mbacks[b].ty.clone();
-                    let wx: String = self.t();
-                    self.emit(types::cat5(wx.as_str(), " = load ", wl.as_str(), ", ptr ", wm.as_str()).as_str());
-                    self.put(&CVal::Imm(wx), wp.as_str(), &wt);
-                }
-            }
         }
 
         #[summary("Reads the result of an if or loop from its place (stage0 load_result): for a memory value the place is the value")]
@@ -2827,23 +2808,7 @@ mod codegen {
             }
             match slot {
                 None => {},
-                Some(sl) => {
-                    if is_mem_ref(t) {
-                        if is_ptr(v) {
-                            self.emit(types::cat4("store ptr ", ptr_of(v).as_str(), ", ptr ", sl.as_str()).as_str());
-                        }
-                    } else if is_mem(t) || body::is_array(t) {
-                        self.put(v, sl.as_str(), t);
-                    } else if is_fat(t) {
-                        if is_arr(v) {
-                            let at: String = self.fat_len(sl.as_str());
-                            self.emit(types::cat4("store ptr ", arr_ptr(v).as_str(), ", ptr ", sl.as_str()).as_str());
-                            self.emit(types::cat4("store i64 ", arr_len(v).as_str(), ", ptr ", at.as_str()).as_str());
-                        }
-                    } else {
-                        self.emit(types::cat7("store ", llty(&lowered::value_ty(t)).as_str(), " ", imm(v).as_str(), ", ptr ", sl.as_str(), "").as_str());
-                    }
-                },
+                Some(sl) => { if is_mem_ref(t) { if is_ptr(v) { self.emit(types::cat4("store ptr ", ptr_of(v).as_str(), ", ptr ", sl.as_str()).as_str()); } } else if is_mem(t) || body::is_array(t) { self.put(v, sl.as_str(), t); } else if is_fat(t) { if is_arr(v) { let at: String = self.fat_len(sl.as_str()); self.emit(types::cat4("store ptr ", arr_ptr(v).as_str(), ", ptr ", sl.as_str()).as_str()); self.emit(types::cat4("store i64 ", arr_len(v).as_str(), ", ptr ", at.as_str()).as_str()); } } else { self.emit(types::cat7("store ", llty(&lowered::value_ty(t)).as_str(), " ", imm(v).as_str(), ", ptr ", sl.as_str(), "").as_str()); } },
             }
         }
 
@@ -3480,6 +3445,25 @@ mod codegen {
                 self.emit(types::cat7("store ", p.reg.as_str(), " ", imm(v).as_str(), ", ptr ", p.ptr.as_str(), "").as_str());
             } else {
                 self.put(v, p.ptr.as_str(), &p.ty);
+            }
+        }
+
+        #[summary("Writes the scalar bindings of the &mut match arms entered since from back to their payloads (stage0 write_backs): at the end of an arm and wherever control leaves it")]
+        #[effects(alloc)]
+        fn write_backs(self: &mut Gen, from: usize) -> () {
+            let n: usize = self.mbacks.len();
+            for b in 0..n
+                invariant 0 <= b && b <= n,
+            {
+                if b >= from && b < self.mbacks.len() {
+                    let wl: String = self.mbacks[b].lt.clone();
+                    let wm: String = self.mbacks[b].tmp.clone();
+                    let wp: String = self.mbacks[b].ptr.clone();
+                    let wt: ast::TypeKind = self.mbacks[b].ty.clone();
+                    let wx: String = self.t();
+                    self.emit(types::cat5(wx.as_str(), " = load ", wl.as_str(), ", ptr ", wm.as_str()).as_str());
+                    self.put(&CVal::Imm(wx), wp.as_str(), &wt);
+                }
             }
         }
     }
@@ -4961,12 +4945,6 @@ mod codegen {
         }
     }
 
-    #[summary("Whether it is a reference to a value in memory (stage0 is_mem_ref)")]
-    #[effects(alloc)]
-    fn is_mem_ref(t: &ast::TypeKind) -> bool {
-        body::is_ref(t) && is_mem(t)
-    }
-
     #[summary("Whether the value lives in memory and is passed by address: struct, enum, Vec header, Box")]
     #[effects(alloc)]
     fn is_mem(t: &ast::TypeKind) -> bool {
@@ -4977,6 +4955,12 @@ mod codegen {
     #[effects(alloc)]
     fn is_mem_elem(t: &ast::TypeKind) -> bool {
         is_mem(t) || body::is_array(&lowered::value_ty(t))
+    }
+
+    #[summary("Whether it is a reference to a value in memory (stage0 is_mem_ref)")]
+    #[effects(alloc)]
+    fn is_mem_ref(t: &ast::TypeKind) -> bool {
+        body::is_ref(t) && is_mem(t)
     }
 
     #[effects(pure)]
