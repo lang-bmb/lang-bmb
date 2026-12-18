@@ -1442,7 +1442,8 @@ impl<'p> Gen<'p> {
     fn result_slot(&mut self, t: &TypeKind) -> Option<String> {
         match t {
             TypeKind::Unit | TypeKind::Error => None,
-            t if is_mem(t) => Some(self.temp(t)),
+            // An array is in memory too (the value of a `loop` or a `match`).
+            t if is_mem(t) || matches!(t, TypeKind::Array(..)) => Some(self.temp(t)),
             t => Some(self.alloca(llty(t))),
         }
     }
@@ -1450,13 +1451,23 @@ impl<'p> Gen<'p> {
     fn store_result(&mut self, slot: &Option<String>, v: CVal, t: &TypeKind) {
         match slot {
             _ if matches!(v, CVal::Never) => {}
-            Some(s) if is_mem(t) => self.put(v, s, t),
+            Some(s) if is_mem(t) || matches!(t, TypeKind::Array(..)) => self.put(v, s, t),
             Some(s) => self.emit(format!("store {} {}, ptr {s}", llty(t), v.imm())),
             None => {}
         }
     }
 
     fn load_result(&mut self, slot: Option<String>, t: &TypeKind) -> CVal {
+        match (slot, t) {
+            (Some(s), TypeKind::Array(_, n)) => CVal::Arr {
+                ptr: s,
+                len: n.to_string(),
+            },
+            (slot, _) => self.load_scalar_result(slot, t),
+        }
+    }
+
+    fn load_scalar_result(&mut self, slot: Option<String>, t: &TypeKind) -> CVal {
         match slot {
             Some(s) if is_mem(t) => CVal::Ptr {
                 ptr: s,
@@ -2173,7 +2184,13 @@ impl<'p> Gen<'p> {
                     unreachable!()
                 };
                 let elem = elem_kind(&el.kind);
-                let buf = self.alloca(&format!("[{n} x {}]", mem(elem)));
+                // Elements in memory (arrays, structs, enums) have the
+                // size of their type, not of a scalar.
+                let whole = is_mem_elem(&el.kind).then(|| self.ty(e));
+                let buf = match &whole {
+                    Some(t) => self.temp(t),
+                    None => self.alloca(&format!("[{n} x {}]", mem(elem))),
+                };
                 let bytes = n * width(elem);
                 let c = self.cond(cond);
                 let lt = self.l("then");
@@ -2186,7 +2203,9 @@ impl<'p> Gen<'p> {
                         Some(b) => self.block_expr(b),
                         None => self.expr(els.as_ref().expect("array `if` has an else")),
                     };
-                    if let CVal::Arr { ptr: src, .. } = v {
+                    if let Some(t) = &whole {
+                        self.put(v, &buf, t);
+                    } else if let CVal::Arr { ptr: src, .. } = v {
                         self.emit(format!(
                             "call void @llvm.memcpy.p0.p0.i64(ptr {buf}, ptr {src}, i64 {bytes}, i1 false)"
                         ));
@@ -2489,6 +2508,16 @@ impl<'p> Gen<'p> {
             ExprKind::Ref { expr, .. } => (**expr).clone(),
             _ => a.clone(),
         };
+        // A `()` local has no slot: nothing is read or written, and the
+        // new value of a `replace` is still evaluated.
+        if let ExprKind::Var(id) = &inner(&args[0]).kind
+            && !self.slots.contains_key(&id.name)
+        {
+            if op == "replace" {
+                self.expr(&args[1]);
+            }
+            return CVal::Unit;
+        }
         let (p0, t, r0) = self.any_place(&inner(&args[0]));
         // The old value, in its own memory when it is an aggregate.
         let old = match r0 {

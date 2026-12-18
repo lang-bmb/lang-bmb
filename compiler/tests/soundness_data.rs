@@ -2,7 +2,8 @@
 //!
 //! Random functions build a struct (fields in declaration order, ADR-0080), may
 //! update a field, may route it through a nested array (a
-//! 2x2 grid of the values, one cell written, one cell read back), pick an
+//! 2x2 grid of the values, sometimes the value of an `if` whose arms hold the
+//! rows in either order, one cell written, one cell read back), pick an
 //! enum variant under a random condition, `match` it and return an integer
 //! or a struct. Half the batches give `P` a random type invariant
 //! (ADR-0060): a function may then take a `q: P` (assumed
@@ -56,6 +57,9 @@ struct DFunc {
     /// `let mut g: [[i64; 2]; 2] = [[x, y], [p.a, p.b]]; g[w] = val;
     /// p.b = g[r];` with `w`, `r` cells (row, column).
     grid: Option<Grid>,
+    /// The grid is `if c { [[x, y], [p.a, p.b]] } else { [[p.a, p.b], [x, y]] }`:
+    /// an `if` whose value is an array of arrays.
+    grid_if: Option<C>,
     /// `let e: E = if cond { first } else { second };` (no `if` without cond).
     cond: Option<C>,
     first: Ctor,
@@ -83,7 +87,9 @@ fn gen_ctor(rng: &mut Rng, vars: &[String]) -> Ctor {
     }
 }
 
-fn gen_dfunc(rng: &mut Rng, k: usize, inv: bool) -> DFunc {
+/// `side` draws what was added later, so that the draws of `rng` stay
+/// those of earlier seeds.
+fn gen_dfunc(rng: &mut Rng, side: &mut Rng, k: usize, inv: bool) -> DFunc {
     let base = gen_func(rng, k);
     let q = inv && rng.chance(50);
     let uses_inv = inv && rng.chance(60);
@@ -113,6 +119,7 @@ fn gen_dfunc(rng: &mut Rng, k: usize, inv: bool) -> DFunc {
             val: gen_e(rng, &pv, 2),
             r: (rng.below(2), rng.below(2)),
         }),
+        grid_if: side.chance(60).then(|| gen_c(side, &pv, 1)),
         cond: rng.chance(60).then(|| gen_c(rng, &pv, 1)),
         first: gen_ctor(rng, &pv),
         second: gen_ctor(rng, &pv),
@@ -167,9 +174,16 @@ impl DFunc {
             let _ = writeln!(t, "        p.a = {};", e_text(u));
         }
         if let Some(g) = &self.grid {
+            let rows = match &self.grid_if {
+                Some(c) => format!(
+                    "if {} {{ [[x, y], [p.a, p.b]] }} else {{ [[p.a, p.b], [x, y]] }}",
+                    c_text(c)
+                ),
+                None => "[[x, y], [p.a, p.b]]".into(),
+            };
             let _ = writeln!(
                 t,
-                "        let mut g: [[i64; 2]; 2] = [[x, y], [p.a, p.b]];\n        g[{}][{}] = {};\n        p.b = g[{}][{}];",
+                "        let mut g: [[i64; 2]; 2] = {rows};\n        g[{}][{}] = {};\n        p.b = g[{}][{}];",
                 g.w.0,
                 g.w.1,
                 e_text(&g.val),
@@ -220,6 +234,11 @@ impl DFunc {
         }
         if let Some(g) = &self.grid {
             let mut cells = [[x, y], [lookup(&env, "p.a"), lookup(&env, "p.b")]];
+            if let Some(c) = &self.grid_if
+                && !c_eval(c, &env)?
+            {
+                cells.swap(0, 1);
+            }
             cells[g.w.0][g.w.1] = e_eval(&g.val, &env)?;
             env.push(("p.b".into(), cells[g.r.0][g.r.1]));
         }
@@ -313,8 +332,9 @@ fn batch(seed: u64, stats: &mut Stats, dir: &std::path::Path) {
         inv.as_ref()
             .is_none_or(|p| p_eval(p, &[("p.a", a as i128), ("p.b", b as i128)]))
     };
+    let mut side = Rng(seed.wrapping_mul(0xD1B54A32D192ED03) | 1);
     let funcs: Vec<DFunc> = (0..6)
-        .map(|k| gen_dfunc(&mut rng, k, inv.is_some()))
+        .map(|k| gen_dfunc(&mut rng, &mut side, k, inv.is_some()))
         .collect();
     let mut src = String::from("#[summary(\"data type soundness fuzzing\")]\nmod m {\n");
     match &inv {

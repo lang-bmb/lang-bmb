@@ -1,0 +1,61 @@
+#[summary("if with array values whose elements are in memory: arrays, structs, a struct that owns a Vec, Box")]
+mod pick {
+    struct P { a: i64, b: i64 }
+    struct W { v: Vec<i64> }
+
+    #[effects(pure)]
+    fn rows(c: bool) -> i64 {
+        let r: [[i64; 2]; 2] = if c { [[1, 2], [3, 4]] } else { [[5, 6], [7, 8]] };
+        r[0][0] * 1000 + r[0][1] * 100 + r[1][0] * 10 + r[1][1]
+    }
+
+    #[effects(pure)]
+    fn pairs(c: bool) -> i64 {
+        let r: [P; 2] = if c { [P { a: 100, b: 200 }, P { a: 300, b: 400 }] } else { [P { a: 1, b: 2 }, P { a: 3, b: 4 }] };
+        r[0].a + r[0].b + r[1].a + r[1].b
+    }
+
+    #[effects(pure)]
+    fn keep(c: bool) -> i64 {
+        let mut a: [[i64; 2]; 2] = [[1, 2], [3, 4]];
+        a = if c { [a[1], a[0]] } else { a };
+        a[0][0] * 10 + a[1][1]
+    }
+
+    #[effects(pure)]
+    fn deep(c: bool) -> i64 {
+        let r: [[[u8; 2]; 2]; 2] = if c { [[[1, 2], [3, 4]], [[5, 6], [7, 8]]] } else { [[[9, 10], [11, 12]], [[13, 14], [15, 16]]] };
+        r[1][1][1] as i64
+    }
+
+    #[effects(alloc)]
+    fn one(k: i64) -> W {
+        let mut v: Vec<i64> = Vec::new();
+        v.push(k);
+        W { v: v }
+    }
+
+    #[effects(alloc)]
+    fn owned(c: bool) -> i64 {
+        let r: [W; 2] = if c { [one(1), one(2)] } else { [one(3), one(4)] };
+        let b: [Box<i64>; 2] = if c { [Box::new(10), Box::new(20)] } else { [Box::new(30), Box::new(40)] };
+        r[1].v.len() as i64 + *b[1]
+    }
+}
+
+#[summary("Entry point")]
+mod app {
+    #[effects(alloc, io)]
+    fn main() -> () {
+        print_i64(pick::rows(true));
+        print_i64(pick::rows(false));
+        print_i64(pick::pairs(true));
+        print_i64(pick::pairs(false));
+        print_i64(pick::keep(true));
+        print_i64(pick::keep(false));
+        print_i64(pick::deep(true));
+        print_i64(pick::deep(false));
+        print_i64(pick::owned(true));
+        print_i64(pick::owned(false));
+    }
+}

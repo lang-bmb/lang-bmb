@@ -505,6 +505,14 @@
    "out": "e0f828b4d65bf356",
    "src": "6456ab7f3aed913f"
   },
+  "tests/run/array_if_mem.bmb": {
+   "out": "db272122f9fcbdfe",
+   "src": "8403cc7e9f9c29c3"
+  },
+  "tests/run/array_loop_match.bmb": {
+   "out": "49a6e5a5fb223808",
+   "src": "be9ebee386b0cb47"
+  },
   "tests/run/arrays.bmb": {
    "out": "6bb39953a58191b3",
    "src": "41ff6b68200ce8d7"
@@ -812,6 +820,10 @@
   "tests/run/unit_locals.bmb": {
    "out": "15e7d3456cacf10e",
    "src": "d9e127b86f83138a"
+  },
+  "tests/run/unit_mem.bmb": {
+   "out": "311d3e85865c3562",
+   "src": "24cab7404a218056"
   },
   "tests/run/values.bmb": {
    "out": "0b25113f7f4016dc",

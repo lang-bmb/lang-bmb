@@ -1,0 +1,47 @@
+#[summary("loop and match with array values: scalar elements, array elements, struct elements")]
+mod pick {
+    struct P { a: i64, b: i64 }
+
+    #[effects(pure)]
+    fn from_loop(k: i64) -> i64 {
+        let a: [i64; 2] = loop decreases 1, { break [k, 2]; };
+        a[0].wrapping_mul(10).wrapping_add(a[1])
+    }
+
+    #[effects(pure)]
+    fn rows_from_loop() -> i64 {
+        let a: [[i64; 2]; 2] = loop decreases 1, { break [[1, 2], [3, 4]]; };
+        a[1][0] * 10 + a[1][1]
+    }
+
+    #[effects(pure)]
+    fn from_match(o: Option<i64>) -> i64 {
+        let a: [i64; 2] = match o {
+            None => [7, 9],
+            Some(v) => [v, v],
+        };
+        a[0].wrapping_mul(10).wrapping_add(a[1])
+    }
+
+    #[effects(pure)]
+    fn pairs_from_match(o: Option<i64>) -> i64 {
+        let a: [P; 2] = match o {
+            None => [P { a: 1, b: 2 }, P { a: 3, b: 4 }],
+            Some(v) => [P { a: v, b: 6 }, P { a: 7, b: 8 }],
+        };
+        a[0].a.wrapping_mul(1000).wrapping_add(a[0].b * 100 + a[1].a * 10 + a[1].b)
+    }
+}
+
+#[summary("Entry point")]
+mod app {
+    #[effects(io)]
+    fn main() -> () {
+        print_i64(pick::from_loop(5));
+        print_i64(pick::rows_from_loop());
+        print_i64(pick::from_match(None));
+        print_i64(pick::from_match(Some(3)));
+        print_i64(pick::pairs_from_match(None));
+        print_i64(pick::pairs_from_match(Some(5)));
+    }
+}

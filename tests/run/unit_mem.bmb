@@ -1,0 +1,16 @@
+#[summary("std::mem::swap and std::mem::replace of unit locals: nothing moves, the new value of a replace is still evaluated")]
+mod app {
+    #[effects(io)]
+    fn say(k: i64) -> () {
+        print_i64(k);
+    }
+
+    #[effects(io)]
+    fn main() -> () {
+        let mut u: () = ();
+        let mut w: () = ();
+        std::mem::swap(&mut u, &mut w);
+        let prev: () = std::mem::replace(&mut u, say(1));
+        print_i64(2);
+    }
+}

@@ -1479,7 +1479,7 @@ mod codegen {
             let ty: ast::TypeKind = self.ty(e, tb);
             match body::array_elem(&ty) {
                 None => self.todo_expr("an `if` whose value is not an array", e),
-                Some(el) => { if !is_scalar_ty(&el) { return self.todo_expr("an `if` whose value is an array of values that are not scalars", e); } let elem: String = elem_kind(&el); let n: String = array_len_text(&ty); let buf: String = self.alloca(types::cat5("[", n.as_str(), " x ", mem(elem.as_str()).as_str(), "]").as_str()); let bytes: u64 = dec(n.as_str()).wrapping_mul(align(elem.as_str()) as u64); let c: String = imm(&self.region_expr(&*x.cond, ck, tb, f - 1)); let lthen: String = self.l("then"); let lelse: String = self.l("else"); let end: String = self.l("endif"); self.emit(types::cat7("br i1 ", c.as_str(), ", label %", lthen.as_str(), ", label %", lelse.as_str(), "").as_str()); self.block(lthen.as_str()); let tv: CVal = self.block_expr(&x.then, ck, tb, f - 1); if is_arr(&tv) { self.memcpy(buf.as_str(), arr_ptr(&tv).as_str(), bytes); } self.drop_moves(1, x.then.span, ck, tb); self.emit(types::cat2("br label %", end.as_str()).as_str()); self.block(lelse.as_str()); match &x.els { None => self.todo_at("an array `if` without an else", e.span), Some(other) => { let ev: CVal = self.expr(&**other, ck, tb, f - 1); if is_arr(&ev) { self.memcpy(buf.as_str(), arr_ptr(&ev).as_str(), bytes); } self.drop_moves(1, other.span, ck, tb); }, } self.emit(types::cat2("br label %", end.as_str()).as_str()); self.block(end.as_str()); CVal::Arr(buf, n) },
+                Some(el) => { let whole: bool = is_mem_elem(&el); if !whole && !is_scalar_ty(&el) { return self.todo_expr("an `if` whose value is an array of values that are neither scalars nor in memory", e); } let elem: String = elem_kind(&el); let n: String = array_len_text(&ty); let buf: String = if whole { self.temp(&ty) } else { self.alloca(types::cat5("[", n.as_str(), " x ", mem(elem.as_str()).as_str(), "]").as_str()) }; let bytes: u64 = dec(n.as_str()).wrapping_mul(align(elem.as_str()) as u64); let c: String = imm(&self.region_expr(&*x.cond, ck, tb, f - 1)); let lthen: String = self.l("then"); let lelse: String = self.l("else"); let end: String = self.l("endif"); self.emit(types::cat7("br i1 ", c.as_str(), ", label %", lthen.as_str(), ", label %", lelse.as_str(), "").as_str()); self.block(lthen.as_str()); let tv: CVal = self.block_expr(&x.then, ck, tb, f - 1); if whole { self.put(&tv, buf.as_str(), &ty); } else if is_arr(&tv) { self.memcpy(buf.as_str(), arr_ptr(&tv).as_str(), bytes); } self.drop_moves(1, x.then.span, ck, tb); self.emit(types::cat2("br label %", end.as_str()).as_str()); self.block(lelse.as_str()); match &x.els { None => self.todo_at("an array `if` without an else", e.span), Some(other) => { let ev: CVal = self.expr(&**other, ck, tb, f - 1); if whole { self.put(&ev, buf.as_str(), &ty); } else if is_arr(&ev) { self.memcpy(buf.as_str(), arr_ptr(&ev).as_str(), bytes); } self.drop_moves(1, other.span, ck, tb); }, } self.emit(types::cat2("br label %", end.as_str()).as_str()); self.block(end.as_str()); CVal::Arr(buf, n) },
             }
         }
 
@@ -2044,7 +2044,7 @@ mod codegen {
         fn load_result(self: &mut Gen, slot: &Option<String>, t: &ast::TypeKind) -> CVal {
             match slot {
                 None => CVal::Unit,
-                Some(sl) => { if is_mem(t) { return CVal::Ptr(sl.clone(), lowered::value_ty(t)); } let r: String = self.t(); self.emit(types::cat5(r.as_str(), " = load ", llty(t).as_str(), ", ptr ", sl.as_str()).as_str()); CVal::Imm(r) },
+                Some(sl) => { if body::is_array(t) { return CVal::Arr(sl.clone(), array_len_text(t)); } if is_mem(t) { return CVal::Ptr(sl.clone(), lowered::value_ty(t)); } let r: String = self.t(); self.emit(types::cat5(r.as_str(), " = load ", llty(t).as_str(), ", ptr ", sl.as_str()).as_str()); CVal::Imm(r) },
             }
         }
 
@@ -2067,8 +2067,8 @@ mod codegen {
             }
             let ty: ast::TypeKind = self.ty(e, tb);
             let never: bool = body::is_never(&ty);
-            if !never && (body::is_array(&ty) || body::is_ref(&ty)) {
-                return self.todo_expr("a `loop` whose value is an array or a reference", e);
+            if !never && body::is_ref(&ty) {
+                return self.todo_expr("a `loop` whose value is a reference", e);
             }
             let slot: Option<String> = if never {
                 None
@@ -2100,8 +2100,8 @@ mod codegen {
                 return self.todo_expr("nesting too deep", e);
             }
             let rt: ast::TypeKind = self.ty(e, tb);
-            if body::is_array(&rt) || body::is_ref(&rt) {
-                return self.todo_expr("a `match` whose value is an array or a reference", e);
+            if body::is_ref(&rt) {
+                return self.todo_expr("a `match` whose value is a reference", e);
             }
             if mx.arms.len() == 0 {
                 return self.todo_expr("a `match` without arms", e);
@@ -2133,6 +2133,14 @@ mod codegen {
         {
             if f == 0 || c.args.len() != 2 {
                 return self.todo_expr("a memory operation without two arguments", e);
+            }
+            let first: Option<String> = match body::ref_var(&c.args[0]) {
+                None => var_name(&c.args[0]),
+                Some(inner0) => var_name(&inner0),
+            };
+            match first {
+                None => {},
+                Some(nm) => { match self.slots.find(nm.as_str()) { None => { if replace { let unused: CVal = self.expr(&c.args[1], ck, tb, f - 1); } return CVal::Unit; }, Some(has) => {}, } },
             }
             let p0: AnyPlace = self.any_place(&c.args[0], ck, tb, f - 1);
             if !p0.ok {
@@ -2521,7 +2529,7 @@ mod codegen {
             if decls::is_unit(t) || types::is_error(t) {
                 return None;
             }
-            if is_mem(t) {
+            if is_mem(t) || body::is_array(t) {
                 return Some(self.temp(t));
             }
             Some(self.alloca(llty(t).as_str()))
@@ -2786,7 +2794,7 @@ mod codegen {
             }
             match slot {
                 None => {},
-                Some(sl) => { if is_mem(t) { self.put(v, sl.as_str(), t); } else { self.emit(types::cat7("store ", llty(t).as_str(), " ", imm(v).as_str(), ", ptr ", sl.as_str(), "").as_str()); } },
+                Some(sl) => { if is_mem(t) || body::is_array(t) { self.put(v, sl.as_str(), t); } else { self.emit(types::cat7("store ", llty(t).as_str(), " ", imm(v).as_str(), ", ptr ", sl.as_str(), "").as_str()); } },
             }
         }
 

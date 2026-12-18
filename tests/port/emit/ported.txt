@@ -333,6 +333,8 @@ tests/port/types/identity.txt
 tests/port/types/moves-ok.txt
 tests/run/arith_methods.bmb
 tests/run/array_if.bmb
+tests/run/array_if_mem.bmb
+tests/run/array_loop_match.bmb
 tests/run/arrays.bmb
 tests/run/basics.bmb
 tests/run/bit_methods.bmb
@@ -410,6 +412,7 @@ tests/run/trait_defaults.bmb
 tests/run/traits.bmb
 tests/run/tries.bmb
 tests/run/unit_locals.bmb
+tests/run/unit_mem.bmb
 tests/run/values.bmb
 tests/run/vec_field_narrow.bmb
 tests/run/vec_tree.bmb
