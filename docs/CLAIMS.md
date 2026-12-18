@@ -41,7 +41,7 @@ What this adds up to: the results a proof gate over definitions produces are sho
 
 | Goal | State |
 | --- | --- |
-| G1 Trust in the verdict | 0 known unfixed violations. Fifteen soundness defects found and fixed so far (three by fuzzers, five by use, five by audits, two by reading the code; five of them were in the proof key, ADR-0165, ADR-0172 and ADR-0174, and the latest was wrong code for an `if` whose value is an array of arrays or of structs); 17 soundness fuzzers run in the gate, and two checks of what a narrowed query or a proof key leaves out (ADR-0166) |
+| G1 Trust in the verdict | 2 known unfixed violations, both found by building programs for every refusal of the port: a `Vec` grown by a later operand while an earlier one holds its buffer is read or written after it is freed, and a write through a `&mut` match binding of a scalar is lost when the arm leaves early. Sixteen soundness defects found and fixed so far (three by fuzzers, five by use, five by audits, three by reading the code; five of them were in the proof key, ADR-0165, ADR-0172 and ADR-0174, and the latest was a double free for an `if`, `match` or `loop` whose value is a reference to a value that owns heap memory); 17 soundness fuzzers run in the gate, and two checks of what a narrowed query or a proof key leaves out (ADR-0166) |
 | G2 First-attempt correctness | Depends on the model. Ported Verus tasks: sonnet BMB 44/45, Verus 43/45; qwen BMB 14/45, Verus 15/45 |
 | G3 Specification quality | qwen 126/186 hidden mutants rejected (67.7%), below the 90% target |
 | G4 Navigation at scale | Met with sonnet at 10,000 definitions: 0.087 times the tokens of file tools at equal accuracy (27/27). Not met with qwen (1.39 to 3.07 times: responses overflow its context) |

@@ -1,0 +1,113 @@
+#[summary("References as the value of if, match and loop: to a Vec, a String, a struct that owns a Vec, a Box, a slice, text, f64, bool and an integer")]
+mod pick {
+    struct W { v: Vec<i64>, k: i64 }
+
+    #[effects(pure)]
+    fn bool_match(o: Option<i64>, a: &bool, b: &bool) -> bool {
+        *(match o { None => a, Some(k) => b, })
+    }
+
+    #[effects(pure)]
+    fn box_if(c: bool, a: &Box<i64>, b: &Box<i64>) -> i64 {
+        **(if c { a } else { b })
+    }
+
+    #[effects(pure)]
+    fn float_if(c: bool, a: &f64, b: &f64) -> f64 {
+        *(if c { a } else { b })
+    }
+
+    #[effects(pure)]
+    fn int_loop(a: &i64) -> i64 {
+        *(loop decreases 1, { break a; })
+    }
+
+    #[effects(alloc, io)]
+    fn main() -> () {
+        let mut v: Vec<i64> = Vec::new();
+        v.push(1);
+        v.push(2);
+        let w: Vec<i64> = Vec::new();
+        print_u64(vec_if(true, &v, &w) as u64);
+        print_u64(vec_if(false, &v, &w) as u64);
+        print_u64(vec_match(Some(1), &w, &v) as u64);
+        print_u64(vec_loop(&v) as u64);
+        let s: String = String::from("abc");
+        let t: String = String::from("de");
+        print_u64(text_if(false, &s, &t) as u64);
+        let mut xs: Vec<i64> = Vec::new();
+        xs.push(9);
+        let p: W = W { v: xs, k: 7 };
+        let q: W = W { v: Vec::new(), k: 8 };
+        print_i64(owner_if(true, &p, &q));
+        print_u64(owner_len(true, &p, &q) as u64);
+        print_u64(owner_len(false, &p, &q) as u64);
+        let g: Box<i64> = Box::new(5);
+        let h: Box<i64> = Box::new(6);
+        print_i64(box_if(false, &g, &h));
+        let x: [i64; 2] = [1, 2];
+        let y: [i64; 3] = [3, 4, 5];
+        print_u64(slice_if(true, &x, &y) as u64);
+        print_u64(slice_match(Some(0), &x, &y) as u64);
+        print_u64(slice_loop(&y) as u64);
+        print_u64(str_if(false, "four", "sixsix") as u64);
+        print_f64(float_if(true, &1.5, &2.5), 1);
+        if bool_match(None, &true, &false) {
+            print_i64(1);
+        } else {
+            print_i64(0);
+        }
+        print_i64(int_loop(&42));
+        print_u64(v.len() as u64);
+    }
+
+    #[effects(pure)]
+    fn owner_if(c: bool, a: &W, b: &W) -> i64 {
+        (if c { a } else { b }).k
+    }
+
+    #[effects(pure)]
+    fn owner_len(c: bool, a: &W, b: &W) -> usize {
+        (if c { a } else { b }).v.len()
+    }
+
+    #[effects(pure)]
+    fn slice_if(c: bool, a: &[i64], b: &[i64]) -> usize {
+        (if c { a } else { b }).len()
+    }
+
+    #[effects(pure)]
+    fn slice_loop(a: &[i64]) -> usize {
+        (loop decreases 1, { break a; }).len()
+    }
+
+    #[effects(pure)]
+    fn slice_match(o: Option<i64>, a: &[i64], b: &[i64]) -> usize {
+        (match o { None => a, Some(k) => b, }).len()
+    }
+
+    #[effects(pure)]
+    fn str_if(c: bool, a: &str, b: &str) -> usize {
+        (if c { a } else { b }).len()
+    }
+
+    #[effects(pure)]
+    fn text_if(c: bool, a: &String, b: &String) -> usize {
+        (if c { a } else { b }).len()
+    }
+
+    #[effects(pure)]
+    fn vec_if(c: bool, a: &Vec<i64>, b: &Vec<i64>) -> usize {
+        (if c { a } else { b }).len()
+    }
+
+    #[effects(pure)]
+    fn vec_loop(a: &Vec<i64>) -> usize {
+        (loop decreases 1, { break a; }).len()
+    }
+
+    #[effects(pure)]
+    fn vec_match(o: Option<i64>, a: &Vec<i64>, b: &Vec<i64>) -> usize {
+        (match o { None => a, Some(k) => b, }).len()
+    }
+}

@@ -717,6 +717,10 @@
    "out": "124b26f759270ec2",
    "src": "89a9d492a0f1e1ba"
   },
+  "tests/run/ref_result.bmb": {
+   "out": "5973f02400bf4ea7",
+   "src": "4dc4b5a4a7bce69d"
+  },
   "tests/run/relaxed.bmb": {
    "out": "95bc0f862fdce552",
    "src": "5236811cf0680d01"

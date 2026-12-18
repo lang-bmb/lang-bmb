@@ -73,7 +73,8 @@ enum Op {
     RoseSetKid(E),
     /// `let k: i64 = if t.kids.len() > 0 { t.kids[0].v } else { d };`
     RoseRead(E),
-    /// `let c: i64 = rose_total(&t);` (no contract)
+    /// `let c: i64 = rose_either(x < y, &t, &t);` (no contract): the total
+    /// of a reference that is the value of an `if`.
     RoseTotal,
     /// `tr = Tree::Many([tr, Tree::Leaf(e)])`, through a `Vec`
     TreeWrap(E),
@@ -247,7 +248,7 @@ impl OFunc {
                     "let k{j}: i64 = if t.kids.len() > 0 {{ t.kids[0].v }} else {{ {} }};",
                     e_text(d)
                 ),
-                Op::RoseTotal => format!("let c{j}: i64 = rose_total(&t);"),
+                Op::RoseTotal => format!("let c{j}: i64 = rose_either(x < y, &t, &t);"),
                 Op::TreeWrap(e) => format!(
                     "let mut ks{j}: Vec<Tree> = Vec::new();\n        ks{j}.push(tr);\n        ks{j}.push(Tree::Leaf({}));\n        tr = Tree::Many(ks{j});",
                     e_text(e)
@@ -394,6 +395,11 @@ const HELPERS: &str = "    struct Node { v: i64, next: Option<Box<Node>> }
             i = i + 1;
         }
         s
+    }
+
+    #[effects(alloc)]
+    fn rose_either(c: bool, a: &Rose, b: &Rose) -> i64 {
+        if (if c { a } else { b }).kids.len() < 51 { rose_total(a) } else { rose_total(b) }
     }
 
     #[effects(alloc)]

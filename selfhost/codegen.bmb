@@ -1495,9 +1495,6 @@ mod codegen {
             if body::is_array(&ty) {
                 return self.if_array(e, x, ck, tb, f - 1);
             }
-            if body::is_ref(&ty) {
-                return self.todo_expr("an `if` whose value is a reference", e);
-            }
             let slot: Option<String> = self.result_slot(&ty);
             let c: String = imm(&self.region_expr(&*x.cond, ck, tb, f - 1));
             let lthen: String = self.l("then");
@@ -1555,7 +1552,7 @@ mod codegen {
             if is_mem_elem(&ety) {
                 let av: CVal = self.array_of(base, ck, tb, f - 1);
                 let bt: ast::TypeKind = self.ty(base, tb);
-                if is_arr(&av) && body::is_array(&bt) && fresh(base) && self.owns(&bt, tb) {
+                if is_arr(&av) && body::is_array(&bt) && self.fresh(base, tb) && self.owns(&bt, tb) {
                     self.pending.push(Pend { ptr: arr_ptr(&av), ty: bt.clone() });
                 }
                 let di: String = imm(&self.expr(index, ck, tb, f - 1));
@@ -2039,12 +2036,26 @@ mod codegen {
             r
         }
 
+        #[summary("Where the length of the fat reference at slot is (stage0 fat_len)")]
+        #[effects(alloc)]
+        fn fat_len(self: &mut Gen, slot: &str) -> String {
+            let at: String = self.t();
+            self.emit(types::cat4(at.as_str(), " = getelementptr { ptr, i64 }, ptr ", slot, ", i32 0, i32 1").as_str());
+            at
+        }
+
+        #[summary("Whether e yields a value of its own (stage0 fresh): an expression whose type is a reference is some owner's value, never its own")]
+        #[effects(alloc)]
+        fn fresh(self: &mut Gen, e: &ast::Expr, tb: &lowered::Tables) -> bool {
+            !body::is_ref(&self.ty(e, tb)) && fresh(e)
+        }
+
         #[summary("Reads the result of an if or loop from its place (stage0 load_result): for a memory value the place is the value")]
         #[effects(alloc)]
         fn load_result(self: &mut Gen, slot: &Option<String>, t: &ast::TypeKind) -> CVal {
             match slot {
                 None => CVal::Unit,
-                Some(sl) => { if body::is_array(t) { return CVal::Arr(sl.clone(), array_len_text(t)); } if is_mem(t) { return CVal::Ptr(sl.clone(), lowered::value_ty(t)); } let r: String = self.t(); self.emit(types::cat5(r.as_str(), " = load ", llty(t).as_str(), ", ptr ", sl.as_str()).as_str()); CVal::Imm(r) },
+                Some(sl) => { if body::is_array(t) { return CVal::Arr(sl.clone(), array_len_text(t)); } if is_mem_ref(t) { let p: String = self.t(); self.emit(types::cat3(p.as_str(), " = load ptr, ptr ", sl.as_str()).as_str()); return CVal::Ptr(p, lowered::value_ty(t)); } if is_fat(t) { let p: String = self.t(); let n: String = self.t(); let at: String = self.fat_len(sl.as_str()); self.emit(types::cat3(p.as_str(), " = load ptr, ptr ", sl.as_str()).as_str()); self.emit(types::cat3(n.as_str(), " = load i64, ptr ", at.as_str()).as_str()); return CVal::Arr(p, n); } if is_mem(t) { return CVal::Ptr(sl.clone(), lowered::value_ty(t)); } let r: String = self.t(); self.emit(types::cat5(r.as_str(), " = load ", llty(&lowered::value_ty(t)).as_str(), ", ptr ", sl.as_str()).as_str()); CVal::Imm(r) },
             }
         }
 
@@ -2067,9 +2078,6 @@ mod codegen {
             }
             let ty: ast::TypeKind = self.ty(e, tb);
             let never: bool = body::is_never(&ty);
-            if !never && body::is_ref(&ty) {
-                return self.todo_expr("a `loop` whose value is a reference", e);
-            }
             let slot: Option<String> = if never {
                 None
             } else {
@@ -2100,9 +2108,6 @@ mod codegen {
                 return self.todo_expr("nesting too deep", e);
             }
             let rt: ast::TypeKind = self.ty(e, tb);
-            if body::is_ref(&rt) {
-                return self.todo_expr("a `match` whose value is a reference", e);
-            }
             if mx.arms.len() == 0 {
                 return self.todo_expr("a `match` without arms", e);
             }
@@ -2442,7 +2447,7 @@ mod codegen {
         #[summary("Temporary v that came from expression e and is only read (stage0 read_temp): if it owns heap memory, records it to be dropped when the region ends. True if recorded")]
         #[effects(alloc)]
         fn read_temp(self: &mut Gen, e: &ast::Expr, v: &CVal, t: &ast::TypeKind, tb: &lowered::Tables) -> bool {
-            if is_ptr(v) && fresh(e) && self.owns(t, tb) {
+            if is_ptr(v) && self.fresh(e, tb) && self.owns(t, tb) {
                 self.pending.push(Pend { ptr: ptr_of(v), ty: t.clone() });
                 return true;
             }
@@ -2529,10 +2534,16 @@ mod codegen {
             if decls::is_unit(t) || types::is_error(t) {
                 return None;
             }
+            if is_mem_ref(t) {
+                return Some(self.alloca("ptr"));
+            }
             if is_mem(t) || body::is_array(t) {
                 return Some(self.temp(t));
             }
-            Some(self.alloca(llty(t).as_str()))
+            if is_fat(t) {
+                return Some(self.alloca("{ ptr, i64 }"));
+            }
+            Some(self.alloca(llty(&lowered::value_ty(t)).as_str()))
         }
 
         #[summary("return (stage0 return_expr): returns the value, and puts the code after it in an unreachable block")]
@@ -2794,7 +2805,23 @@ mod codegen {
             }
             match slot {
                 None => {},
-                Some(sl) => { if is_mem(t) || body::is_array(t) { self.put(v, sl.as_str(), t); } else { self.emit(types::cat7("store ", llty(t).as_str(), " ", imm(v).as_str(), ", ptr ", sl.as_str(), "").as_str()); } },
+                Some(sl) => {
+                    if is_mem_ref(t) {
+                        if is_ptr(v) {
+                            self.emit(types::cat4("store ptr ", ptr_of(v).as_str(), ", ptr ", sl.as_str()).as_str());
+                        }
+                    } else if is_mem(t) || body::is_array(t) {
+                        self.put(v, sl.as_str(), t);
+                    } else if is_fat(t) {
+                        if is_arr(v) {
+                            let at: String = self.fat_len(sl.as_str());
+                            self.emit(types::cat4("store ptr ", arr_ptr(v).as_str(), ", ptr ", sl.as_str()).as_str());
+                            self.emit(types::cat4("store i64 ", arr_len(v).as_str(), ", ptr ", at.as_str()).as_str());
+                        }
+                    } else {
+                        self.emit(types::cat7("store ", llty(&lowered::value_ty(t)).as_str(), " ", imm(v).as_str(), ", ptr ", sl.as_str(), "").as_str());
+                    }
+                },
             }
         }
 
@@ -3213,7 +3240,7 @@ mod codegen {
                 }
                 return String::from("undef");
             }
-            if fresh(e) {
+            if self.fresh(e, tb) {
                 self.pending.push(Pend { ptr: ptr_of(&v), ty: lowered::value_ty(&self.ty(e, tb)) });
             }
             ptr_of(&v)
@@ -3911,6 +3938,12 @@ mod codegen {
             v = v.wrapping_mul(10).wrapping_add((b - 48) as u64);
         }
         v
+    }
+
+    #[summary("How deep the code of a body may nest before it is refused as not ported (nesting too deep): every step down the expression takes one. The built port runs on a 256 MiB stack as stage0 does, and its largest frame among the functions that step down is just under 5,000 bytes, so 32,768 steps stay under 164 MiB. With 100,000 a chain of operators about 43,000 deep ended the port with a segmentation fault where stage0 wrote IR; now it is refused. Lower it when those frames grow")]
+    #[effects(pure)]
+    fn depth_fuel() -> usize {
+        32768
     }
 
     #[summary("Drop code of every type that owns heap memory (stage0 drop_glue, ADR-0047 §4): @\"bmb_drop.<type>\"(ptr %p) drops the value at %p. Vec: the elements and the buffer, Box: the value and the memory, struct: the fields in declaration order, enum: the payload of its variant in turn")]
@@ -4896,6 +4929,21 @@ mod codegen {
         }
     }
 
+    #[summary("Whether it is a reference to a slice or to text: an address and a length (stage0 is_fat)")]
+    #[effects(alloc)]
+    fn is_fat(t: &ast::TypeKind) -> bool {
+        match body::ref_inner(t) {
+            None => false,
+            Some(i) => body::is_slice(&i) || body::is_str(&i),
+        }
+    }
+
+    #[summary("Whether it is a reference to a value in memory (stage0 is_mem_ref)")]
+    #[effects(alloc)]
+    fn is_mem_ref(t: &ast::TypeKind) -> bool {
+        body::is_ref(t) && is_mem(t)
+    }
+
     #[summary("Whether the value lives in memory and is passed by address: struct, enum, Vec header, Box")]
     #[effects(alloc)]
     fn is_mem(t: &ast::TypeKind) -> bool {
@@ -5195,7 +5243,7 @@ mod codegen {
                 }
             }
         }
-        let rv: CVal = g.block_expr(&def.d.body, ck, tb, 100000);
+        let rv: CVal = g.block_expr(&def.d.body, ck, tb, depth_fuel());
         g.emit_return(&rv);
         let mut frag: String = String::from("\n");
         frag.push_str(g.globals.as_str());

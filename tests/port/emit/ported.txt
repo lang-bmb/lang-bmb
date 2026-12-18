@@ -386,6 +386,7 @@ tests/run/param_names.bmb
 tests/run/points.bmb
 tests/run/primes.bmb
 tests/run/ranges.bmb
+tests/run/ref_result.bmb
 tests/run/relaxed.bmb
 tests/run/returns.bmb
 tests/run/ring.bmb

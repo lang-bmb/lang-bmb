@@ -86,6 +86,17 @@ fn is_array(t: &TypeKind) -> bool {
     matches!(t, TypeKind::Ref { inner, .. } if matches!(inner.kind, TypeKind::Slice(_)))
 }
 
+/// Whether `t` is a reference to a slice or to text: an address and a
+/// length.
+fn is_fat(t: &TypeKind) -> bool {
+    is_array(t) || matches!(t, TypeKind::Ref { inner, .. } if matches!(inner.kind, TypeKind::Str))
+}
+
+/// Whether `t` is a reference to a value in memory.
+fn is_mem_ref(t: &TypeKind) -> bool {
+    matches!(t, TypeKind::Ref { .. }) && is_mem(t)
+}
+
 /// Whether `t` is a struct or enum (through a reference).
 fn is_data(t: &TypeKind) -> bool {
     matches!(value_ty(t), TypeKind::Named { .. })
@@ -1442,19 +1453,46 @@ impl<'p> Gen<'p> {
     fn result_slot(&mut self, t: &TypeKind) -> Option<String> {
         match t {
             TypeKind::Unit | TypeKind::Error => None,
+            // A reference to a value in memory is its address: a copy
+            // would be dropped here and again by its owner.
+            t if is_mem_ref(t) => Some(self.alloca("ptr")),
             // An array is in memory too (the value of a `loop` or a `match`).
             t if is_mem(t) || matches!(t, TypeKind::Array(..)) => Some(self.temp(t)),
-            t => Some(self.alloca(llty(t))),
+            // A reference to a slice or to text: its address and length.
+            t if is_fat(t) => Some(self.alloca("{ ptr, i64 }")),
+            // A reference to a scalar is read as the scalar.
+            t => Some(self.alloca(llty(value_ty(t)))),
         }
     }
 
     fn store_result(&mut self, slot: &Option<String>, v: CVal, t: &TypeKind) {
         match slot {
             _ if matches!(v, CVal::Never) => {}
+            Some(s) if is_mem_ref(t) => {
+                if let CVal::Ptr { ptr, .. } = v {
+                    self.emit(format!("store ptr {ptr}, ptr {s}"));
+                }
+            }
             Some(s) if is_mem(t) || matches!(t, TypeKind::Array(..)) => self.put(v, s, t),
-            Some(s) => self.emit(format!("store {} {}, ptr {s}", llty(t), v.imm())),
+            Some(s) if is_fat(t) => {
+                if let CVal::Arr { ptr, len } = v {
+                    let at = self.fat_len(s);
+                    self.emit(format!("store ptr {ptr}, ptr {s}"));
+                    self.emit(format!("store i64 {len}, ptr {at}"));
+                }
+            }
+            Some(s) => self.emit(format!("store {} {}, ptr {s}", llty(value_ty(t)), v.imm())),
             None => {}
         }
+    }
+
+    /// Where the length of the fat reference at `slot` is.
+    fn fat_len(&mut self, slot: &str) -> String {
+        let at = self.t();
+        self.emit(format!(
+            "{at} = getelementptr {{ ptr, i64 }}, ptr {slot}, i32 0, i32 1"
+        ));
+        at
     }
 
     fn load_result(&mut self, slot: Option<String>, t: &TypeKind) -> CVal {
@@ -1463,6 +1501,21 @@ impl<'p> Gen<'p> {
                 ptr: s,
                 len: n.to_string(),
             },
+            (Some(s), t) if is_mem_ref(t) => {
+                let ptr = self.t();
+                self.emit(format!("{ptr} = load ptr, ptr {s}"));
+                CVal::Ptr {
+                    ptr,
+                    ty: value_ty(t).clone(),
+                }
+            }
+            (Some(s), t) if is_fat(t) => {
+                let (ptr, len) = (self.t(), self.t());
+                let at = self.fat_len(&s);
+                self.emit(format!("{ptr} = load ptr, ptr {s}"));
+                self.emit(format!("{len} = load i64, ptr {at}"));
+                CVal::Arr { ptr, len }
+            }
             (slot, _) => self.load_scalar_result(slot, t),
         }
     }
@@ -1475,7 +1528,7 @@ impl<'p> Gen<'p> {
             },
             Some(s) => {
                 let r = self.t();
-                self.emit(format!("{r} = load {}, ptr {s}", llty(t)));
+                self.emit(format!("{r} = load {}, ptr {s}", llty(value_ty(t))));
                 CVal::Imm(r)
             }
             None => CVal::Unit,
@@ -1946,7 +1999,7 @@ impl<'p> Gen<'p> {
                 // A temporary array of owned elements, read here.
                 let bt = self.ty(base);
                 if matches!(bt, TypeKind::Array(..))
-                    && Self::fresh(base)
+                    && self.fresh(base)
                     && crate::check::is_move(&bt, &self.t.adts)
                 {
                     self.pending.push((ptr.clone(), bt));
@@ -2390,7 +2443,7 @@ impl<'p> Gen<'p> {
         let CVal::Ptr { ptr, .. } = self.expr(e) else {
             unreachable!("a Vec value")
         };
-        if Self::fresh(e) {
+        if self.fresh(e) {
             let t = self.ty(e);
             self.pending.push((ptr.clone(), value_ty(&t).clone()));
         }
@@ -2398,23 +2451,26 @@ impl<'p> Gen<'p> {
     }
 
     /// Whether `e` produces a value of its own (a call, a literal, a block,
-    /// `Box::new(..)`), not a place or a part of one.
-    fn fresh(e: &Expr) -> bool {
-        !matches!(
-            e.kind,
-            ExprKind::Var(_)
-                | ExprKind::Field { .. }
-                | ExprKind::Deref(_)
-                | ExprKind::Index { .. }
-                | ExprKind::Ref { .. }
-        )
+    /// `Box::new(..)`), not a place or a part of one. An expression whose
+    /// type is a reference (an `if` between two references) is some
+    /// owner's value, never its own.
+    fn fresh(&mut self, e: &Expr) -> bool {
+        !matches!(self.ty(e), TypeKind::Ref { .. })
+            && !matches!(
+                e.kind,
+                ExprKind::Var(_)
+                    | ExprKind::Field { .. }
+                    | ExprKind::Deref(_)
+                    | ExprKind::Index { .. }
+                    | ExprKind::Ref { .. }
+            )
     }
 
     /// A temporary `v` of type `t` from expression `e` that is read, not
     /// moved: dropped when the region ends, if it owns heap memory.
     fn read_temp(&mut self, e: &Expr, v: &CVal, t: &TypeKind) -> bool {
         if let CVal::Ptr { ptr, .. } = v
-            && Self::fresh(e)
+            && self.fresh(e)
             && crate::check::is_move(t, &self.t.adts)
         {
             self.pending.push((ptr.clone(), t.clone()));
