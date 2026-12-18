@@ -259,7 +259,9 @@ impl Gen<'_> {
         }
         match self.expr(e) {
             CVal::Arr { ptr, len } => (ptr, len),
-            _ => unreachable!("text is bytes"),
+            // The text does not finish (`return`): what reads it is
+            // unreachable.
+            _ => ("undef".into(), "undef".into()),
         }
     }
 
@@ -443,7 +445,7 @@ impl Gen<'_> {
     /// `Err` of them; the buffer moves into the result either way.
     pub(super) fn string_from_utf8(&mut self, e: &Expr, arg: &Expr) -> CVal {
         let CVal::Ptr { ptr: v, .. } = self.expr(arg) else {
-            unreachable!("a Vec value")
+            return CVal::Never;
         };
         let (p, n) = self.vec_view(&v);
         let ok = self.t();

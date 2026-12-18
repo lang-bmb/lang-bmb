@@ -270,7 +270,7 @@ mod codegen {
                 ast::ExprKind::Closure(as_closure0) => self.assign_place(a, true, ck, tb, f - 1),
                 ast::ExprKind::StructLit(as_structlit0) => self.assign_place(a, true, ck, tb, f - 1),
                 ast::ExprKind::Path(as_path0) => self.assign_place(a, true, ck, tb, f - 1),
-                ast::ExprKind::Deref(dx) => { let through: Option<ScalarSlot> = match var_name(&**dx) { None => None, Some(dn) => self.scalar_slot(dn.as_str()), }; match through { None => self.assign_place(a, true, ck, tb, f - 1), Some(dslot) => { let dv: String = imm(&self.expr(&a.value, ck, tb, f - 1)); self.emit(types::cat7("store ", dslot.ty.as_str(), " ", dv.as_str(), ", ptr ", dslot.ptr.as_str(), "").as_str()); }, } },
+                ast::ExprKind::Deref(dx) => { match var_name(&**dx) { None => {}, Some(un) => { if !self.slots.has(un.as_str()) { let unit_v: CVal = self.expr(&a.value, ck, tb, f - 1); return; } }, } let through: Option<ScalarSlot> = match var_name(&**dx) { None => None, Some(dn) => self.scalar_slot(dn.as_str()), }; match through { None => self.assign_place(a, true, ck, tb, f - 1), Some(dslot) => { let dv: String = imm(&self.expr(&a.value, ck, tb, f - 1)); self.emit(types::cat7("store ", dslot.ty.as_str(), " ", dv.as_str(), ", ptr ", dslot.ptr.as_str(), "").as_str()); }, } },
                 ast::ExprKind::Field(as_field0, as_field1) => self.assign_place(a, true, ck, tb, f - 1),
                 ast::ExprKind::Match(as_match0) => self.assign_place(a, true, ck, tb, f - 1),
                 ast::ExprKind::Return(as_return0) => self.assign_place(a, true, ck, tb, f - 1),
@@ -1230,6 +1230,15 @@ mod codegen {
             }
         }
 
+        #[summary("Value of a block, an if or a match (stage0 expr): one of type ! does not finish, so it stands for any value, whatever its form left")]
+        #[effects(alloc)]
+        fn ended(self: &mut Gen, e: &ast::Expr, v: CVal, tb: &lowered::Tables) -> CVal {
+            if body::is_never(&self.ty(e, tb)) {
+                return CVal::Never;
+            }
+            v
+        }
+
         #[summary("Whether any value is dropped on leaving a function or loop at position s (the checker's MoveInfo.exits)")]
         #[effects(alloc)]
         fn exits_at(self: &Gen, s: source::Span, ck: &body::Checked) -> bool {
@@ -1263,8 +1272,8 @@ mod codegen {
                 ast::ExprKind::Unary(uop, ux) => self.unary(e, *uop, &**ux, ck, tb, f - 1),
                 ast::ExprKind::Binary(bop, lhs, rhs) => self.binary(e, *bop, &**lhs, &**rhs, ck, tb, f - 1),
                 ast::ExprKind::Ref(ref_m, ref_x) => self.ref_expr(&**ref_x, ck, tb, f - 1),
-                ast::ExprKind::If(ifx) => self.if_expr(e, ifx, ck, tb, f - 1),
-                ast::ExprKind::Block(b) => self.block_expr(b, ck, tb, f - 1),
+                ast::ExprKind::If(ifx) => { let fin: CVal = self.if_expr(e, ifx, ck, tb, f - 1); self.ended(e, fin, tb) },
+                ast::ExprKind::Block(b) => { let fin: CVal = self.block_expr(b, ck, tb, f - 1); self.ended(e, fin, tb) },
                 ast::ExprKind::Array(ex_items) => self.array_lit(e, ck, tb, f - 1),
                 ast::ExprKind::Repeat(ex_rp) => self.array_lit(e, ck, tb, f - 1),
                 ast::ExprKind::Old(ex_old0) => self.todo_expr("an expression not lowered yet", e),
@@ -1273,9 +1282,9 @@ mod codegen {
                 ast::ExprKind::Closure(ex_closure0) => self.todo_expr("an expression not lowered yet", e),
                 ast::ExprKind::StructLit(lit) => self.struct_lit(e, lit, ck, tb, f - 1),
                 ast::ExprKind::Path(segs) => self.path_expr(e, segs.as_slice(), ck, tb, f - 1),
-                ast::ExprKind::Deref(dx) => { if body::is_box(&self.ty(&**dx, tb)) { self.deref_box(e, &**dx, ck, tb, f - 1) } else { self.expr(&**dx, ck, tb, f - 1) } },
+                ast::ExprKind::Deref(dx) => { match var_name(&**dx) { None => {}, Some(un) => { if decls::is_unit(&self.ty(e, tb)) { return CVal::Unit; } }, } if body::is_box(&self.ty(&**dx, tb)) { self.deref_box(e, &**dx, ck, tb, f - 1) } else { self.expr(&**dx, ck, tb, f - 1) } },
                 ast::ExprKind::Field(fb, fname) => self.field_expr(e, &**fb, fname.name.as_str(), ck, tb, f - 1),
-                ast::ExprKind::Match(mx) => self.match_expr(e, mx, ck, tb, f - 1),
+                ast::ExprKind::Match(mx) => { let fin: CVal = self.match_expr(e, mx, ck, tb, f - 1); self.ended(e, fin, tb) },
                 ast::ExprKind::Return(rx) => self.return_expr(e, rx, ck, tb, f - 1),
                 ast::ExprKind::Try(tx) => self.try_expr(e, &**tx, ck, tb, f - 1),
                 ast::ExprKind::Loop(lp) => self.loop_expr(e, lp, ck, tb, f - 1),
@@ -2129,7 +2138,7 @@ mod codegen {
             }
             match lowered::enum_variants(&st, tb) {
                 None => self.todo_expr("a `match` on a value that is not an enum", e),
-                Some(vs) => { let tagp: String = self.field_ptr(sp.as_str(), &st, 0); let tag: String = self.t(); self.emit(types::cat3(tag.as_str(), " = load i64, ptr ", tagp.as_str()).as_str()); let mut labels: Vec<String> = Vec::new(); for a0 in 0..mx.arms.len() invariant 0 <= a0 && a0 <= mx.arms.len(), { labels.push(self.l("arm")); } let end: String = self.l("endmatch"); let mut cases: Vec<String> = Vec::new(); let mut ks: Vec<usize> = Vec::new(); for a1 in 0..mx.arms.len() invariant 0 <= a1 && a1 <= mx.arms.len(), { let k: usize = variant_at(vs.as_slice(), pat_name(&mx.arms[a1].pat).as_str()); if k >= vs.len() || a1 >= labels.len() { return self.todo_expr("a `match` arm of a variant the enum does not have", e); } let mut cs: String = String::from("i64 "); std::num::push_u64(&mut cs, k as u64); cs.push_str(", label %"); cs.push_str(labels[a1].as_str()); cases.push(cs); ks.push(k); } if labels.len() == 0 { return self.todo_expr("a `match` without arms", e); } self.emit(types::cat7("switch i64 ", tag.as_str(), ", label %", labels[labels.len() - 1].as_str(), " [ ", types::join(cases.as_slice(), " ").as_str(), " ]").as_str()); for a2 in 0..mx.arms.len() invariant 0 <= a2 && a2 <= mx.arms.len(), { if a2 < labels.len() && a2 < ks.len() && ks[a2] < vs.len() { self.block(labels[a2].as_str()); let vname: String = pat_name(&mx.arms[a2].pat); let bmark: usize = self.mbacks.len(); for j in 0..mx.arms[a2].pat.binds.len() invariant 0 <= j && j <= mx.arms[a2].pat.binds.len(), { if j < vs[ks[a2]].tys.len() { let pt: ast::TypeKind = vs[ks[a2]].tys[j].clone(); match &mx.arms[a2].pat.binds[j] { None => { if consumed && self.owns(&pt, tb) { let np: String = self.t(); let mut nj: String = String::new(); std::num::push_u64(&mut nj, (j as u64).wrapping_add(1)); self.emit(types::cat7(np.as_str(), " = getelementptr inbounds ", view_ty(&st, vname.as_str()).as_str(), ", ptr ", sp.as_str(), ", i32 0, i32 ", nj.as_str()).as_str()); self.drop_at(np.as_str(), &pt, tb); } }, Some(id) => { let fp: String = self.t(); let mut jt: String = String::new(); std::num::push_u64(&mut jt, (j as u64).wrapping_add(1)); self.emit(types::cat7(fp.as_str(), " = getelementptr inbounds ", view_ty(&st, vname.as_str()).as_str(), ", ptr ", sp.as_str(), ", i32 0, i32 ", jt.as_str()).as_str()); let by_mut: bool = match self.local_ty(id.name.as_str(), tb) { None => false, Some(blt) => types::is_ref_mut(&blt), }; if by_mut { let vt: ast::TypeKind = lowered::value_ty(&pt); if is_mem(&vt) { self.slots.insert(id.name.as_str(), Slot::Data(DataSlot { ptr: fp, ty: vt })); } else if body::is_array(&vt) { let bety: ast::TypeKind = elem_of(&vt); self.slots.insert(id.name.as_str(), Slot::Arr(ArrSlot { ptr: fp, len: array_len_text(&vt), elem: elem_kind(&bety), ety: bety })); } else { let blt2: String = llty(&vt); let btmp: String = self.alloca(blt2.as_str()); let bx: String = self.load_mem(fp.as_str(), &vt); self.emit(types::cat7("store ", blt2.as_str(), " ", bx.as_str(), ", ptr ", btmp.as_str(), "").as_str()); self.mbacks.push(Back { tmp: btmp.clone(), elem: String::new(), ptr: fp, lt: blt2.clone(), mem: true, ty: vt }); self.slots.insert(id.name.as_str(), Slot::Scalar(btmp, blt2)); } } else { self.bind(id.name.as_str(), fp.as_str(), &pt); } }, } } } let av: CVal = self.region_expr(&mx.arms[a2].body, ck, tb, f - 1); self.write_backs(bmark); self.mbacks.truncate(bmark); self.store_result(&slot, &av, &rt); let owned: Vec<String> = self.move_names(3, mx.arms[a2].body.span, ck); for o in 0..owned.len() invariant 0 <= o && o <= owned.len(), { if has_dot(owned[o].as_str()) { self.drop_path(owned[o].as_str(), tb); } else { match self.data_slot(owned[o].as_str()) { None => {}, Some(osl) => self.drop_at(osl.ptr.as_str(), &osl.ty, tb), } } } self.drop_moves(1, mx.arms[a2].body.span, ck, tb); self.emit(types::cat2("br label %", end.as_str()).as_str()); } } self.block(end.as_str()); self.load_result(&slot, &rt) },
+                Some(vs) => { let tagp: String = self.field_ptr(sp.as_str(), &st, 0); let tag: String = self.t(); self.emit(types::cat3(tag.as_str(), " = load i64, ptr ", tagp.as_str()).as_str()); let mut labels: Vec<String> = Vec::new(); for a0 in 0..mx.arms.len() invariant 0 <= a0 && a0 <= mx.arms.len(), { labels.push(self.l("arm")); } let end: String = self.l("endmatch"); let mut cases: Vec<String> = Vec::new(); let mut ks: Vec<usize> = Vec::new(); for a1 in 0..mx.arms.len() invariant 0 <= a1 && a1 <= mx.arms.len(), { let k: usize = variant_at(vs.as_slice(), pat_name(&mx.arms[a1].pat).as_str()); if k >= vs.len() || a1 >= labels.len() { return self.todo_expr("a `match` arm of a variant the enum does not have", e); } let mut cs: String = String::from("i64 "); std::num::push_u64(&mut cs, k as u64); cs.push_str(", label %"); cs.push_str(labels[a1].as_str()); cases.push(cs); ks.push(k); } if labels.len() == 0 { return self.todo_expr("a `match` without arms", e); } self.emit(types::cat7("switch i64 ", tag.as_str(), ", label %", labels[labels.len() - 1].as_str(), " [ ", types::join(cases.as_slice(), " ").as_str(), " ]").as_str()); for a2 in 0..mx.arms.len() invariant 0 <= a2 && a2 <= mx.arms.len(), { if a2 < labels.len() && a2 < ks.len() && ks[a2] < vs.len() { self.block(labels[a2].as_str()); let vname: String = pat_name(&mx.arms[a2].pat); let bmark: usize = self.mbacks.len(); for j in 0..mx.arms[a2].pat.binds.len() invariant 0 <= j && j <= mx.arms[a2].pat.binds.len(), { if j < vs[ks[a2]].tys.len() { let pt: ast::TypeKind = vs[ks[a2]].tys[j].clone(); match &mx.arms[a2].pat.binds[j] { None => { if consumed && self.owns(&pt, tb) { let np: String = self.t(); let mut nj: String = String::new(); std::num::push_u64(&mut nj, (j as u64).wrapping_add(1)); self.emit(types::cat7(np.as_str(), " = getelementptr inbounds ", view_ty(&st, vname.as_str()).as_str(), ", ptr ", sp.as_str(), ", i32 0, i32 ", nj.as_str()).as_str()); self.drop_at(np.as_str(), &pt, tb); } }, Some(id) => { let fp: String = self.t(); let mut jt: String = String::new(); std::num::push_u64(&mut jt, (j as u64).wrapping_add(1)); self.emit(types::cat7(fp.as_str(), " = getelementptr inbounds ", view_ty(&st, vname.as_str()).as_str(), ", ptr ", sp.as_str(), ", i32 0, i32 ", jt.as_str()).as_str()); let by_mut: bool = match self.local_ty(id.name.as_str(), tb) { None => false, Some(blt) => types::is_ref_mut(&blt), }; if by_mut && !decls::is_unit(&lowered::value_ty(&pt)) { let vt: ast::TypeKind = lowered::value_ty(&pt); if is_mem(&vt) { self.slots.insert(id.name.as_str(), Slot::Data(DataSlot { ptr: fp, ty: vt })); } else if body::is_array(&vt) { let bety: ast::TypeKind = elem_of(&vt); self.slots.insert(id.name.as_str(), Slot::Arr(ArrSlot { ptr: fp, len: array_len_text(&vt), elem: elem_kind(&bety), ety: bety })); } else { let blt2: String = llty(&vt); let btmp: String = self.alloca(blt2.as_str()); let bx: String = self.load_mem(fp.as_str(), &vt); self.emit(types::cat7("store ", blt2.as_str(), " ", bx.as_str(), ", ptr ", btmp.as_str(), "").as_str()); self.mbacks.push(Back { tmp: btmp.clone(), elem: String::new(), ptr: fp, lt: blt2.clone(), mem: true, ty: vt }); self.slots.insert(id.name.as_str(), Slot::Scalar(btmp, blt2)); } } else { self.bind(id.name.as_str(), fp.as_str(), &pt); } }, } } } let av: CVal = self.region_expr(&mx.arms[a2].body, ck, tb, f - 1); self.write_backs(bmark); self.mbacks.truncate(bmark); self.store_result(&slot, &av, &rt); let owned: Vec<String> = self.move_names(3, mx.arms[a2].body.span, ck); for o in 0..owned.len() invariant 0 <= o && o <= owned.len(), { if has_dot(owned[o].as_str()) { self.drop_path(owned[o].as_str(), tb); } else { match self.data_slot(owned[o].as_str()) { None => {}, Some(osl) => self.drop_at(osl.ptr.as_str(), &osl.ty, tb), } } } self.drop_moves(1, mx.arms[a2].body.span, ck, tb); self.emit(types::cat2("br label %", end.as_str()).as_str()); } } self.block(end.as_str()); self.load_result(&slot, &rt) },
             }
         }
 
@@ -2366,7 +2375,7 @@ mod codegen {
                 ast::ExprKind::CharLit(pl_charlit0) => { self.todo_at("an expression that is not a place", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } },
                 ast::ExprKind::Bool(pl_bool0) => { self.todo_at("an expression that is not a place", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } },
                 ast::ExprKind::Unit => { self.todo_at("an expression that is not a place", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } },
-                ast::ExprKind::Var(id) => { match self.data_slot(id.name.as_str()) { None => { self.todo_at("a place that is a local not in memory", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } }, Some(sl) => Place { ptr: sl.ptr, ty: sl.ty, ok: true }, } },
+                ast::ExprKind::Var(id) => { match self.data_slot(id.name.as_str()) { None => { match self.arr_slot(id.name.as_str()) { None => {}, Some(asl) => { match self.local_ty(id.name.as_str(), tb) { None => {}, Some(alt) => { return Place { ptr: asl.ptr, ty: alt, ok: true }; }, } }, } self.todo_at("a place that is a local not in memory", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } }, Some(sl) => Place { ptr: sl.ptr, ty: sl.ty, ok: true }, } },
                 ast::ExprKind::Call(pl_call0) => { self.todo_at("an expression that is not a place", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } },
                 ast::ExprKind::Method(pl_method0) => { self.todo_at("an expression that is not a place", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } },
                 ast::ExprKind::Index(ib, ii) => { match var_name(&**ib) { None => { let ap: Place = self.place(&**ib, ck, tb, f - 1); if !ap.ok { return ap; } let avt: ast::TypeKind = lowered::value_ty(&ap.ty); if !body::is_array(&avt) && !body::is_vec(&avt) { self.todo_at("an element of a place that is not an array or a `Vec`", e.span); return Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false }; } let ael: ast::TypeKind = elem_of(&avt); let aview: CVal = if body::is_vec(&avt) { self.vec_view(ap.ptr.as_str()) } else { CVal::Arr(ap.ptr.clone(), array_len_text(&avt)) }; let ai: String = imm(&self.expr(&**ii, ck, tb, f - 1)); let aep: String = self.data_elem(e, arr_ptr(&aview).as_str(), arr_len(&aview).as_str(), ai.as_str(), &ael); Place { ptr: aep, ty: ael, ok: true } }, Some(bn) => { match self.arr_slot(bn.as_str()) { None => { match self.data_slot(bn.as_str()) { None => { self.todo_at("an element of a local that is not an array, a slice or a `Vec`", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } }, Some(vsl) => { match body::vec_elem(&lowered::value_ty(&vsl.ty)) { None => { self.todo_at("an element of a local that is not an array, a slice or a `Vec`", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } }, Some(vel) => { let vview: CVal = self.vec_view(vsl.ptr.as_str()); let wi: String = imm(&self.expr(&**ii, ck, tb, f - 1)); let wep: String = self.data_elem(e, arr_ptr(&vview).as_str(), arr_len(&vview).as_str(), wi.as_str(), &vel); Place { ptr: wep, ty: vel, ok: true } }, } }, } }, Some(asl) => { let vi: String = imm(&self.expr(&**ii, ck, tb, f - 1)); let vep: String = self.data_elem(e, asl.ptr.as_str(), asl.len.as_str(), vi.as_str(), &asl.ety); Place { ptr: vep, ty: asl.ety, ok: true } }, } }, } },
@@ -2631,8 +2640,17 @@ mod codegen {
                 None => {},
                 Some(name) => { match self.scalar_slot(name.as_str()) { None => {}, Some(slot) => { return slot.ptr; }, } },
             }
+            match deref_var(inner) {
+                None => {},
+                Some(name) => { match self.scalar_slot(name.as_str()) { None => {}, Some(slot) => { return slot.ptr; }, } },
+            }
             let lt: String = llty(t);
             let tmp: String = self.alloca(lt.as_str());
+            if !rooted(inner, f - 1) {
+                let v: String = imm(&self.expr(inner, ck, tb, f - 1));
+                self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str());
+                return tmp;
+            }
             match &inner.kind {
                 ast::ExprKind::Int(so_int0, so_int1) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
                 ast::ExprKind::Float(so_float0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
@@ -3951,6 +3969,48 @@ mod codegen {
     #[effects(pure)]
     fn depth_fuel() -> usize {
         32768
+    }
+
+    #[summary("If e is *x with x a local name, that name")]
+    #[effects(alloc)]
+    fn deref_var(e: &ast::Expr) -> Option<String> {
+        match &e.kind {
+            ast::ExprKind::Int(dv_int0, dv_int1) => None,
+            ast::ExprKind::Float(dv_float0) => None,
+            ast::ExprKind::ByteLit(dv_bytelit0) => None,
+            ast::ExprKind::ByteStr(dv_bytestr0) => None,
+            ast::ExprKind::StrLit(dv_strlit0) => None,
+            ast::ExprKind::CharLit(dv_charlit0) => None,
+            ast::ExprKind::Bool(dv_bool0) => None,
+            ast::ExprKind::Unit => None,
+            ast::ExprKind::Var(dv_var0) => None,
+            ast::ExprKind::Call(dv_call0) => None,
+            ast::ExprKind::Method(dv_method0) => None,
+            ast::ExprKind::Index(dv_index0, dv_index1) => None,
+            ast::ExprKind::Unary(dv_unary0, dv_unary1) => None,
+            ast::ExprKind::Binary(dv_binary0, dv_binary1, dv_binary2) => None,
+            ast::ExprKind::Ref(dv_ref0, dv_ref1) => None,
+            ast::ExprKind::If(dv_if0) => None,
+            ast::ExprKind::Block(dv_block0) => None,
+            ast::ExprKind::Array(dv_array0) => None,
+            ast::ExprKind::Repeat(dv_repeat0) => None,
+            ast::ExprKind::Old(dv_old0) => None,
+            ast::ExprKind::Quant(dv_quant0) => None,
+            ast::ExprKind::Trigger(dv_trigger0) => None,
+            ast::ExprKind::Closure(dv_closure0) => None,
+            ast::ExprKind::StructLit(dv_structlit0) => None,
+            ast::ExprKind::Path(dv_path0) => None,
+            ast::ExprKind::Deref(dv_deref0) => var_name(&**dv_deref0),
+            ast::ExprKind::Field(dv_field0, dv_field1) => None,
+            ast::ExprKind::Match(dv_match0) => None,
+            ast::ExprKind::Return(dv_return0) => None,
+            ast::ExprKind::Try(dv_try0) => None,
+            ast::ExprKind::Loop(dv_loop0) => None,
+            ast::ExprKind::Break(dv_break0) => None,
+            ast::ExprKind::Continue(dv_continue0) => None,
+            ast::ExprKind::Range(dv_range0) => None,
+            ast::ExprKind::Error => None,
+        }
     }
 
     #[summary("Drop code of every type that owns heap memory (stage0 drop_glue, ADR-0047 §4): @\"bmb_drop.<type>\"(ptr %p) drops the value at %p. Vec: the elements and the buffer, Box: the value and the memory, struct: the fields in declaration order, enum: the payload of its variant in turn")]
@@ -5523,6 +5583,53 @@ mod codegen {
     #[effects(alloc)]
     fn ret_in_memory(ret: &ast::TypeKind) -> bool {
         is_mem(ret) || body::is_array(ret)
+    }
+
+    #[summary("Whether e is a place (stage0 rooted): fields, elements and * from a variable")]
+    #[effects(pure)]
+    fn rooted(e: &ast::Expr, f: usize) -> bool
+        decreases f,
+    {
+        if f == 0 {
+            return false;
+        }
+        match &e.kind {
+            ast::ExprKind::Int(ro_int0, ro_int1) => false,
+            ast::ExprKind::Float(ro_float0) => false,
+            ast::ExprKind::ByteLit(ro_bytelit0) => false,
+            ast::ExprKind::ByteStr(ro_bytestr0) => false,
+            ast::ExprKind::StrLit(ro_strlit0) => false,
+            ast::ExprKind::CharLit(ro_charlit0) => false,
+            ast::ExprKind::Bool(ro_bool0) => false,
+            ast::ExprKind::Unit => false,
+            ast::ExprKind::Var(ro_var0) => true,
+            ast::ExprKind::Call(ro_call0) => false,
+            ast::ExprKind::Method(ro_method0) => false,
+            ast::ExprKind::Index(ro_index0, ro_index1) => rooted(&**ro_index0, f - 1),
+            ast::ExprKind::Unary(ro_unary0, ro_unary1) => false,
+            ast::ExprKind::Binary(ro_binary0, ro_binary1, ro_binary2) => false,
+            ast::ExprKind::Ref(ro_ref0, ro_ref1) => rooted(&**ro_ref1, f - 1),
+            ast::ExprKind::If(ro_if0) => false,
+            ast::ExprKind::Block(ro_block0) => false,
+            ast::ExprKind::Array(ro_array0) => false,
+            ast::ExprKind::Repeat(ro_repeat0) => false,
+            ast::ExprKind::Old(ro_old0) => false,
+            ast::ExprKind::Quant(ro_quant0) => false,
+            ast::ExprKind::Trigger(ro_trigger0) => false,
+            ast::ExprKind::Closure(ro_closure0) => false,
+            ast::ExprKind::StructLit(ro_structlit0) => false,
+            ast::ExprKind::Path(ro_path0) => false,
+            ast::ExprKind::Deref(ro_deref0) => rooted(&**ro_deref0, f - 1),
+            ast::ExprKind::Field(ro_field0, ro_field1) => rooted(&**ro_field0, f - 1),
+            ast::ExprKind::Match(ro_match0) => false,
+            ast::ExprKind::Return(ro_return0) => false,
+            ast::ExprKind::Try(ro_try0) => false,
+            ast::ExprKind::Loop(ro_loop0) => false,
+            ast::ExprKind::Break(ro_break0) => false,
+            ast::ExprKind::Continue(ro_continue0) => false,
+            ast::ExprKind::Range(ro_range0) => false,
+            ast::ExprKind::Error => false,
+        }
     }
 
     #[summary("Rounds x up to a multiple of a (stage0's x.div_ceil(a) * a, wraps on overflow). x if a is 0")]

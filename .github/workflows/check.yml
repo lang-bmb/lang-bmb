@@ -32,7 +32,7 @@ jobs:
   # that the harnesses must follow lands together with its bmb-bench side.
   bench:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,5 +55,12 @@ jobs:
             ~/.cargo/registry
             lang-bmb/target
           key: bench-${{ runner.os }}-${{ hashFiles('lang-bmb/Cargo.lock') }}
+      # What the twin harness keeps per fixed commit of the port (the
+      # compiler built there, its proofs): from nothing, half an hour.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/bmb/twin
+          key: twin-${{ runner.os }}-${{ hashFiles('bmb-bench/bench/twin/port/*.json', 'bmb-bench/bench/twin/gate-d/*.json') }}
+          restore-keys: twin-${{ runner.os }}-
       - name: Harness check
         run: ./bmb-bench/scripts/check.sh "$PWD/lang-bmb"

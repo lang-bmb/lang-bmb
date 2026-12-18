@@ -1,0 +1,82 @@
+#[summary("A scalar reference argument may name a field or an element of a temporary or a constant, *x of a reference again, and an array or a unit payload bound by a match on &mut")]
+mod lend {
+    const K: [i64; 3] = [1, 2, 3];
+
+    struct P { a: i64 }
+
+    #[effects(pure)]
+    fn again(x: &i64) -> i64 {
+        get(&*x)
+    }
+
+    #[effects(pure)]
+    fn bump(x: &mut i64) -> () {
+        *x = (*x).wrapping_add(1);
+    }
+
+    #[effects(pure)]
+    fn get(r: &i64) -> i64 {
+        *r
+    }
+
+    #[effects(alloc, io)]
+    fn main() -> () {
+        print_i64(get(&mk(7).a));
+        print_i64(get(&[1, 2, 3][1]));
+        print_i64(get(&K[2]));
+        print_i64(get(&*Box::new(5)));
+        let n: i64 = 4;
+        print_i64(again(&n));
+        let mut k: i64 = 5;
+        more(&mut k);
+        print_i64(k);
+        let mut o: Option<[i64; 2]> = Some([1, 2]);
+        print_i64(one(&mut o));
+        match o {
+            None => {},
+            Some(a) => { print_i64(a[0]); print_i64(a[1]); },
+        }
+        let mut q: Option<[i64; 2]> = Some([1, 2]);
+        print_i64(whole(&mut q));
+        match q {
+            None => {},
+            Some(b) => { print_i64(b[0]); print_i64(b[1]); },
+        }
+        let mut z: Option<()> = Some(());
+        print_i64(unit(&mut z));
+    }
+
+    #[effects(pure)]
+    fn mk(x: i64) -> P {
+        P { a: x }
+    }
+
+    #[effects(pure)]
+    fn more(x: &mut i64) -> () {
+        bump(&mut *x);
+    }
+
+    #[effects(pure)]
+    fn one(o: &mut Option<[i64; 2]>) -> i64 {
+        match o {
+            None => 0,
+            Some(a) => { (*a)[0] = 9; bump(&mut (*a)[1]); (*a)[1] },
+        }
+    }
+
+    #[effects(pure)]
+    fn unit(o: &mut Option<()>) -> i64 {
+        match o {
+            None => 0,
+            Some(u) => { *u = (); let w: () = *u; 1 },
+        }
+    }
+
+    #[effects(pure)]
+    fn whole(o: &mut Option<[i64; 2]>) -> i64 {
+        match o {
+            None => 0,
+            Some(a) => { *a = [5, 6]; 1 },
+        }
+    }
+}

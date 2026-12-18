@@ -5027,6 +5027,8 @@ impl<'p, 'q> Enc<'p, 'q> {
             // `match x { None => return None, Some(v) => v }` (`Ok(v) => v,
             // Err(e) => return Err(e)`: the arms in declaration order),
             // encoded as that expansion (ADR-0049 §3).
+            // An operand that does not finish (`return`) ended the path.
+            ExprKind::Try(x) if self.ty(x) == TypeKind::Never => self.eval(x),
             ExprKind::Try(x) => {
                 let sv = self.eval(x).s();
                 let st = self.ty(x);

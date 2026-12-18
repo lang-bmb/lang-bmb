@@ -300,7 +300,7 @@
         "selfhost/examples.bmb"
       ],
       "pin": {
-        "stage0": "b094f3487df8b7a79b459c9487eedae83644619a1b70c0ba1f5b8b467acfd422",
+        "stage0": "6c4bf50233b99c4f6fe3d99f9e4f2f40c3ae0c943e3f57fd04736e5ecbe66285",
         "port": "41da0afe4b17dac8515d650277ca61253df96a4557d5c1178491add58cff71e0"
       },
       "ledger": {
@@ -406,6 +406,13 @@
           "port_before": "918c1fc32f8fdca19ab00fb0b5851d11ffad4252aac12bf1d9664979991375a0",
           "port_after": "c600452549c85a0ff6bd4041565f3131d32fafdca8eb94b5de03aac88563d34c",
           "reason": "the port already answers a diverging argument (return, break) where an array or an element is expected: its from_bytes_val, store_val, from_bytes and init_copy go on with what follows as dead, where stage0 panicked; stage0 now does the same (tests/verify/pass/diverging_arguments.bmb, compared by the verify and build-emit cases)"
+        },
+        {
+          "stage0_before": "b094f3487df8b7a79b459c9487eedae83644619a1b70c0ba1f5b8b467acfd422",
+          "stage0_after": "6c4bf50233b99c4f6fe3d99f9e4f2f40c3ae0c943e3f57fd04736e5ecbe66285",
+          "port_before": "41da0afe4b17dac8515d650277ca61253df96a4557d5c1178491add58cff71e0",
+          "port_after": "41da0afe4b17dac8515d650277ca61253df96a4557d5c1178491add58cff71e0",
+          "reason": "the port already ended the path at an operand of ? or an argument of push_str that does not finish; stage0 panicked there"
         }
       ]
     },
@@ -467,8 +474,8 @@
         "selfhost/codegen_text.bmb"
       ],
       "pin": {
-        "stage0": "71db44252ba96e13361ada3f6f5b6732f2bda53bd276a72889e59f2e6209a40c",
-        "port": "44ea7a0401ed33a30c3733c1c0142b01ea51243f6760d0bcd5b4ff8416bf965e"
+        "stage0": "252da66e46f4356a067529aa8d1462ce4edebf4a5b366ed9f7c94dba47cd7e55",
+        "port": "fb0436d1cbddabf28f9a89aeb11b46f48ac8a0bcbb3c5d06bd1bd4758686bf73"
       },
       "ledger": {
         "session_tokens": null,

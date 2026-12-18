@@ -289,6 +289,10 @@ impl Enc<'_, '_> {
         };
         let (elems, new_len) = if m == "push_str" {
             let t = self.eval(&args[0]);
+            // An argument that does not finish (`return`) ended the path.
+            if !matches!(t, Val::A { .. }) {
+                return Val::Unit;
+            }
             let (b, tn) = parts(&t);
             grown(self, &format!("(+ {n} {tn})"));
             let new = self.fresh("push_str", "(Array Int Int)");

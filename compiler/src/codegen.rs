@@ -81,6 +81,16 @@ enum Slot {
     },
 }
 
+/// Whether `e` is a place: fields, elements and `*` from a variable.
+fn rooted(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Var(_) => true,
+        ExprKind::Deref(x) | ExprKind::Ref { expr: x, .. } => rooted(x),
+        ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => rooted(base),
+        _ => false,
+    }
+}
+
 /// Whether `t` is a slice reference.
 fn is_array(t: &TypeKind) -> bool {
     matches!(t, TypeKind::Ref { inner, .. } if matches!(inner.kind, TypeKind::Slice(_)))
@@ -1218,6 +1228,9 @@ impl<'p> Gen<'p> {
         match &e.kind {
             ExprKind::Var(id) => match self.slots[&id.name].clone() {
                 Slot::Data { ptr, ty } => (ptr, ty),
+                // An array reached through a reference (a parameter, a
+                // binding of an array payload): the array it names.
+                Slot::Arr { ptr, .. } => (ptr, self.local_ty(&id.name).expect("a local")),
                 _ => unreachable!("a scalar place has its own path"),
             },
             // `*b` of a `Box` is the place at its address; `*r` of a
@@ -1355,10 +1368,11 @@ impl<'p> Gen<'p> {
                     // written back at the end of the arm and wherever
                     // control leaves it.
                     Some(id)
-                        if matches!(
-                            self.local_ty(&id.name),
-                            Some(TypeKind::Ref { mutable: true, .. })
-                        ) =>
+                        if *value_ty(pt) != TypeKind::Unit
+                            && matches!(
+                                self.local_ty(&id.name),
+                                Some(TypeKind::Ref { mutable: true, .. })
+                            ) =>
                     {
                         let slot = match value_ty(pt).clone() {
                             t if is_mem(&t) => Slot::Data { ptr: fp, ty: t },
@@ -1608,7 +1622,8 @@ impl<'p> Gen<'p> {
     fn try_expr(&mut self, e: &Expr, x: &Expr) -> CVal {
         let sv = self.expr(x);
         let CVal::Ptr { ptr: sp, ty: st } = sv.clone() else {
-            unreachable!("`?` on an enum value")
+            // The operand does not finish (`return`): neither does `?`.
+            return CVal::Never;
         };
         let consumed = self
             .t
@@ -1786,7 +1801,22 @@ impl<'p> Gen<'p> {
         }
     }
 
+    /// A block, an `if` or a `match` of type `!` does not finish, so it
+    /// stands for any value, whatever its form left (a block's unit, the
+    /// slot of an `if` whose branches both return).
     fn expr(&mut self, e: &Expr) -> CVal {
+        let v = self.expr_in(e);
+        let forms = matches!(
+            e.kind,
+            ExprKind::Block(_) | ExprKind::If { .. } | ExprKind::Match { .. }
+        );
+        if forms && self.ty(e) == TypeKind::Never {
+            return CVal::Never;
+        }
+        v
+    }
+
+    fn expr_in(&mut self, e: &Expr) -> CVal {
         match &e.kind {
             ExprKind::Closure(_) => unreachable!("lowered before checking"),
             ExprKind::Range { .. } => unreachable!("only as `copy_within`'s argument (E0435)"),
@@ -1805,6 +1835,11 @@ impl<'p> Gen<'p> {
             ExprKind::Bool(b) => CVal::Imm(b.to_string()),
             ExprKind::Unit => CVal::Unit,
             ExprKind::Var(_) if self.ty(e) == TypeKind::Unit => CVal::Unit,
+            ExprKind::Deref(x)
+                if matches!(x.kind, ExprKind::Var(_)) && self.ty(e) == TypeKind::Unit =>
+            {
+                CVal::Unit
+            }
             ExprKind::Var(id) if id.name == "None" && !self.slots.contains_key("None") => {
                 let t = self.ty(e);
                 self.variant(&t, "None", &[])
@@ -3763,10 +3798,16 @@ impl<'p> Gen<'p> {
         mutable: bool,
         write_back: &mut Vec<(String, Back, TypeKind)>,
     ) -> String {
-        let inner = match &a.kind {
+        let mut inner = match &a.kind {
             ExprKind::Ref { expr, .. } => expr.as_ref(),
             _ => a,
         };
+        // `*x` of a scalar reference is the place its slot holds.
+        if let ExprKind::Deref(x) = &inner.kind
+            && matches!(&x.kind, ExprKind::Var(id) if matches!(self.slots[&id.name], Slot::Scalar { .. }))
+        {
+            inner = x;
+        }
         if let ExprKind::Var(id) = &inner.kind
             && let Slot::Scalar { ptr, .. } = self.slots[&id.name].clone()
         {
@@ -3789,9 +3830,13 @@ impl<'p> Gen<'p> {
             | ExprKind::Deref(_)
             | ExprKind::Ref { .. }
             | ExprKind::Field { .. }
-            | ExprKind::Index { .. } => self.place(inner).0,
-            // A value lent for the call (`m.contains(&7)`):
-            // a temporary holds it.
+            | ExprKind::Index { .. }
+                if rooted(inner) =>
+            {
+                self.place(inner).0
+            }
+            // A value lent for the call (`m.contains(&7)`, a field or an
+            // element of a temporary): a temporary holds it.
             _ => {
                 let v = self.expr(inner).imm();
                 self.emit(format!("store {} {v}, ptr {tmp}", llty(t)));
@@ -3901,6 +3946,11 @@ impl<'p> Gen<'p> {
                 value,
                 span,
             } => match &target.kind {
+                // `*u = ()` through a reference to `()`, which has no slot.
+                ExprKind::Deref(x) if matches!(&x.kind, ExprKind::Var(id) if !self.slots.contains_key(&id.name)) =>
+                {
+                    self.expr(value);
+                }
                 // `*x = v` through a scalar reference parameter.
                 ExprKind::Deref(x) if matches!(&x.kind, ExprKind::Var(id) if matches!(self.slots[&id.name], Slot::Scalar { .. })) =>
                 {

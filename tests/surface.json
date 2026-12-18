@@ -693,6 +693,10 @@
    "out": "c35f5ff65ec67203",
    "src": "f710f4d9801f7a64"
   },
+  "tests/run/never_value.bmb": {
+   "out": "93016adb33cadb30",
+   "src": "0ebc0d98bffa1904"
+  },
   "tests/run/numlist.bmb": {
    "out": "25c7d2b206b70a10",
    "src": "e1d04cfe4e1f3b5e"
@@ -724,6 +728,10 @@
   "tests/run/ranges.bmb": {
    "out": "124b26f759270ec2",
    "src": "89a9d492a0f1e1ba"
+  },
+  "tests/run/ref_of_temporary.bmb": {
+   "out": "46d9acdc4e4d34b6",
+   "src": "bb3f38fe52bb9ba2"
   },
   "tests/run/ref_result.bmb": {
    "out": "5973f02400bf4ea7",

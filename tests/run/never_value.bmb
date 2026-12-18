@@ -1,0 +1,90 @@
+#[summary("An expression that does not finish stands for any value: a block or an if of type ! where bytes, an array, a bool, an f64 or text is expected, and ? on a return")]
+mod never {
+    #[effects(pure)]
+    fn arr(c: bool) -> i64 {
+        let a: [i64; 2] = if c {
+            return 5
+        } else {
+            return 6
+        };
+        0
+    }
+
+    #[effects(pure)]
+    fn bytes() -> i64 {
+        let x: i64 = i64::from_le_bytes({ return 7; });
+        x
+    }
+
+    #[effects(pure)]
+    fn flag(k: bool) -> bool {
+        if k {
+            return false
+        } else {
+            return true
+        }
+    }
+
+    #[effects(pure)]
+    fn half(k: bool, x: f64) -> f64 {
+        let y: f64 = if k {
+            x / 2.0
+        } else {
+            return 0.0;
+        };
+        y
+    }
+
+    #[effects(alloc, io)]
+    fn main() -> () {
+        print_i64(arr(true));
+        print_i64(arr(false));
+        print_i64(bytes());
+        if flag(false) {
+            print_i64(1);
+        } else {
+            print_i64(0);
+        }
+        print_f64(half(true, 3.0), 1);
+        print_f64(half(false, 3.0), 1);
+        print_i64(pushed());
+        print_i64(shown());
+        print_i64(text());
+        match tried() {
+            None => print_i64(0),
+            Some(v) => print_i64(v),
+        }
+        print_i64(utf8());
+    }
+
+    #[effects(alloc)]
+    fn pushed() -> i64 {
+        let mut s: String = String::new();
+        s.push_str(return 2);
+        0
+    }
+
+    #[effects(io)]
+    fn shown() -> i64 {
+        print_f64({ return 1; }, 2);
+        0
+    }
+
+    #[effects(alloc)]
+    fn text() -> i64 {
+        let s: String = String::from(return 3);
+        0
+    }
+
+    #[effects(pure)]
+    fn tried() -> Option<i64> {
+        let x: i64 = (return Some(4))?;
+        Some(x)
+    }
+
+    #[effects(pure)]
+    fn utf8() -> i64 {
+        let s: Result<String, Vec<u8>> = String::from_utf8(return 8);
+        0
+    }
+}
