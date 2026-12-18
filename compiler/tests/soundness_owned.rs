@@ -18,6 +18,15 @@
 //! so the head reads it writes are those an interpreter (a Rust `VecDeque`)
 //! can replay. As in the other fuzzers it checks every claim:
 //!
+//! A cell `cell: Option<i64>` and a point `pt: Option<Pt>` are written
+//! through the bindings of a `match` on `&mut` in an arm that then leaves
+//! by `return`, `?`, `break` or `continue` (helpers with proved
+//! postconditions; the value is read back), and the first item of a `Vec`
+//! is assigned the result of a call that grows the same `Vec`.
+//!
+//! The helpers' contracts give their results exactly, so a counterexample
+//! past them is replayed like any other.
+//!
 //! - a verified function never faults (overflow) on an input its
 //!   precondition admits, and meets its postcondition;
 //! - every counterexample satisfies the precondition, and one from a
@@ -82,6 +91,17 @@ enum Op {
     TreeFirst(E),
     /// `let c: i64 = tree_total(&tr);` (no contract)
     TreeTotal,
+    /// `let u: i64 = cell_ret(&mut cell, e);` (0), `cell_try0` (1),
+    /// `cell_jump(.., true)` (2: `break`) or `cell_jump(.., false)` (3:
+    /// `continue`), then the cell read back into `cv`: a write through a
+    /// binding of a `&mut` match in an arm that leaves early.
+    CellLeave(E, usize),
+    /// The same for the struct payload: `pt_ret(&mut pt, e)`.
+    PtLeave(E),
+    /// `g[0] = vec_grow(&mut g, e);` on a fresh one-item `Vec`, then the
+    /// first item read back into `cv`: the value of an assignment grows the
+    /// `Vec` its place is in (forty pushes, so the buffer moves).
+    VecSetGrow(E),
 }
 
 /// The interpreter's rose tree.
@@ -121,7 +141,7 @@ fn gen_ofunc(rng: &mut Rng, k: usize) -> OFunc {
     let mut vars: Vec<String> = vec!["x".into(), "y".into(), "acc".into()];
     let mut ops = Vec::new();
     for j in 0..2 + rng.below(7) {
-        let op = match rng.below(18) {
+        let op = match rng.below(23) {
             0..=2 => Op::Prepend(gen_e(rng, &vars, 2)),
             3 => Op::Pop,
             4 => Op::SetHead(gen_e(rng, &vars, 1)),
@@ -150,6 +170,20 @@ fn gen_ofunc(rng: &mut Rng, k: usize) -> OFunc {
                 let d = gen_e(rng, &vars, 1);
                 vars.push(format!("f{j}"));
                 Op::TreeFirst(d)
+            }
+            17..=19 => {
+                let e = gen_e(rng, &vars, 1);
+                vars.push(format!("u{j}"));
+                vars.push(format!("cv{j}"));
+                match rng.below(5) {
+                    4 => Op::PtLeave(e),
+                    k => Op::CellLeave(e, k),
+                }
+            }
+            20 | 21 => {
+                let e = gen_e(rng, &vars, 1);
+                vars.push(format!("cv{j}"));
+                Op::VecSetGrow(e)
             }
             _ => {
                 vars.push(format!("c{j}"));
@@ -206,6 +240,8 @@ impl OFunc {
             "        let mut t: Rose = Rose {{ v: 0, kids: Vec::new() }};"
         );
         let _ = writeln!(t, "        let mut tr: Tree = Tree::Leaf(0);");
+        let _ = writeln!(t, "        let mut cell: Option<i64> = Some(0);");
+        let _ = writeln!(t, "        let mut pt: Option<Pt> = Some(Pt {{ x: 0 }});");
         for (j, op) in self.ops.iter().enumerate() {
             let line = match op {
                 Op::Prepend(e) => {
@@ -258,10 +294,34 @@ impl OFunc {
                     e_text(d)
                 ),
                 Op::TreeTotal => format!("let c{j}: i64 = tree_total(&tr);"),
+                Op::CellLeave(e, k) => format!(
+                    "let u{j}: i64 = {};\n        let cv{j}: i64 = match &cell {{\n            None => 0,\n            Some(z{j}) => *z{j},\n        }};",
+                    match k {
+                        0 => format!("cell_ret(&mut cell, {})", e_text(e)),
+                        1 => format!("cell_try0(&mut cell, {})", e_text(e)),
+                        _ => format!("cell_jump(&mut cell, {}, {})", e_text(e), *k == 2),
+                    }
+                ),
+                Op::PtLeave(e) => format!(
+                    "let u{j}: i64 = pt_ret(&mut pt, {});\n        let cv{j}: i64 = match &pt {{\n            None => 0,\n            Some(z{j}) => z{j}.x,\n        }};",
+                    e_text(e)
+                ),
+                Op::VecSetGrow(e) => format!(
+                    "let mut g{j}: Vec<i64> = Vec::new();\n        g{j}.push(0);\n        g{j}[0] = vec_grow(&mut g{j}, {});\n        let cv{j}: i64 = g{j}[0];",
+                    e_text(e)
+                ),
             };
             let _ = writeln!(t, "        {line}");
         }
-        let _ = writeln!(t, "        {}\n    }}\n", e_text(&self.tail));
+        // What the new operations read back is part of the result, so a
+        // lost write shows in every run.
+        let mut tail = e_text(&self.tail);
+        for (j, op) in self.ops.iter().enumerate() {
+            if matches!(op, Op::CellLeave(..) | Op::PtLeave(_) | Op::VecSetGrow(_)) {
+                tail = format!("({tail}).wrapping_add(cv{j})");
+            }
+        }
+        let _ = writeln!(t, "        {tail}\n    }}\n");
         t
     }
 
@@ -275,6 +335,7 @@ impl OFunc {
             kids: Vec::new(),
         };
         let mut tr = Tree::Leaf(0);
+        let mut bag: Vec<i64> = Vec::new();
         let add = |env: &mut Env, t: i64| -> Result<(), Fault> {
             let acc = lookup(env, "acc").checked_add(t).ok_or(Fault)?;
             env.push(("acc".into(), acc));
@@ -309,7 +370,10 @@ impl OFunc {
                     add(&mut env, old)?;
                 }
                 Op::BagPush(e) => {
-                    e_eval(e, &env)?;
+                    let v = e_eval(e, &env)?;
+                    if bag.len() < 100 {
+                        bag.push(v);
+                    }
                 }
                 Op::Sum => {
                     let s = l.iter().fold(0i64, |a, v| a.wrapping_add(*v));
@@ -360,9 +424,32 @@ impl OFunc {
                     env.push((format!("f{j}"), v));
                 }
                 Op::TreeTotal => env.push((format!("c{j}"), tree_total(&tr))),
+                // The helper's result: 1 by `return` and by `break` in the
+                // first turn, 0 by `?` on `None`, 2 by `continue`.
+                Op::CellLeave(e, k) => {
+                    let v = e_eval(e, &env)?;
+                    env.push((format!("u{j}"), [1, 0, 1, 2][*k]));
+                    env.push((format!("cv{j}"), v));
+                }
+                Op::PtLeave(e) => {
+                    let v = e_eval(e, &env)?;
+                    env.push((format!("u{j}"), 1));
+                    env.push((format!("cv{j}"), v));
+                }
+                // The pushes come first, then the write of the first item.
+                Op::VecSetGrow(e) => {
+                    let v = e_eval(e, &env)?;
+                    env.push((format!("cv{j}"), v));
+                }
             }
         }
-        e_eval(&self.tail, &env)
+        let mut r = e_eval(&self.tail, &env)?;
+        for (j, op) in self.ops.iter().enumerate() {
+            if matches!(op, Op::CellLeave(..) | Op::PtLeave(_) | Op::VecSetGrow(_)) {
+                r = r.wrapping_add(lookup(&env, &format!("cv{j}")));
+            }
+        }
+        Ok(r)
     }
 
     fn post(&self, x: i64, y: i64, r: i64) -> bool {
@@ -380,6 +467,130 @@ const HELPERS: &str = "    struct Node { v: i64, next: Option<Box<Node>> }
     struct Rose { v: i64, kids: Vec<Rose> }
 
     enum Tree { Leaf(i64), Many(Vec<Tree>) }
+
+    struct Pt { x: i64 }
+
+    spec fn cell_is(o: Option<i64>, k: i64) -> bool {
+        match o {
+            None => false,
+            Some(v) => v == k,
+        }
+    }
+
+    spec fn cell_some(o: Option<i64>) -> bool {
+        match o {
+            None => false,
+            Some(v) => true,
+        }
+    }
+
+    spec fn pt_some(o: Option<Pt>) -> bool {
+        match o {
+            None => false,
+            Some(v) => true,
+        }
+    }
+
+    spec fn pt_is(o: Option<Pt>, k: i64) -> bool {
+        match o {
+            None => false,
+            Some(v) => v.x == k,
+        }
+    }
+
+    #[effects(pure)]
+    fn cell_ret(o: &mut Option<i64>, e: i64) -> (r: i64)
+        requires cell_some(*o),
+        ensures cell_is(*o, e) && r == 1,
+    {
+        match o {
+            None => 0,
+            Some(w) => {
+                *w = e;
+                return 1;
+            }
+        }
+    }
+
+    #[effects(pure)]
+    fn cell_try(o: &mut Option<i64>, e: i64, z: Option<i64>) -> (r: Option<i64>)
+        requires cell_some(*o),
+        ensures cell_is(*o, e) && (cell_some(z) || !cell_some(r)),
+    {
+        match o {
+            None => None,
+            Some(w) => {
+                *w = e;
+                let y: i64 = z?;
+                Some(y)
+            }
+        }
+    }
+
+    #[effects(pure)]
+    fn cell_try0(o: &mut Option<i64>, e: i64) -> (r: i64)
+        requires cell_some(*o),
+        ensures cell_is(*o, e) && r == 0,
+    {
+        match cell_try(o, e, None) {
+            None => 0,
+            Some(v) => v,
+        }
+    }
+
+    #[effects(pure)]
+    fn cell_jump(o: &mut Option<i64>, e: i64, brk: bool) -> (r: i64)
+        requires cell_some(*o),
+        ensures cell_is(*o, e) && (!brk || r == 1) && (brk || r == 2),
+    {
+        let mut i: i64 = 0;
+        while i < 2
+            invariant 0 <= i && i <= 2 && cell_some(*o) && (i == 0 || cell_is(*o, e)) && (!brk || i == 0),
+            decreases 2 - i,
+        {
+            i = i + 1;
+            match o {
+                None => {}
+                Some(w) => {
+                    *w = e;
+                    if brk {
+                        break;
+                    }
+                    continue;
+                }
+            }
+        }
+        i
+    }
+
+    #[effects(pure)]
+    fn pt_ret(o: &mut Option<Pt>, e: i64) -> (r: i64)
+        requires pt_some(*o),
+        ensures pt_is(*o, e) && r == 1,
+    {
+        match o {
+            None => 0,
+            Some(w) => {
+                w.x = e;
+                return 1;
+            }
+        }
+    }
+
+    #[effects(alloc)]
+    fn vec_grow(v: &mut Vec<i64>, e: i64) -> (r: i64)
+        ensures r == e && v.len() > 0,
+    {
+        let mut i: i64 = 0;
+        while i < 40
+            invariant 0 <= i && i <= 40 && (i == 0 || v.len() > 0),
+            decreases 40 - i,
+        {
+            v.push(e);
+            i = i + 1;
+        }
+        e
+    }
 
     #[effects(alloc)]
     fn rose_total(t: &Rose) -> i64
@@ -434,6 +645,15 @@ const HELPERS: &str = "    struct Node { v: i64, next: Option<Box<Node>> }
     }
 
 ";
+const LEAVE_HELPERS: [&str; 6] = [
+    "cell_ret",
+    "cell_try",
+    "cell_try0",
+    "cell_jump",
+    "pt_ret",
+    "vec_grow",
+];
+
 #[derive(Clone, Copy, Debug)]
 enum AddrCheck {
     Valgrind,
@@ -532,6 +752,18 @@ fn batch(seed: u64, stats: &mut Stats, dir: &std::path::Path, checker: AddrCheck
     let (output, ir) = emit(false);
     let ctx = |what: &str| format!("seed {seed}: {what}\n{src}\n{output}");
     assert!(ir.is_some(), "{}", ctx("generated program must check"));
+    // The helpers that leave a `&mut` match early state what they wrote:
+    // a proof that loses the write does not prove them.
+    for h in LEAVE_HELPERS {
+        let line = output
+            .lines()
+            .find(|l| field(l, "def") == Some(&format!("m::{h}")));
+        assert!(
+            line.is_some_and(|l| field(l, "status") == Some("verified")),
+            "{}",
+            ctx(&format!("the helper {h} must be proved"))
+        );
+    }
 
     for line in output.lines() {
         let Some(name) = field(line, "def").and_then(|d| d.strip_prefix("m::")) else {
