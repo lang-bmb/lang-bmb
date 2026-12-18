@@ -1,0 +1,43 @@
+#[summary("A write through a generic `&mut T` at an array type is seen by the caller")]
+mod gmr {
+    struct Pt { x: i64 }
+
+    #[effects(pure)]
+    fn f(x: i64, y: i64) -> (r: i64)
+        ensures r == x,
+    {
+        let mut ga: [Pt; 2] = [Pt { x: 0 }, Pt { x: 1 }];
+        gen_set::<[Pt; 2]>(&mut ga, [Pt { x: x }, Pt { x: 3 }]);
+        let c0: i64 = ga[0].x;
+        let mut gb: [i64; 2] = [0, 1];
+        gen_set::<[i64; 2]>(&mut gb, [x, 3]);
+        let c1: i64 = gb[0];
+        let mut gc: [[i64; 2]; 2] = [[0, 1], [2, 3]];
+        gen_set::<[[i64; 2]; 2]>(&mut gc, [[4, 5], [x, 3]]);
+        let c2: i64 = gc[1][0];
+        let mut gd: [bool; 2] = [false, false];
+        gen_set::<[bool; 2]>(&mut gd, [x > y, true]);
+        let c3: i64 = if gd[0] == (x > y) && gd[1] {
+            x
+        } else {
+            0
+        };
+        if c0 == c1 && c1 == c2 && c2 == c3 {
+            c0
+        } else {
+            0
+        }
+    }
+
+    #[effects(pure)]
+    fn gen_set<T>(x: &mut T, v: T) -> ()
+        ensures *x == v,
+    {
+        *x = v;
+    }
+
+    #[effects(io)]
+    fn main() -> () {
+        print_i64(f(7, 2));
+    }
+}

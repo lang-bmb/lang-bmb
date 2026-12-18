@@ -22,7 +22,9 @@
 //! through the bindings of a `match` on `&mut` in an arm that then leaves
 //! by `return`, `?`, `break` or `continue` (helpers with proved
 //! postconditions; the value is read back), and the first item of a `Vec`
-//! is assigned the result of a call that grows the same `Vec`.
+//! is assigned the result of a call that grows the same `Vec`. An array
+//! (of structs, integers, arrays or `bool`s) is written whole through a
+//! generic `&mut T` and read back.
 //!
 //! The helpers' contracts give their results exactly, so a counterexample
 //! past them is replayed like any other.
@@ -102,6 +104,12 @@ enum Op {
     /// first item read back into `cv`: the value of an assignment grows the
     /// `Vec` its place is in (forty pushes, so the buffer moves).
     VecSetGrow(E),
+    /// `gen_set::<[Pt; 2]>(&mut ga, [Pt { x: e }, Pt { x: 3 }]);` on a
+    /// fresh array, then the item read back into `cv`: a generic `&mut T`
+    /// at an array type, whose value after the call the proof makes anew.
+    /// The elements are structs (0), integers (1), arrays (2) or `bool`s
+    /// (3: the value is read under what the array holds).
+    GenSet(E, usize),
 }
 
 /// The interpreter's rose tree.
@@ -141,7 +149,7 @@ fn gen_ofunc(rng: &mut Rng, k: usize) -> OFunc {
     let mut vars: Vec<String> = vec!["x".into(), "y".into(), "acc".into()];
     let mut ops = Vec::new();
     for j in 0..2 + rng.below(7) {
-        let op = match rng.below(23) {
+        let op = match rng.below(25) {
             0..=2 => Op::Prepend(gen_e(rng, &vars, 2)),
             3 => Op::Pop,
             4 => Op::SetHead(gen_e(rng, &vars, 1)),
@@ -184,6 +192,11 @@ fn gen_ofunc(rng: &mut Rng, k: usize) -> OFunc {
                 let e = gen_e(rng, &vars, 1);
                 vars.push(format!("cv{j}"));
                 Op::VecSetGrow(e)
+            }
+            22 | 23 => {
+                let e = gen_e(rng, &vars, 1);
+                vars.push(format!("cv{j}"));
+                Op::GenSet(e, rng.below(4))
             }
             _ => {
                 vars.push(format!("c{j}"));
@@ -310,6 +323,38 @@ impl OFunc {
                     "let mut g{j}: Vec<i64> = Vec::new();\n        g{j}.push(0);\n        g{j}[0] = vec_grow(&mut g{j}, {});\n        let cv{j}: i64 = g{j}[0];",
                     e_text(e)
                 ),
+                Op::GenSet(e, k) => {
+                    let e = e_text(e);
+                    let (ty, old, new, read) = match k {
+                        0 => (
+                            "[Pt; 2]",
+                            "[Pt { x: 0 }, Pt { x: 1 }]".to_string(),
+                            format!("[Pt {{ x: gw{j} }}, Pt {{ x: 3 }}]"),
+                            format!("ga{j}[0].x"),
+                        ),
+                        1 => (
+                            "[i64; 2]",
+                            "[0, 1]".to_string(),
+                            format!("[gw{j}, 3]"),
+                            format!("ga{j}[0]"),
+                        ),
+                        2 => (
+                            "[[i64; 2]; 2]",
+                            "[[0, 1], [2, 3]]".to_string(),
+                            format!("[[4, 5], [gw{j}, 3]]"),
+                            format!("ga{j}[1][0]"),
+                        ),
+                        _ => (
+                            "[bool; 2]",
+                            "[false, false]".to_string(),
+                            "[true, false]".to_string(),
+                            format!("if ga{j}[0] && !ga{j}[1] {{ gw{j} }} else {{ 0 }}"),
+                        ),
+                    };
+                    format!(
+                        "let gw{j}: i64 = {e};\n        let mut ga{j}: {ty} = {old};\n        gen_set::<{ty}>(&mut ga{j}, {new});\n        let cv{j}: i64 = {read};"
+                    )
+                }
             };
             let _ = writeln!(t, "        {line}");
         }
@@ -317,7 +362,10 @@ impl OFunc {
         // lost write shows in every run.
         let mut tail = e_text(&self.tail);
         for (j, op) in self.ops.iter().enumerate() {
-            if matches!(op, Op::CellLeave(..) | Op::PtLeave(_) | Op::VecSetGrow(_)) {
+            if matches!(
+                op,
+                Op::CellLeave(..) | Op::PtLeave(_) | Op::VecSetGrow(_) | Op::GenSet(..)
+            ) {
                 tail = format!("({tail}).wrapping_add(cv{j})");
             }
         }
@@ -437,7 +485,7 @@ impl OFunc {
                     env.push((format!("cv{j}"), v));
                 }
                 // The pushes come first, then the write of the first item.
-                Op::VecSetGrow(e) => {
+                Op::VecSetGrow(e) | Op::GenSet(e, _) => {
                     let v = e_eval(e, &env)?;
                     env.push((format!("cv{j}"), v));
                 }
@@ -445,7 +493,10 @@ impl OFunc {
         }
         let mut r = e_eval(&self.tail, &env)?;
         for (j, op) in self.ops.iter().enumerate() {
-            if matches!(op, Op::CellLeave(..) | Op::PtLeave(_) | Op::VecSetGrow(_)) {
+            if matches!(
+                op,
+                Op::CellLeave(..) | Op::PtLeave(_) | Op::VecSetGrow(_) | Op::GenSet(..)
+            ) {
                 r = r.wrapping_add(lookup(&env, &format!("cv{j}")));
             }
         }
@@ -577,6 +628,13 @@ const HELPERS: &str = "    struct Node { v: i64, next: Option<Box<Node>> }
         }
     }
 
+    #[effects(pure)]
+    fn gen_set<T>(x: &mut T, v: T) -> ()
+        ensures *x == v,
+    {
+        *x = v;
+    }
+
     #[effects(alloc)]
     fn vec_grow(v: &mut Vec<i64>, e: i64) -> (r: i64)
         ensures r == e && v.len() > 0,
@@ -645,13 +703,14 @@ const HELPERS: &str = "    struct Node { v: i64, next: Option<Box<Node>> }
     }
 
 ";
-const LEAVE_HELPERS: [&str; 6] = [
+const LEAVE_HELPERS: [&str; 7] = [
     "cell_ret",
     "cell_try",
     "cell_try0",
     "cell_jump",
     "pt_ret",
     "vec_grow",
+    "gen_set",
 ];
 
 #[derive(Clone, Copy, Debug)]

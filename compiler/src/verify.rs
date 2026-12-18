@@ -2889,8 +2889,10 @@ fn sort_of(t: &TypeKind) -> String {
 pub fn elem_ty(t: &TypeKind) -> TypeKind {
     match t {
         TypeKind::Array(e, _) => e.kind.clone(),
+        // A reference to an array comes from a generic `&T` at an array
+        // type: its elements are the array's.
         TypeKind::Ref { inner, .. } => match &inner.kind {
-            TypeKind::Slice(e) => e.kind.clone(),
+            TypeKind::Slice(e) | TypeKind::Array(e, _) => e.kind.clone(),
             other => other.clone(),
         },
         TypeKind::Slice(e) => e.kind.clone(),

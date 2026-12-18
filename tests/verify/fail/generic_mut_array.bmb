@@ -1,0 +1,41 @@
+#[summary("A write through a generic `&mut T` at an array type: what does not follow")]
+mod gma {
+    struct S { a: i64, b: i64 }
+
+    #[effects(pure)]
+    fn old_bool() -> bool {
+        let mut a: [bool; 2] = [true, true];
+        set::<[bool; 2]>(&mut a, [false, false]);
+        assert(a[0]);
+        a[0]
+    }
+
+    #[effects(pure)]
+    fn old_field() -> i64 {
+        let mut a: [S; 2] = [S { a: 1, b: 2 }, S { a: 3, b: 4 }];
+        set::<[S; 2]>(&mut a, [S { a: 5, b: 6 }, S { a: 7, b: 8 }]);
+        assert(a[0].a == 1);
+        a[0].a
+    }
+
+    #[effects(pure)]
+    fn old_int() -> i64 {
+        let mut a: [i64; 2] = [1, 2];
+        set::<[i64; 2]>(&mut a, [5, 6]);
+        assert(a[1] == 2);
+        a[1]
+    }
+
+    #[effects(pure)]
+    fn old_nested() -> i64 {
+        let mut a: [[i64; 2]; 2] = [[1, 2], [3, 4]];
+        set::<[[i64; 2]; 2]>(&mut a, [[5, 6], [7, 8]]);
+        assert(a[1][0] == 3);
+        a[1][0]
+    }
+
+    #[effects(pure)]
+    fn set<T>(x: &mut T, v: T) -> () {
+        *x = v;
+    }
+}

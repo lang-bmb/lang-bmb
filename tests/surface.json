@@ -633,6 +633,10 @@
    "out": "f4dfe09ad96f536e",
    "src": "d91ab4d4b808e4d9"
   },
+  "tests/run/generic_mut_array.bmb": {
+   "out": "d4db2f97027029fe",
+   "src": "a368a0e567496686"
+  },
   "tests/run/generic_stack.bmb": {
    "out": "8c700ffd2954e654",
    "src": "d27fe32b1b3d4ecc"
@@ -956,6 +960,10 @@
   "tests/verify/fail/fn_values.bmb": {
    "out": "ca0d12f095526b6e",
    "src": "c6130497b092b17f"
+  },
+  "tests/verify/fail/generic_mut_array.bmb": {
+   "out": "6f2e6b9de3b4d0af",
+   "src": "a1abd0f33426a16f"
   },
   "tests/verify/fail/generics.bmb": {
    "out": "9969daee165a0e9c",
