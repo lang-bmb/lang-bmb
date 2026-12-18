@@ -597,6 +597,10 @@
    "out": "3f195c82ef68125a",
    "src": "28adcb59239b55b9"
   },
+  "tests/run/f64_method_through_ref.bmb": {
+   "out": "f60a23627192afe5",
+   "src": "029efb4eac107599"
+  },
   "tests/run/fields.bmb": {
    "out": "0bfa5f8697c686ff",
    "src": "1373db734a8560b7"

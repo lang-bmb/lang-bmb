@@ -2243,7 +2243,7 @@ mod codegen {
                 }
                 return self.todo_expr("the length of a value that is not an array or a slice", e);
             }
-            if self.is_text_expr(&*mc.recv, tb) || body::is_ref(&rt) {
+            if self.is_text_expr(&*mc.recv, tb) || body::is_ref(&rt) && !body::is_f64(&vt) {
                 return self.todo_expr("a method of text or of a reference", e);
             }
             if body::is_f64(&vt) {

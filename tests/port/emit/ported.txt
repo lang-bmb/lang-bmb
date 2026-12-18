@@ -357,6 +357,7 @@ tests/run/else_if_temp.bmb
 tests/run/escape.bmb
 tests/run/escapes.bmb
 tests/run/expr_tree.bmb
+tests/run/f64_method_through_ref.bmb
 tests/run/fields.bmb
 tests/run/floats.bmb
 tests/run/fn_names.bmb

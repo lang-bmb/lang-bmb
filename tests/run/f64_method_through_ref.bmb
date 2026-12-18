@@ -1,0 +1,48 @@
+#[summary("The methods of f64 on a receiver that is a reference: the value is read through it")]
+mod fr {
+    #[effects(pure)]
+    fn clamp(x: &f64, lo: &f64, hi: &f64) -> f64 {
+        x.max(*lo).min(*hi)
+    }
+
+    #[effects(pure)]
+    fn halve(x: &mut f64) -> f64 {
+        *x = x.abs() / 2.0;
+        x.sqrt()
+    }
+
+    #[effects(pure)]
+    fn kind(x: &f64) -> i64 {
+        if x.is_nan() {
+            0
+        } else if x.is_finite() {
+            1
+        } else {
+            2
+        }
+    }
+
+    #[effects(io)]
+    fn main() -> () {
+        let a: f64 = -16.0;
+        let lo: f64 = -1.5;
+        let hi: f64 = 2.5;
+        print_f64(size(&a), 2);
+        print_f64(clamp(&a, &lo, &hi), 2);
+        print_f64(clamp(&hi, &lo, &lo), 2);
+        print_i64(kind(&a));
+        let z: f64 = 0.0;
+        let n: f64 = z / z;
+        let inf: f64 = 1.0 / z;
+        print_i64(kind(&n));
+        print_i64(kind(&inf));
+        let mut m: f64 = -32.0;
+        print_f64(halve(&mut m), 2);
+        print_f64(m, 2);
+    }
+
+    #[effects(pure)]
+    fn size(x: &f64) -> f64 {
+        x.abs().sqrt()
+    }
+}
