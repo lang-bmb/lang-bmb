@@ -42,8 +42,11 @@ use diag::Diags;
 use source::SourceMap;
 
 /// Stack size for compiler work. Every recursive pass is bounded by the
-/// parser's nesting limit (`parser::MAX_NESTING`); this is enough for a program
-/// at that limit even in a debug build (`tests/nesting.rs`).
+/// parser's limits (`parser::MAX_NESTING` on nesting and `parser::MAX_DEPTH` on
+/// chains of operators below one another: no tree is deeper than
+/// `2 * MAX_DEPTH + MAX_NESTING`);
+/// this is enough for a program at those limits even in a debug build
+/// (`tests/nesting.rs`).
 pub const STACK_BYTES: usize = 256 << 20;
 
 /// Runs `f` on a thread with `STACK_BYTES` of stack. The CLI and the MCP

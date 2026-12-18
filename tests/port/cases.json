@@ -1027,27 +1027,6 @@
       }
     },
     {
-      "name": "emit-deep",
-      "component": "C8",
-      "a": [
-        "sh",
-        "{root}/tests/port/deep/refuses.sh",
-        "{inputs}"
-      ],
-      "b": [
-        "sh",
-        "{root}/tests/port/deep/refuses.sh",
-        "{inputs}",
-        "{build:stage1}"
-      ],
-      "inputs": {
-        "files": [
-          "tests/port/deep/chain.txt"
-        ],
-        "chunk": 1
-      }
-    },
-    {
       "name": "build-emit",
       "component": "C8",
       "a": [

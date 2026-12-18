@@ -3965,7 +3965,7 @@ mod codegen {
         v
     }
 
-    #[summary("How deep the code of a body may nest before it is refused as not ported (nesting too deep): every step down the expression takes one. The built port runs on a 256 MiB stack as stage0 does, and its largest frame among the functions that step down is just under 5,000 bytes, so 32,768 steps stay under 164 MiB. With 100,000 a chain of operators about 43,000 deep ended the port with a segmentation fault where stage0 wrote IR; now it is refused. Lower it when those frames grow")]
+    #[summary("How deep the code of a body may nest before it is refused as not ported (nesting too deep): every step down the expression takes one. The built port runs on a 256 MiB stack as stage0 does, and its largest frame among the functions that step down is just under 5,000 bytes, so 32,768 steps stay under 164 MiB. No tree the parser accepts is deeper than 1,280 (chains of operators below one another go up to 512, ADR-0197), so a program does not reach it; it is the measure by which these walks end. Lower it when those frames grow")]
     #[effects(pure)]
     fn depth_fuel() -> usize {
         32768

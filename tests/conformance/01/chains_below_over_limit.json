@@ -1,0 +1,12 @@
+{
+  "sections": [
+    "Nesting limit"
+  ],
+  "note": "Chains of operators below one another go up to 512 levels: three chains of 200 links, each the first operand of the next, are E0107 although the nesting is three levels.",
+  "check": [
+    {
+      "code": "E0107",
+      "line": 6
+    }
+  ]
+}

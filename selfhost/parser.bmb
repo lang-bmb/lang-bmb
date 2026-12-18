@@ -18,7 +18,7 @@ mod parser {
     #[summary("Path and arguments of a named type")]
     struct NamedTy { path: Vec<String>, args: Vec<ast::Type> }
 
-    struct Parser { t: Toks, diags: diag::Diags, text: String, no_struct: bool, impl_ty: Option<String>, decl_ok: bool, generics_span: Option<source::Span>, units: Vec<String>, lens: Vec<ast::Len>, in_ret: bool }
+    struct Parser { t: Toks, diags: diag::Diags, text: String, no_struct: bool, impl_ty: Option<String>, decl_ok: bool, generics_span: Option<source::Span>, units: Vec<String>, lens: Vec<ast::Len>, in_ret: bool, height: usize, base: usize }
 
     impl Parser {
         #[summary("One attribute. None if it could not be read or is discarded (Verus's verifier)")]
@@ -241,6 +241,26 @@ mod parser {
         #[effects(pure)]
         fn bump(self: &mut Parser) -> source::Span {
             self.t.bump()
+        }
+
+        #[summary("The end of a left-nested chain read from level d that entered up to level k (stage0 chain): its tree is k - d levels deep above its first operand, so its height is k - d more than what its operands hold, and from its level it stays within 512 (E0107). held and ob are the height and the base of the operand the chain is in")]
+        #[effects(alloc)]
+        fn chain_end(self: &mut Parser, d: usize, k: usize, held: usize, ob: usize) -> bool
+            requires d <= k && k <= 256,
+        {
+            let h: usize = self.height.saturating_add(k - d);
+            if d.saturating_add(h) > 512 {
+                self.err_fix_here("E0107", "nesting deeper than 512 levels", "split the expression with `let` bindings or helper functions");
+                return false;
+            }
+            self.base = ob;
+            let up: usize = d.saturating_sub(ob).saturating_add(h);
+            self.height = if held > up {
+                held
+            } else {
+                up
+            };
+            true
         }
 
         #[summary("The index of the current token if it is a contract clause keyword: 0 requires, 1 ensures, 2 decreases. Otherwise 3")]
@@ -673,6 +693,18 @@ mod parser {
             self.t.items.len()
         }
 
+        #[summary("enter for one more link of a chain (stage0 link): its operand begins at the next level")]
+        #[effects(alloc)]
+        fn link(self: &mut Parser, k: usize) -> (r: bool)
+            ensures r == (k < 256),
+        {
+            if !self.enter(k) {
+                return false;
+            }
+            self.base = k + 1;
+            true
+        }
+
         #[summary("pub before an item is E0207")]
         #[effects(alloc)]
         fn no_pub(self: &mut Parser) -> () {
@@ -687,6 +719,10 @@ mod parser {
             requires d <= 256,
             decreases (256 - d) * 64 + 11,
         {
+            let held: usize = self.height;
+            let ob: usize = self.base;
+            self.height = 0;
+            self.base = d;
             let mut lhs: ast::Expr = self.parse_mul(d)?;
             let mut k: usize = d;
             let mut n: usize = self.left();
@@ -701,12 +737,15 @@ mod parser {
                     ast::BinOp::Sub
                 };
                 self.bump();
-                if !self.enter(k) {
+                if !self.link(k) {
                     return None;
                 }
                 k = k + 1;
                 let rhs: ast::Expr = self.parse_mul(k)?;
                 lhs = bin(op, lhs, rhs);
+            }
+            if !self.chain_end(d, k, held, ob) {
+                return None;
             }
             Some(lhs)
         }
@@ -716,6 +755,10 @@ mod parser {
             requires d <= 256,
             decreases (256 - d) * 64 + 17,
         {
+            let held: usize = self.height;
+            let ob: usize = self.base;
+            self.height = 0;
+            self.base = d;
             let mut lhs: ast::Expr = self.parse_cmp(d)?;
             let mut k: usize = d;
             let mut n: usize = self.left();
@@ -725,12 +768,15 @@ mod parser {
             {
                 n = n - 1;
                 self.bump();
-                if !self.enter(k) {
+                if !self.link(k) {
                     return None;
                 }
                 k = k + 1;
                 let rhs: ast::Expr = self.parse_cmp(k)?;
                 lhs = bin(ast::BinOp::And, lhs, rhs);
+            }
+            if !self.chain_end(d, k, held, ob) {
+                return None;
             }
             Some(lhs)
         }
@@ -775,6 +821,10 @@ mod parser {
             requires d <= 256,
             decreases (256 - d) * 64 + 13,
         {
+            let held: usize = self.height;
+            let ob: usize = self.base;
+            self.height = 0;
+            self.base = d;
             let mut lhs: ast::Expr = self.parse_shift(d)?;
             let mut k: usize = d;
             let mut n: usize = self.left();
@@ -784,12 +834,15 @@ mod parser {
             {
                 n = n - 1;
                 self.bump();
-                if !self.enter(k) {
+                if !self.link(k) {
                     return None;
                 }
                 k = k + 1;
                 let rhs: ast::Expr = self.parse_shift(k)?;
                 lhs = bin(ast::BinOp::BitAnd, lhs, rhs);
+            }
+            if !self.chain_end(d, k, held, ob) {
+                return None;
             }
             Some(lhs)
         }
@@ -799,6 +852,10 @@ mod parser {
             requires d <= 256,
             decreases (256 - d) * 64 + 15,
         {
+            let held: usize = self.height;
+            let ob: usize = self.base;
+            self.height = 0;
+            self.base = d;
             let mut lhs: ast::Expr = self.parse_bitxor(d)?;
             let mut k: usize = d;
             let mut n: usize = self.left();
@@ -808,12 +865,15 @@ mod parser {
             {
                 n = n - 1;
                 self.bump();
-                if !self.enter(k) {
+                if !self.link(k) {
                     return None;
                 }
                 k = k + 1;
                 let rhs: ast::Expr = self.parse_bitxor(k)?;
                 lhs = bin(ast::BinOp::BitOr, lhs, rhs);
+            }
+            if !self.chain_end(d, k, held, ob) {
+                return None;
             }
             Some(lhs)
         }
@@ -823,6 +883,10 @@ mod parser {
             requires d <= 256,
             decreases (256 - d) * 64 + 14,
         {
+            let held: usize = self.height;
+            let ob: usize = self.base;
+            self.height = 0;
+            self.base = d;
             let mut lhs: ast::Expr = self.parse_bitand(d)?;
             let mut k: usize = d;
             let mut n: usize = self.left();
@@ -832,12 +896,15 @@ mod parser {
             {
                 n = n - 1;
                 self.bump();
-                if !self.enter(k) {
+                if !self.link(k) {
                     return None;
                 }
                 k = k + 1;
                 let rhs: ast::Expr = self.parse_bitand(k)?;
                 lhs = bin(ast::BinOp::BitXor, lhs, rhs);
+            }
+            if !self.chain_end(d, k, held, ob) {
+                return None;
             }
             Some(lhs)
         }
@@ -921,14 +988,24 @@ mod parser {
             requires d <= 256,
             decreases (256 - d) * 64 + 9,
         {
+            let held: usize = self.height;
+            let ob: usize = self.base;
+            self.height = 0;
+            self.base = d;
             let mut e: ast::Expr = self.parse_unary(d)?;
+            let mut k: usize = d;
             let mut n: usize = self.left();
             while n > 0 && self.is_kw("as")
+                invariant k >= d, k <= 256,
                 decreases n,
             {
                 n = n - 1;
                 self.bump();
-                let ty: ast::Type = self.parse_type(d);
+                let ty: ast::Type = self.parse_type(k);
+                if !self.link(k) {
+                    return None;
+                }
+                k = k + 1;
                 let span: source::Span = e.span.to(ty.span);
                 let d0: diag::Diag = diag::new("E0205", span, "`as` converts between integer types only");
                 let mut target: String = String::new();
@@ -955,6 +1032,9 @@ mod parser {
                     self.diags.push(diag::fix(d0, "integer types convert with `x as T`, integers to `f64` with `f64::from(x)`; `f64` does not convert to integers", None));
                     e = ast::Expr { kind: ast::ExprKind::Error, span: span };
                 }
+            }
+            if !self.chain_end(d, k, held, ob) {
+                return None;
             }
             Some(e)
         }
@@ -1683,6 +1763,10 @@ mod parser {
             requires d <= 256,
             decreases (256 - d) * 64 + 10,
         {
+            let held: usize = self.height;
+            let ob: usize = self.base;
+            self.height = 0;
+            self.base = d;
             let mut lhs: ast::Expr = self.parse_cast(d)?;
             let mut k: usize = d;
             let mut n: usize = self.left();
@@ -1699,12 +1783,15 @@ mod parser {
                     ast::BinOp::Rem
                 };
                 self.bump();
-                if !self.enter(k) {
+                if !self.link(k) {
                     return None;
                 }
                 k = k + 1;
                 let rhs: ast::Expr = self.parse_cast(k)?;
                 lhs = bin(op, lhs, rhs);
+            }
+            if !self.chain_end(d, k, held, ob) {
+                return None;
             }
             Some(lhs)
         }
@@ -1767,6 +1854,10 @@ mod parser {
             requires d <= 256,
             decreases (256 - d) * 64 + 18,
         {
+            let held: usize = self.height;
+            let ob: usize = self.base;
+            self.height = 0;
+            self.base = d;
             let mut lhs: ast::Expr = self.parse_and(d)?;
             let mut k: usize = d;
             let mut n: usize = self.left();
@@ -1776,12 +1867,15 @@ mod parser {
             {
                 n = n - 1;
                 self.bump();
-                if !self.enter(k) {
+                if !self.link(k) {
                     return None;
                 }
                 k = k + 1;
                 let rhs: ast::Expr = self.parse_and(k)?;
                 lhs = bin(ast::BinOp::Or, lhs, rhs);
+            }
+            if !self.chain_end(d, k, held, ob) {
+                return None;
             }
             Some(lhs)
         }
@@ -1946,6 +2040,10 @@ mod parser {
             requires d <= 256,
             decreases (256 - d) * 64 + 44,
         {
+            let held: usize = self.height;
+            let ob: usize = self.base;
+            self.height = 0;
+            self.base = d;
             let mut e: ast::Expr = self.parse_primary(d)?;
             let mut k: usize = d;
             let mut n: usize = self.left();
@@ -1955,7 +2053,7 @@ mod parser {
             {
                 n = n - 1;
                 if self.is_p(".") || self.is_p("[") || self.is_kw("as") {
-                    if !self.enter(k) {
+                    if !self.link(k) {
                         return None;
                     }
                     k = k + 1;
@@ -1994,6 +2092,9 @@ mod parser {
                 } else {
                     n = 0;
                 }
+            }
+            if !self.chain_end(d, k, held, ob) {
+                return None;
             }
             Some(e)
         }
@@ -2227,6 +2328,10 @@ mod parser {
             requires d <= 256,
             decreases (256 - d) * 64 + 12,
         {
+            let held: usize = self.height;
+            let ob: usize = self.base;
+            self.height = 0;
+            self.base = d;
             let mut lhs: ast::Expr = self.parse_add(d)?;
             let mut k: usize = d;
             let mut n: usize = self.left();
@@ -2237,8 +2342,11 @@ mod parser {
                 n = n - 1;
                 match self.shift_op() {
                     None => { n = 0; },
-                    Some(op) => { self.bump(); self.bump(); if !self.enter(k) { return None; } k = k + 1; let rhs: ast::Expr = self.parse_add(k)?; lhs = bin(op, lhs, rhs); },
+                    Some(op) => { self.bump(); self.bump(); if !self.link(k) { return None; } k = k + 1; let rhs: ast::Expr = self.parse_add(k)?; lhs = bin(op, lhs, rhs); },
                 }
+            }
+            if !self.chain_end(d, k, held, ob) {
+                return None;
             }
             Some(lhs)
         }
@@ -3695,7 +3803,7 @@ mod parser {
             items.push(lexer::Token { tok: lexer::Tok::Eof, span: source::Span { file: 0, lo: 0, hi: 0 } });
         }
         let taken: diag::Diags = std::mem::replace(diags, diag::Diags { items: Vec::new(), aliases: Vec::new() });
-        let mut p: Parser = Parser { t: Toks { items: items, pos: 0 }, diags: taken, text: String::from(text), no_struct: false, impl_ty: None, decl_ok: false, generics_span: None, units: Vec::new(), lens: Vec::new(), in_ret: false };
+        let mut p: Parser = Parser { t: Toks { items: items, pos: 0 }, diags: taken, text: String::from(text), no_struct: false, impl_ty: None, decl_ok: false, generics_span: None, units: Vec::new(), lens: Vec::new(), in_ret: false, height: 0, base: 0 };
         let program: ast::Program = p.parse_program();
         let back: diag::Diags = std::mem::replace(&mut p.diags, diag::Diags { items: Vec::new(), aliases: Vec::new() });
         std::mem::replace(diags, back);

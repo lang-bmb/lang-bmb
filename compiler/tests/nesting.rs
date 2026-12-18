@@ -113,6 +113,16 @@ fn nots(n: usize) -> String {
     format!("if {}true {{ 1 }} else {{ 2 }}", "!".repeat(n & !1))
 }
 
+/// Chains below one another: each chain is the first operand of the next,
+/// `links[i]` times `link` after the parentheses.
+fn below(first: &str, link: &str, links: &[usize]) -> String {
+    let mut s = first.to_string();
+    for n in links {
+        s = format!("({s}){}", link.repeat(*n));
+    }
+    s
+}
+
 fn implications(n: usize) -> String {
     // `==>` is spec-only; the checker rejects it here, but must not crash.
     format!("{}true", "true ==> ".repeat(n))
@@ -136,6 +146,26 @@ fn deep_nesting_is_a_diagnostic() {
     .enumerate()
     {
         assert_too_deep(&format!("expr{k}"), &program(&body));
+    }
+}
+
+/// The nesting of these is three levels, and their trees would be 600 deep
+/// and more: chains below one another have their own limit
+/// (`parser::MAX_DEPTH`). A chain of conversions is a chain.
+#[test]
+fn chains_below_one_another_are_a_diagnostic() {
+    for (k, body) in [
+        below("1", " + 0", &[200, 200, 200]),
+        below("1", ".wrapping_add(0)", &[200, 200, 200]),
+        below("1", " as i64", &[200, 200, 200]),
+        below("1", " * 1", &[250; 200]),
+        "1".to_string() + &" as i64".repeat(300),
+        "1".to_string() + &" as i64".repeat(50_000),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_too_deep(&format!("below{k}"), &program(&body));
     }
 }
 
@@ -171,6 +201,12 @@ fn programs_inside_the_limit_pass_the_whole_pipeline() {
         methods(n),
         ifs(half),
         else_ifs(n),
+        // Chains below one another, near `parser::MAX_DEPTH` together.
+        format!(
+            "if {} {{ 1 }} else {{ 2 }}",
+            below("true", " || false", &[200, 200, 100])
+        ),
+        below("1", " as i64", &[200, 200, 100]),
     ]
     .into_iter()
     .enumerate()
@@ -181,6 +217,7 @@ fn programs_inside_the_limit_pass_the_whole_pipeline() {
             &["check"][..],
             &["verify"],
             &["emit-llvm", "-o", "deep.ll"],
+            &["lint"],
             &["fmt"],
             &["map", "all"],
         ] {

@@ -32,6 +32,7 @@ tests/check/ok/literals.bmb
 tests/check/ok/search.bmb
 tests/conformance/01/attribute_and_builtin_names_not_reserved.bmb
 tests/conformance/01/byte_literals.bmb
+tests/conformance/01/chains_below_within_limit.bmb
 tests/conformance/01/char_and_string_escapes.bmb
 tests/conformance/01/comment_only_file.bmb
 tests/conformance/01/doc_summary.bmb

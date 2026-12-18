@@ -113,4 +113,6 @@ arg     = string | path | "<" type "as" path ">" "::" ident | ident "=" (ident |
 
 ## Nesting limit
 
-Syntactic nesting goes up to 256 levels. Parenthesized and unary expressions, blocks, `if` and `else if`, loops, `==>` chains, chains of binary and postfix operations, types and units count toward one depth together. Beyond that it is an E0107 error (`tests/check/err/nesting.bmb`). If only units are nested, up to 256 levels are accepted.
+Syntactic nesting goes up to 256 levels. Parenthesized and unary expressions, blocks, `if` and `else if`, loops, `==>` chains, chains of binary and postfix operations and of conversions (`as`), types and units count toward one depth together. Beyond that it is an E0107 error (`tests/check/err/nesting.bmb`). If only units are nested, up to 256 levels are accepted.
+
+Chains of operators below one another go up to 512 levels (ADR-0197). A chain of binary or postfix operations is as high as its number of links plus the greatest height among its operands, where the height of an operand is that of the chains in it plus the levels of nesting between; a chain whose level plus its height is above 512 is an E0107 error. So `((x + 1 + .. ) * 2 * ..) + ..` with 200 links at each of three levels is rejected although its nesting is three levels, and no syntax tree is deeper than 1,280 (a conversion `e as T` is one link and two levels of the tree).

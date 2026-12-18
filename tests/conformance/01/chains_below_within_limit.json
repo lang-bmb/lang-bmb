@@ -1,0 +1,7 @@
+{
+  "sections": [
+    "Nesting limit"
+  ],
+  "note": "Three chains below one another of 200, 200 and 100 links are within the limit of 512.",
+  "check": []
+}

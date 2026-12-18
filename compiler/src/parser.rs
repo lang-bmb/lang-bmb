@@ -16,6 +16,10 @@ pub struct Parser<'a> {
     text: &'a str,
     /// Current syntactic nesting (see `MAX_NESTING`).
     depth: usize,
+    /// How far below the operand at work its deepest chain goes, and the
+    /// level that operand began at (see `MAX_DEPTH`).
+    height: usize,
+    base: usize,
     /// Inside an `if`/`while` condition or a `match` scrutinee, where `T {`
     /// opens the body, not a struct literal (as in Rust).
     no_struct: bool,
@@ -45,6 +49,14 @@ enum ImplItem {
 /// `else if` chains, `==>` chains, `while` loops, types, units). Deeper input
 /// is rejected with E0107 instead of overflowing the stack.
 pub const MAX_NESTING: usize = 256;
+
+/// Maximum depth of chains of operators below one another. Nesting alone
+/// does not bound the tree: a chain is read at one level and its tree is as
+/// deep as the chain is long, so chains inside the first operands of chains
+/// add up. A link is one level of the tree, and two where it is a conversion
+/// (`e as T`), so with this limit no tree is deeper than
+/// `2 * MAX_DEPTH + MAX_NESTING`.
+pub const MAX_DEPTH: usize = 512;
 
 /// Rust constructs recognised only to be rejected with a precise message.
 const UNSUPPORTED_ITEMS: &[&str] = &["static", "type", "extern", "unsafe", "macro_rules", "union"];
@@ -118,6 +130,8 @@ impl<'a> Parser<'a> {
             pos: 0,
             diags,
             depth: 0,
+            height: 0,
+            base: 0,
             no_struct: false,
             impl_ty: None,
             decl_ok: false,
@@ -128,32 +142,50 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// E0107: nesting or chains deeper than `limit`.
+    fn too_deep<T>(&mut self, limit: usize) -> PResult<T> {
+        let text = format!("nesting deeper than {limit} levels");
+        let fix = "split the expression with `let` bindings or helper functions";
+        self.diags
+            .push(Diag::new("E0107", self.span(), text).fix(fix, None));
+        Err(())
+    }
+
     /// Enters one nesting level, or reports E0107 at the limit.
     fn enter(&mut self) -> PResult<()> {
         if self.depth >= MAX_NESTING {
-            self.diags.push(
-                Diag::new(
-                    "E0107",
-                    self.span(),
-                    format!("nesting deeper than {MAX_NESTING} levels"),
-                )
-                .fix(
-                    "split the expression with `let` bindings or helper functions",
-                    None,
-                ),
-            );
-            return Err(());
+            return self.too_deep(MAX_NESTING);
         }
         self.depth += 1;
         Ok(())
     }
 
+    /// Enters the level of one more link of a chain: its operand begins.
+    fn link(&mut self) -> PResult<()> {
+        self.enter()?;
+        self.base = self.depth;
+        Ok(())
+    }
+
     /// Runs `f`, which may enter one level per link of a left-nested chain
-    /// (`a + b + c`, `x[i][j]`), and restores the depth afterwards.
+    /// (`a + b + c`, `x[i][j]`), and restores the depth afterwards. The
+    /// tree of a chain of `k` links is `k` levels deep above its first
+    /// operand, which was read at the chain's own level: the chain's height
+    /// is `k` more than what its operands hold, and from its level it stays
+    /// within `MAX_DEPTH` (E0107).
     fn chain<T>(&mut self, f: impl FnOnce(&mut Self) -> PResult<T>) -> PResult<T> {
-        let d = self.depth;
+        let (d, held, base) = (self.depth, self.height, self.base);
+        (self.height, self.base) = (0, d);
         let r = f(self);
+        let h = self.height + (self.depth - d);
         self.depth = d;
+        if r.is_ok() {
+            if d + h > MAX_DEPTH {
+                return self.too_deep(MAX_DEPTH);
+            }
+            self.base = base;
+            self.height = held.max(d.saturating_sub(base) + h);
+        }
         r
     }
 
@@ -2681,7 +2713,7 @@ impl<'a> Parser<'a> {
     fn parse_or_inner(&mut self) -> PResult<Expr> {
         let mut lhs = self.parse_and()?;
         while self.eat_p("||") {
-            self.enter()?;
+            self.link()?;
             let rhs = self.parse_and()?;
             lhs = bin(BinOp::Or, lhs, rhs);
         }
@@ -2695,7 +2727,7 @@ impl<'a> Parser<'a> {
     fn parse_and_inner(&mut self) -> PResult<Expr> {
         let mut lhs = self.parse_cmp()?;
         while self.eat_p("&&") {
-            self.enter()?;
+            self.link()?;
             let rhs = self.parse_cmp()?;
             lhs = bin(BinOp::And, lhs, rhs);
         }
@@ -2744,7 +2776,7 @@ impl<'a> Parser<'a> {
     fn parse_bitor_inner(&mut self) -> PResult<Expr> {
         let mut lhs = self.parse_bitxor()?;
         while self.eat_p("|") {
-            self.enter()?;
+            self.link()?;
             let rhs = self.parse_bitxor()?;
             lhs = bin(BinOp::BitOr, lhs, rhs);
         }
@@ -2758,7 +2790,7 @@ impl<'a> Parser<'a> {
     fn parse_bitxor_inner(&mut self) -> PResult<Expr> {
         let mut lhs = self.parse_bitand()?;
         while self.eat_p("^") {
-            self.enter()?;
+            self.link()?;
             let rhs = self.parse_bitand()?;
             lhs = bin(BinOp::BitXor, lhs, rhs);
         }
@@ -2772,7 +2804,7 @@ impl<'a> Parser<'a> {
     fn parse_bitand_inner(&mut self) -> PResult<Expr> {
         let mut lhs = self.parse_shift()?;
         while self.eat_p("&") {
-            self.enter()?;
+            self.link()?;
             let rhs = self.parse_shift()?;
             lhs = bin(BinOp::BitAnd, lhs, rhs);
         }
@@ -2941,7 +2973,7 @@ impl<'a> Parser<'a> {
         while let Some(op) = self.shift_op() {
             self.bump();
             self.bump();
-            self.enter()?;
+            self.link()?;
             let rhs = self.parse_add()?;
             lhs = bin(op, lhs, rhs);
         }
@@ -2963,7 +2995,7 @@ impl<'a> Parser<'a> {
                 break;
             };
             self.bump();
-            self.enter()?;
+            self.link()?;
             let rhs = self.parse_mul()?;
             lhs = bin(op, lhs, rhs);
         }
@@ -2987,7 +3019,7 @@ impl<'a> Parser<'a> {
                 break;
             };
             self.bump();
-            self.enter()?;
+            self.link()?;
             let rhs = self.parse_cast()?;
             lhs = bin(op, lhs, rhs);
         }
@@ -2997,10 +3029,15 @@ impl<'a> Parser<'a> {
     /// `e as T` after the prefix operators and before `*`, as in Rust
     /// (`-x as u64` is `(-x) as u64`; ADR-0095 A4).
     fn parse_cast(&mut self) -> PResult<Expr> {
+        self.chain(Self::parse_cast_inner)
+    }
+
+    fn parse_cast_inner(&mut self) -> PResult<Expr> {
         let mut e = self.parse_unary()?;
         while self.is_kw("as") {
             self.bump();
             let ty = self.parse_type();
+            self.link()?;
             let span = e.span.to(ty.span);
             let target = ty.kind.int().map(IntTy::name);
             let d = Diag::new("E0205", span, "`as` converts between integer types only");
@@ -3141,7 +3178,7 @@ impl<'a> Parser<'a> {
         let mut e = self.parse_primary()?;
         loop {
             if self.is_p(".") || self.is_p("[") || self.is_kw("as") {
-                self.enter()?;
+                self.link()?;
             }
             if self.is_p(".") {
                 self.bump();

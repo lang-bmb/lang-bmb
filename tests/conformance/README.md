@@ -63,7 +63,7 @@ A section that has no rule to check (the index of a chapter, and the like) is re
 | 01 | Comments | 3 | `block_comment`, `comment_only_file`, `line_comments` |
 | 01 | `///` and summaries | 6 | `doc_summary`, `doc_summary_before_closing_brace`, `doc_summary_before_statement`, `doc_summary_split_by_blank_line`, `doc_summary_without_item`, `doc_summary_without_text` |
 | 01 | Syntax skeleton | 6 | `clause_order`, `impl_and_trait_bodies`, `recovery_at_next_item`, `skeleton_accepted`, `top_level_holds_units_only`, `unit_holds_items_only` |
-| 01 | Nesting limit | 4 | `nesting_mixed_over_limit`, `nesting_over_limit`, `nesting_within_limit`, `units_nested_256_deep` |
+| 01 | Nesting limit | 6 | `chains_below_over_limit`, `chains_below_within_limit`, `nesting_mixed_over_limit`, `nesting_over_limit`, `nesting_within_limit`, `units_nested_256_deep` |
 | 02 | Units | 6 | `named_length_before_nested_unit`, `nested_units`, `no_pub`, `unit_names_unique`, `unit_std_reserved`, `unit_summary_required` |
 | 02 | Items | 6 | `builtin_names_reserved`, `const_cycle`, `function_return_types`, `member_names_unique`, `three_function_kinds`, `unit_namespace` |
 | 02 | `impl` and receivers | 6 | `inherent_impl_place`, `receiver_name`, `self_type_only_in_trait`, `trait_default_method`, `trait_impl_methods`, `trait_impl_place` |
@@ -141,6 +141,6 @@ A section that has no rule to check (the index of a chapter, and the like) is re
 | 08 | Rationale: `#[rationale(..)]` | 8 | `assume_needs_rationale`, `external_body_needs_rationale`, `rationale_hash_not_an_error`, `rationale_kinds`, `rationale_malformed`, `rationale_several_faults`, `statement_attributes`, `unconfirmed_rationale_builds` |
 | 08 | Escape hatches and trust levels | 10 | `false_assume_ends_in_trap`, `false_assume_traps_at_index`, `needless_assume_has_no_trust`, `no_escape_no_trust`, `no_escape_no_trust_key`, `true_assume_runs_to_the_end`, `trust_does_not_spread`, `trust_field_of_status_lines`, `trusted_definitions_are_verified`, `unconfirmed_rationale_builds` |
 
-86 sections, 448 cases, 0 sections with neither a case nor an exemption.
+86 sections, 450 cases, 0 sections with neither a case nor an exemption.
 
 <!-- conformance:table end -->
