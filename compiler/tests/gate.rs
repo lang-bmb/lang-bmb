@@ -549,6 +549,31 @@ fn a_field_the_query_left_out_keeps_its_invariant_in_the_counterexample() {
     assert!(b >= 43, "{line}");
 }
 
+/// The same when the solver does not decide the answered query and the
+/// facts left out together (here it runs to the limit): those facts are
+/// then decided alone and their values pinned. The field `q.b` was shown
+/// as 0 against its invariant (`7 < p.b`).
+#[test]
+fn a_field_left_out_keeps_its_invariant_when_the_whole_query_is_undecided() {
+    let (ok, out) = verify(
+        "compiler/tests/data/left_out_alone.bmb",
+        &[("BMB_Z3_RLIMIT", "500000")],
+        None,
+    );
+    assert!(!ok);
+    let line = out
+        .lines()
+        .find(|l| l.contains("`f2_post` may not hold"))
+        .unwrap_or_else(|| panic!("{out}"));
+    let b: i64 = line
+        .split("b: ")
+        .nth(1)
+        .and_then(|r| r.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("{line}"));
+    assert!(b > 7, "{line}");
+}
+
 /// A spec fn applied in a `#[trigger]` term keeps the parameter its body
 /// does not read: without it the pattern of the quantifier named a constant
 /// and bound nothing (`spec fn at(k: usize) -> bool { true }` under

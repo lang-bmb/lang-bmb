@@ -1,0 +1,39 @@
+#[summary("A counterexample of an obligation whose query leaves a field out, when the solver does not decide the query and the field's invariant together: the field still gets a value the invariant allows")]
+mod m {
+    enum E { A, B(i64), C(P) }
+
+    #[invariant(p_inv)]
+    struct P { a: i64, b: i64 }
+
+    #[effects(pure)]
+    #[uses(f2_post, f2_pre, p_inv)]
+    fn f2(x: i64, y: i64, q: P) -> (r: i64)
+        requires f2_pre(x, y),
+        ensures f2_post(x, y, r),
+    {
+        let mut p: P = P { a: if !(q.a <= x) { if y < x { y } else { x } } else { if y < -2147483648 { -49 } else { q.b } }, b: y };
+        p.a = (y + 13) % (if q.a == -6115807749422144829 { q.a } else { p.b });
+        let e: E = if q.a == -59 && x == -6230296646134916927 {
+            E::A
+        } else {
+            E::B(q.a + p.a)
+        };
+        match e {
+            E::A => y,
+            E::B(v) => -(if x == v { 3224926380564072603 } else { y }),
+            E::C(c) => -x + c.b * 2,
+        }
+    }
+
+    spec fn f2_post(x: i64, y: i64, r: i64) -> bool {
+        -2 * (x + r) == x
+    }
+
+    spec fn f2_pre(x: i64, y: i64) -> bool {
+        -6261790394991055179 <= x && x <= 9223372036854775807 && -8336572394224076691 <= y && y <= -1
+    }
+
+    spec fn p_inv(p: &P) -> bool {
+        !(p.b + -7 <= p.b - p.b)
+    }
+}

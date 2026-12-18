@@ -300,8 +300,8 @@
         "selfhost/examples.bmb"
       ],
       "pin": {
-        "stage0": "4896d572c40efc6f3d8615a5f5c96c9d66d81bda173b8af7fee7645a7c066c70",
-        "port": "c600452549c85a0ff6bd4041565f3131d32fafdca8eb94b5de03aac88563d34c"
+        "stage0": "82fe60a5ba3b83576f44af90c72b7fe4d8579525389ff34c4a4a5e93acbf3b1e",
+        "port": "d7517ee8dd18f0a734546f71ad8ddc4266a795edbff431e604135a943f906655"
       },
       "ledger": {
         "session_tokens": null,
@@ -402,9 +402,9 @@
         },
         {
           "stage0_before": "9b3e71d2969a88d19c831c013064db5fc523f3788d7cf6507bef282958426a70",
-          "stage0_after": "4896d572c40efc6f3d8615a5f5c96c9d66d81bda173b8af7fee7645a7c066c70",
+          "stage0_after": "82fe60a5ba3b83576f44af90c72b7fe4d8579525389ff34c4a4a5e93acbf3b1e",
           "port_before": "918c1fc32f8fdca19ab00fb0b5851d11ffad4252aac12bf1d9664979991375a0",
-          "port_after": "c600452549c85a0ff6bd4041565f3131d32fafdca8eb94b5de03aac88563d34c",
+          "port_after": "d7517ee8dd18f0a734546f71ad8ddc4266a795edbff431e604135a943f906655",
           "reason": "the port already answers a diverging argument (return, break) where an array or an element is expected: its from_bytes_val, store_val, from_bytes and init_copy go on with what follows as dead, where stage0 panicked; stage0 now does the same (tests/verify/pass/diverging_arguments.bmb, compared by the verify and build-emit cases)"
         }
       ]

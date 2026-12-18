@@ -672,6 +672,63 @@ mod prove {
         }
     }
 
+    #[summary("The whole query with the constants left out pinned to a model of their own facts, when the solver did not decide the two together (stage0 left_alone): those facts name no constant the query read, so they are asked alone, under the answered text's declarations and quantified definitions, and with their values pinned the whole text has nothing left to search for them. The quantified definitions of more stay out of the pinned text: the values are a model of them already, and a quantifier more can leave the answered text undecided. None when either question is not sat")]
+    #[effects(alloc, io, nondet)]
+    fn left_alone(sol: &mut solver::Solver, answered: &str, more: &str, left_out: &str, query: u64) -> Option<String> {
+        let als: Vec<String> = encode_query::lines_of(answered);
+        let mut head: Vec<String> = Vec::new();
+        for i in 0..als.len()
+            invariant 0 <= i && i <= als.len(),
+        {
+            if !encode_terms::starts_at(als[i].as_str(), 0, "(assert ") || encode_terms::starts_at(als[i].as_str(), 0, "(assert (forall ") {
+                head.push(als[i].clone());
+            }
+        }
+        let consts: Vec<String> = left_consts(left_out);
+        let limit: String = types::cat3("(set-option :rlimit ", encode_terms::dec(query).as_str(), ")");
+        let mut first: Vec<String> = Vec::new();
+        first.push(encode_terms::join(head.as_slice(), "\n"));
+        first.push(limit.clone());
+        first.push(String::from(more));
+        first.push(String::from(left_out));
+        let alone: Ans = asked(sol, first.as_slice());
+        if alone.kind != 1 {
+            return None;
+        }
+        let values: Vec<encode_terms::Sexp> = match solver::get_value_terms(sol, consts.as_slice()) {
+            Ok(vs) => vs,
+            Err(ge) => { return None; },
+        };
+        let mls: Vec<String> = encode_query::lines_of(more);
+        let mut facts: Vec<String> = Vec::new();
+        for j in 0..mls.len()
+            invariant 0 <= j && j <= mls.len(),
+        {
+            if !encode_terms::starts_at(mls[j].as_str(), 0, "(assert (forall ") {
+                facts.push(mls[j].clone());
+            }
+        }
+        let ground: String = encode_terms::join(facts.as_slice(), "\n");
+        let mut pins: Vec<String> = Vec::new();
+        for k in 0..consts.len()
+            invariant 0 <= k && k <= consts.len(),
+        {
+            if k < values.len() {
+                pins.push(types::cat5("(assert (= ", consts[k].as_str(), " ", encode_terms::print(&values[k], 100000).as_str(), "))"));
+            }
+        }
+        let text: String = types::cat5(ground.as_str(), "\n", left_out, "\n", encode_terms::join(pins.as_slice(), "\n").as_str());
+        let mut second: Vec<String> = Vec::new();
+        second.push(String::from(answered));
+        second.push(limit);
+        second.push(text.clone());
+        let pinned: Ans = asked(sol, second.as_slice());
+        if pinned.kind != 1 {
+            return None;
+        }
+        Some(types::cat3(answered, "\n", text.as_str()))
+    }
+
     #[summary("The constants the declarations of left_out declare, each between its bars (the left_names of stage0 verify_pass)")]
     #[effects(alloc)]
     fn left_consts(left_out: &str) -> Vec<String> {
@@ -1362,6 +1419,10 @@ mod prove {
         }
         if decide && a.kind == 0 {
             return Whole { text: types::cat5(answered, "\n", extra.as_str(), "\n", lo.as_str()), refuted: true };
+        }
+        match left_alone(sol, answered, extra.as_str(), lo.as_str(), query) {
+            None => {},
+            Some(pinned_text) => { return Whole { text: pinned_text, refuted: false }; },
         }
         let los: Vec<String> = encode_query::lines_of(lo.as_str());
         let mut bare: Vec<String> = Vec::new();

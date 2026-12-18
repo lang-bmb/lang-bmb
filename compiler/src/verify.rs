@@ -9578,6 +9578,9 @@ fn whole_model(
     if decide && matches!(a, Ok(Answer::Unsat)) {
         return (format!("{answered}\n{more}\n{left_out}"), true);
     }
+    if let Some(text) = left_alone(sol, answered, more, left_out) {
+        return (text, false);
+    }
     let bare: Vec<&str> = left_out
         .lines()
         .filter(|l| l.starts_with("(declare-const "))
@@ -9588,6 +9591,55 @@ fn whole_model(
         .and_then(|_| sol.run(&text))
         .and_then(|_| sol.check_sat());
     (text, false)
+}
+
+/// The whole query with the constants left out pinned to a model of their
+/// own facts, when the solver did not decide the two together: those facts
+/// name no constant the query read, so they are asked alone (under the
+/// answered text's declarations and quantified definitions), and with
+/// their values pinned the whole text has nothing left to search for them.
+/// `None` when either question is not `sat`.
+fn left_alone(sol: &mut Solver, answered: &str, more: &str, left_out: &str) -> Option<String> {
+    let head: Vec<&str> = answered
+        .lines()
+        .filter(|l| !l.starts_with("(assert ") || l.starts_with("(assert (forall "))
+        .collect();
+    let consts: Vec<String> = left_out
+        .lines()
+        .filter_map(|l| l.strip_prefix("(declare-const |"))
+        .filter_map(|r| r.find('|').map(|k| format!("|{}|", &r[..k])))
+        .collect();
+    let limit = format!("(set-option :rlimit {})", smt::query_rlimit());
+    let alone = sol
+        .run("(reset)")
+        .and_then(|_| sol.run(&head.join("\n")))
+        .and_then(|_| sol.run(&limit))
+        .and_then(|_| sol.run(more))
+        .and_then(|_| sol.run(left_out))
+        .and_then(|_| sol.check_sat());
+    if !matches!(alone, Ok(Answer::Sat)) {
+        return None;
+    }
+    let values = sol.get_value_terms(&consts).ok()?;
+    let pins: Vec<String> = consts
+        .iter()
+        .zip(&values)
+        .map(|(c, v)| format!("(assert (= {c} {}))", smt::print(v)))
+        .collect();
+    // Without the quantified definitions: the values are a model of them
+    // already, and a quantifier more can leave the answered text undecided.
+    let ground: Vec<&str> = more
+        .lines()
+        .filter(|l| !l.starts_with("(assert (forall "))
+        .collect();
+    let facts = format!("{}\n{left_out}\n{}", ground.join("\n"), pins.join("\n"));
+    let whole = sol
+        .run("(reset)")
+        .and_then(|_| sol.run(answered))
+        .and_then(|_| sol.run(&limit))
+        .and_then(|_| sol.run(&facts))
+        .and_then(|_| sol.check_sat());
+    matches!(whole, Ok(Answer::Sat)).then(|| format!("{answered}\n{facts}"))
 }
 
 /// Whether the facts of `enc` (its path condition) can hold together, as
