@@ -1,0 +1,31 @@
+#[summary("An array literal of a type parameter's values: what does not follow is not proved")]
+mod galf {
+    #[effects(pure)]
+    fn at_call() -> i64 {
+        let a: [i64; 2] = pair::<i64>(3, 4);
+        assert(a[0] == 4);
+        a[0]
+    }
+
+    #[effects(pure)]
+    fn beyond<T: Copy>(x: T, y: T, k: usize) -> T
+        requires k <= 2,
+    {
+        let a: [T; 2] = [x, y];
+        a[k]
+    }
+
+    #[effects(pure)]
+    fn crossed<T>(x: T, y: T) -> (r: [T; 2])
+        ensures r[0] == y,
+    {
+        [x, y]
+    }
+
+    #[effects(pure)]
+    fn pair<T>(x: T, y: T) -> (r: [T; 2])
+        ensures r[0] == x, r[1] == y,
+    {
+        [x, y]
+    }
+}

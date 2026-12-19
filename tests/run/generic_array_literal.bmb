@@ -1,0 +1,47 @@
+#[summary("An array literal of a type parameter's values in a generic function: built, indexed and returned, at an integer, a struct, an `f64` and a `bool`")]
+mod gal {
+    struct P { a: i64, b: u8 }
+
+    #[effects(io)]
+    fn main() -> () {
+        let a: [i64; 2] = pair::<i64>(3, 4);
+        assert(a[0] == 3 && a[1] == 4);
+        print_i64(a[1]);
+        let p: [P; 2] = pair::<P>(P { a: 5, b: 6 }, P { a: 7, b: 8 });
+        assert(p[1].a == 7 && p[0].b == 6);
+        print_i64(p[1].a + p[0].b as i64);
+        let s: i64 = second::<i64>(1, 2, 3);
+        assert(s == 2);
+        print_i64(s);
+        let w: [bool; 2] = swapped::<bool>(true, false);
+        assert(!w[0] && w[1]);
+        print_i64(if w[1] { 1 } else { 0 });
+        let f: [f64; 2] = swapped::<f64>(1.5, 2.5);
+        print_f64(f[0], 1);
+    }
+
+    #[effects(pure)]
+    fn pair<T>(x: T, y: T) -> (r: [T; 2])
+        ensures r[0] == x, r[1] == y,
+    {
+        [x, y]
+    }
+
+    #[effects(pure)]
+    fn second<T: Copy>(x: T, y: T, z: T) -> (r: T)
+        ensures r == y,
+    {
+        let a: [T; 3] = [x, y, z];
+        a[1]
+    }
+
+    #[effects(pure)]
+    fn swapped<T: Copy>(x: T, y: T) -> (r: [T; 2])
+        ensures r[0] == y, r[1] == x,
+    {
+        let mut a: [T; 2] = [x, y];
+        a[0] = y;
+        a[1] = x;
+        a
+    }
+}

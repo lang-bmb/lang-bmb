@@ -771,7 +771,7 @@ mod encode_exec {
             let elem: ast::TypeKind = encode_decls::elem_ty(&self.enc.ty(e, pg));
             let agg: bool = encode_decls::agg_elem(&elem, &pg.pr.t);
             let len: String = encode_terms::dec(items.len() as u64);
-            if body::is_named(&elem) || agg {
+            if body::is_named(&elem) || types::is_param(&elem) || agg {
                 let mut vals: Vec<encode_terms::Val> = Vec::new();
                 for i in 0..items.len()
                     invariant 0 <= i && i <= items.len(),

@@ -1,0 +1,7 @@
+{"code":"E0810","severity":"error","message":"assertion may not hold in `galf::at_call`","file":"fail/generic_array_literal.bmb","line":6,"col":9,"end_line":6,"end_col":27,"fix":{"message":"there is no input to show: it fails for the definition's own values or for values a loop or call left open; after a loop the prover knows only its invariants and after a call only the callee's `ensures`, so state there what this needs, or correct the claim"}}
+{"code":"E0805","severity":"error","message":"index may be out of bounds in `galf::beyond`; counterexample: x = T#0, y = T#1, k = 2","file":"fail/generic_array_literal.bmb","line":15,"col":9,"end_line":15,"end_col":13}
+{"code":"E0802","severity":"error","message":"postcondition `r[0] == y` may not hold in `galf::crossed`; counterexample: x = T#0, y = T#1","file":"fail/generic_array_literal.bmb","line":20,"col":17,"end_line":20,"end_col":26}
+{"def":"galf::at_call","status":"failed","obligations":2,"failed":1,"rlimit":1109,"rlimit_max":943}
+{"def":"galf::beyond","status":"failed","obligations":2,"failed":1,"rlimit":818,"rlimit_max":577}
+{"def":"galf::crossed","status":"failed","obligations":2,"failed":1,"rlimit":1154,"rlimit_max":876}
+{"def":"galf::pair","status":"verified","obligations":3,"failed":0,"rlimit":1097,"rlimit_max":844}

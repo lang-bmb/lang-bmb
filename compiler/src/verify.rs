@@ -5459,11 +5459,13 @@ impl<'p, 'q> Enc<'p, 'q> {
                 )
             }
             ExprKind::Block(b) => self.block(b),
-            // An array of structs or enums: fresh element arrays
-            // with each item stored, so no default value is needed.
+            // An array of structs, enums or a type parameter's values: fresh
+            // element arrays with each item stored, so no default value is needed.
             ExprKind::Array(items)
-                if matches!(elem_ty(&self.ty(e)), TypeKind::Named { .. })
-                    || agg_elem(&elem_ty(&self.ty(e)), self.prog.t) =>
+                if matches!(
+                    elem_ty(&self.ty(e)),
+                    TypeKind::Named { .. } | TypeKind::Param(_)
+                ) || agg_elem(&elem_ty(&self.ty(e)), self.prog.t) =>
             {
                 let elem = elem_ty(&self.ty(e));
                 let vals: Vec<Val> = items.iter().map(|it| self.eval(it)).collect();
