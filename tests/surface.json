@@ -637,6 +637,10 @@
    "out": "d4db2f97027029fe",
    "src": "a368a0e567496686"
   },
+  "tests/run/generic_ref_array.bmb": {
+   "out": "f36afe6821e0bb1e",
+   "src": "285325e73cb253c5"
+  },
   "tests/run/generic_stack.bmb": {
    "out": "8c700ffd2954e654",
    "src": "d27fe32b1b3d4ecc"

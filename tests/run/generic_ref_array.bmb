@@ -1,0 +1,44 @@
+#[summary("A generic `&T` and `&mut T` at array types: passed on, read after, a row of a nested array")]
+mod gra {
+    struct S { a: i64, b: i64 }
+
+    #[effects(io)]
+    fn main() -> () {
+        let mut a: [u8; 3] = [1, 2, 3];
+        set2::<[u8; 3]>(&mut a, [7, 8, 9]);
+        print_i64(a[2] as i64);
+        let mut n: [[i64; 2]; 2] = [[1, 2], [3, 4]];
+        set::<[i64; 2]>(&mut n[1], [5, 6]);
+        print_i64(n[0][1]);
+        print_i64(n[1][0]);
+        let p: [bool; 2] = [true, false];
+        let q: [bool; 2] = [false, false];
+        print_i64(pick::<[bool; 2]>(p[0], &p, &q));
+        print_i64(pick::<[bool; 2]>(q[0], &p, &q));
+        let mut s: [S; 2] = [S { a: 1, b: 2 }, S { a: 3, b: 4 }];
+        set::<[S; 2]>(&mut s, [S { a: 5, b: 6 }, S { a: 7, b: 8 }]);
+        print_i64(s[1].b);
+        let mut f: [f64; 2] = [1.0, 2.0];
+        set::<[f64; 2]>(&mut f, [3.5, 4.5]);
+        print_f64(f[1], 1);
+    }
+
+    #[effects(pure)]
+    fn pick<T>(c: bool, x: &T, y: &T) -> i64 {
+        if c {
+            1
+        } else {
+            2
+        }
+    }
+
+    #[effects(pure)]
+    fn set<T>(x: &mut T, v: T) -> () {
+        *x = v;
+    }
+
+    #[effects(pure)]
+    fn set2<T>(x: &mut T, v: T) -> () {
+        set::<T>(x, v);
+    }
+}

@@ -366,6 +366,8 @@ tests/run/fn_nested.bmb
 tests/run/fn_values.bmb
 tests/run/forest.bmb
 tests/run/generic_moves.bmb
+tests/run/generic_mut_array.bmb
+tests/run/generic_ref_array.bmb
 tests/run/generic_stack.bmb
 tests/run/generic_vecs.bmb
 tests/run/generics.bmb
@@ -449,6 +451,7 @@ tests/verify/fail/enums.bmb
 tests/verify/fail/exists.bmb
 tests/verify/fail/floats.bmb
 tests/verify/fail/fn_values.bmb
+tests/verify/fail/generic_mut_array.bmb
 tests/verify/fail/generics.bmb
 tests/verify/fail/inline_contracts.bmb
 tests/verify/fail/int_consts.bmb
