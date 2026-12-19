@@ -545,6 +545,11 @@ mod parser {
         #[summary("E0103: expected what but the current token came. If what was expected is a single token, attaches a help to insert it")]
         #[effects(alloc)]
         fn err_expected(self: &mut Parser, what: &str) -> () {
+            let here: source::Span = self.span();
+            let n: usize = self.diags.items.len();
+            if n > 0 && self.diags.items[n - 1].code.as_str() == "E0107" && self.diags.items[n - 1].span.lo == here.lo && self.diags.items[n - 1].span.hi == here.hi && self.diags.items[n - 1].span.file == here.file {
+                return;
+            }
             let found: String = self.t.describe();
             let mut msg: String = String::from("expected ");
             msg.push_str(what);

@@ -88,8 +88,8 @@
         "selfhost/ast.bmb"
       ],
       "pin": {
-        "stage0": "4633f3ff88ec139d7fad46976f5d1b22ba79b15c42535dc8f510c16067aee075",
-        "port": "a06ef8b5f061337d3f9ad0282c6219694eb78babb52da3f00007bab2a2f6224a"
+        "stage0": "42ea46608ca98f22400bc9a5c178daec402a395f4d7a88f2e56a656ebfd349fa",
+        "port": "50a39c56c69168c06e6e206bbf80b5ba5a45c7efa510023b4064c271811cb55e"
       },
       "ledger": {
         "session_tokens": null,

@@ -256,6 +256,12 @@ impl<'a> Parser<'a> {
         }
     }
     fn err_expected(&mut self, what: &str) {
+        // Where the nesting limit stopped a type, what the callers miss
+        // there is not a second finding.
+        let here = self.span();
+        if matches!(self.diags.items.last(), Some(d) if d.code == "E0107" && d.span == here) {
+            return;
+        }
         let found = Self::describe(self.peek());
         let mut d = Diag::new(
             "E0103",
