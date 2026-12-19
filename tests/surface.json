@@ -545,6 +545,10 @@
    "out": "4b978cf035648169",
    "src": "eeceb6ca479bad44"
   },
+  "tests/run/box_deep.bmb": {
+   "out": "558fa97ae19e1d38",
+   "src": "cd6deab1b2fd6dc6"
+  },
   "tests/run/box_places.bmb": {
    "out": "946f79789e81e0c8",
    "src": "2b4eb3573ddbfe63"

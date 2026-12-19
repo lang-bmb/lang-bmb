@@ -1368,9 +1368,9 @@ mod codegen {
             let mut bt: ast::TypeKind = ptr_ty(&bv);
             let mut bp: String = ptr_of(&bv);
             let temp: bool = self.read_temp(base, &bv, &bt, tb);
-            let mut n: usize = 64;
+            let mut n: usize = 256;
             while n > 0 && body::is_box(&bt)
-                invariant n <= 64,
+                invariant n <= 256,
                 decreases n,
             {
                 n = n - 1;
@@ -2417,7 +2417,7 @@ mod codegen {
                 ast::ExprKind::StructLit(pl_structlit0) => { self.todo_at("an expression that is not a place", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } },
                 ast::ExprKind::Path(pl_path0) => { self.todo_at("an expression that is not a place", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } },
                 ast::ExprKind::Deref(dx) => { let dp: Place = self.place(&**dx, ck, tb, f - 1); let reference: bool = match var_name(&**dx) { None => false, Some(rn) => { match self.local_ty(rn.as_str(), tb) { None => false, Some(rlt) => body::is_ref(&rlt), } }, }; if dp.ok && !reference { match body::box_inner(&dp.ty) { None => {}, Some(binner) => { let bh: String = self.unbox(dp.ptr.as_str()); return Place { ptr: bh, ty: binner, ok: true }; }, } } dp },
-                ast::ExprKind::Field(fb, fname) => { let bp: Place = self.place(&**fb, ck, tb, f - 1); if !bp.ok { return bp; } let mut fbt: ast::TypeKind = bp.ty.clone(); let mut fbp: String = bp.ptr.clone(); let mut n: usize = 64; while n > 0 && body::is_box(&fbt) invariant n <= 64, decreases n, { n = n - 1; match body::box_inner(&fbt) { None => {}, Some(finner) => { fbp = self.unbox(fbp.as_str()); fbt = finner; }, } } match self.field_of(&fbt, fname.name.as_str(), tb) { None => { self.todo_at("a field of a type that is not a struct", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } }, Some(fa) => { let fp: String = self.field_ptr(fbp.as_str(), &fbt, fa.k); Place { ptr: fp, ty: fa.ty, ok: true } }, } },
+                ast::ExprKind::Field(fb, fname) => { let bp: Place = self.place(&**fb, ck, tb, f - 1); if !bp.ok { return bp; } let mut fbt: ast::TypeKind = bp.ty.clone(); let mut fbp: String = bp.ptr.clone(); let mut n: usize = 256; while n > 0 && body::is_box(&fbt) invariant n <= 256, decreases n, { n = n - 1; match body::box_inner(&fbt) { None => {}, Some(finner) => { fbp = self.unbox(fbp.as_str()); fbt = finner; }, } } match self.field_of(&fbt, fname.name.as_str(), tb) { None => { self.todo_at("a field of a type that is not a struct", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } }, Some(fa) => { let fp: String = self.field_ptr(fbp.as_str(), &fbt, fa.k); Place { ptr: fp, ty: fa.ty, ok: true } }, } },
                 ast::ExprKind::Match(pl_match0) => { self.todo_at("an expression that is not a place", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } },
                 ast::ExprKind::Return(pl_return0) => { self.todo_at("an expression that is not a place", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } },
                 ast::ExprKind::Try(pl_try0) => { self.todo_at("an expression that is not a place", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } },

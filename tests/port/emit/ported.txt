@@ -344,6 +344,7 @@ tests/run/bit_methods.bmb
 tests/run/bits.bmb
 tests/run/bool_order.bmb
 tests/run/bools.bmb
+tests/run/box_deep.bmb
 tests/run/box_places.bmb
 tests/run/boxes.bmb
 tests/run/branch_drops.bmb
