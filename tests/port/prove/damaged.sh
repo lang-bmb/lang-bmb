@@ -26,6 +26,10 @@ cp cache/proofs proofs.warm
 sed '1s/v5/v4/' damaged > cache/proofs
 "$bmb" verify --cache cache --emit-smt older --stats older.stats "$@"
 echo "exit $?"
-sed 's/$/\r/' proofs.warm | head -c -1 > cache/proofs
+# One command after the other, not a pipe: where the input made no cache both
+# fail, and two processes write their messages in no fixed order.
+sed 's/$/\r/' proofs.warm > proofs.crlf
+head -c -1 proofs.crlf > cache/proofs
+rm -f proofs.crlf
 "$bmb" verify --cache cache --emit-smt crlf --stats crlf.stats "$@"
 echo "exit $?"

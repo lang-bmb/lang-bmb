@@ -70,7 +70,11 @@ cp damaged cache/defs
 "$bmb" verify --def "$first" --cache cache --stats lazy.stats p.bmb
 echo "exit $?"
 cp cache/defs lazy.defs
-sed 's/$/\r/' cold.defs | head -c -1 > cache/defs
+# One command after the other, not a pipe: if both fail, two processes write
+# their messages in no fixed order.
+sed 's/$/\r/' cold.defs > defs.crlf
+head -c -1 defs.crlf > cache/defs
+rm -f defs.crlf
 "$bmb" verify --cache cache --stats crlf.stats p.bmb > /dev/null
 echo "exit $?"
 for h in magic id alone empty bytes; do
