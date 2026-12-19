@@ -2893,6 +2893,8 @@ pub fn elem_ty(t: &TypeKind) -> TypeKind {
         // type: its elements are the array's.
         TypeKind::Ref { inner, .. } => match &inner.kind {
             TypeKind::Slice(e) | TypeKind::Array(e, _) => e.kind.clone(),
+            // A `Vec` or `String` type argument is seen as `&[T]`.
+            r @ TypeKind::Ref { .. } => elem_ty(r),
             other => other.clone(),
         },
         TypeKind::Slice(e) => e.kind.clone(),
@@ -7539,7 +7541,8 @@ impl<'p, 'q> Enc<'p, 'q> {
             );
         }
         // `&mut` arguments: the callee may change the place, the elements
-        // of a slice but never its length; a `&mut Vec<T>` also its length.
+        // of a slice but never its length; a `&mut Vec<T>` also its length,
+        // and so a `&mut T` at a `Vec` or `String` (seen here as `&[T]`).
         let mut post_args = argv.clone();
         let mut old_env = BTreeMap::new();
         for (i, p) in f.params.iter().enumerate() {
@@ -7548,8 +7551,8 @@ impl<'p, 'q> Enc<'p, 'q> {
             {
                 let mut steps = Vec::new();
                 let root = self.place(&args[i], &mut steps, false);
-                let grows =
-                    matches!(&p.ty.kind, TypeKind::Ref { inner, .. } if growable(&inner.kind));
+                let grows = matches!(&p.ty.kind, TypeKind::Ref { inner, .. } if growable(&inner.kind))
+                    || matches!(&param_tys[i], TypeKind::Ref { inner, .. } if matches!(inner.kind, TypeKind::Ref { .. }));
                 let nv = self.behind_mut_after(&root, &argv[i], &param_tys[i], grows);
                 old_env.insert(p.name.name.clone(), argv[i].clone());
                 // The callee left it valid.

@@ -511,10 +511,11 @@ mod encode_exec {
                 if i < args.len() && i < argv.len() && i < param_tys.len() && mut_ref(&def.d.params[i].ty.kind) && has_root(&args[i]) {
                     let mut steps: Vec<encode_terms::Step> = Vec::new();
                     let root: String = self.place(&args[i], &mut steps, false, pg, f - 1);
-                    let grows: bool = match body::ref_inner(&def.d.params[i].ty.kind) {
+                    let grows_decl: bool = match body::ref_inner(&def.d.params[i].ty.kind) {
                         None => false,
                         Some(inner) => growable(&inner),
                     };
+                    let grows: bool = grows_decl || (match body::ref_inner(&param_tys[i]) { None => false, Some(inner) => body::is_ref(&inner), });
                     let nv: encode_terms::Val = self.behind_mut_after(root.as_str(), &argv[i], &param_tys[i], grows, pg);
                     old_env.insert(def.d.params[i].name.name.as_str(), argv[i].clone());
                     self.assume_valid(&nv, &param_tys[i], pg);

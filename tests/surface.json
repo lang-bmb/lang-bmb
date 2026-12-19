@@ -637,6 +637,10 @@
    "out": "d4db2f97027029fe",
    "src": "a368a0e567496686"
   },
+  "tests/run/generic_mut_vec.bmb": {
+   "out": "c6dd86563f8790e6",
+   "src": "b0406d119d80f408"
+  },
   "tests/run/generic_ref_array.bmb": {
    "out": "f36afe6821e0bb1e",
    "src": "285325e73cb253c5"
@@ -968,6 +972,10 @@
   "tests/verify/fail/generic_mut_array.bmb": {
    "out": "6f2e6b9de3b4d0af",
    "src": "a1abd0f33426a16f"
+  },
+  "tests/verify/fail/generic_mut_vec.bmb": {
+   "out": "bda2191de7cf84b7",
+   "src": "d5045d74311220aa"
   },
   "tests/verify/fail/generics.bmb": {
    "out": "9969daee165a0e9c",

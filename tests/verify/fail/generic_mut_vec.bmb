@@ -1,0 +1,68 @@
+#[summary("A write through a generic `&mut T` at a `Vec` or a `String`: what does not follow")]
+mod gmv {
+    struct H { v: Vec<i64>, n: i64 }
+
+    #[effects(alloc)]
+    fn anything() -> i64 {
+        let mut v: Vec<i64> = Vec::new();
+        v.push(1);
+        let mut u: Vec<i64> = Vec::new();
+        u.push(5);
+        u.push(6);
+        set::<Vec<i64>>(&mut v, u);
+        assert(false);
+        1
+    }
+
+    #[effects(alloc)]
+    fn beyond() -> i64 {
+        let mut v: Vec<i64> = Vec::new();
+        let mut u: Vec<i64> = Vec::new();
+        u.push(5);
+        u.push(6);
+        set::<Vec<i64>>(&mut v, u);
+        v[7]
+    }
+
+    #[effects(alloc)]
+    fn old_field() -> i64 {
+        let mut h: H = H { v: Vec::new(), n: 1 };
+        let mut u: Vec<i64> = Vec::new();
+        u.push(5);
+        set::<Vec<i64>>(&mut h.v, u);
+        assert(h.v.len() == 0);
+        h.n
+    }
+
+    #[effects(alloc)]
+    fn old_length() -> usize {
+        let mut v: Vec<i64> = Vec::new();
+        v.push(1);
+        let mut u: Vec<i64> = Vec::new();
+        u.push(5);
+        u.push(6);
+        put::<Vec<i64>>(&mut v, u);
+        assert(v.len() == 1);
+        v.len()
+    }
+
+    #[effects(alloc)]
+    fn old_text() -> usize {
+        let mut s: String = String::from("abc");
+        set::<String>(&mut s, String::new());
+        assert(s.len() == 3);
+        s.len()
+    }
+
+    #[effects(pure)]
+    fn put<T>(x: &mut T, v: T) -> () {
+        *x = v;
+    }
+
+    #[effects(pure)]
+    fn set<T>(x: &mut T, v: T) -> ()
+        ensures *x == v,
+    {
+        *x = v;
+    }
+}

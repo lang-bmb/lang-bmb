@@ -1,0 +1,56 @@
+#[summary("A write through a generic `&mut T` at a `Vec` or a `String` changes its length for the caller")]
+mod gmw {
+    struct H { v: Vec<i64>, n: i64 }
+
+    #[effects(alloc)]
+    fn grown(k: i64) -> (r: i64)
+        ensures r == k,
+    {
+        let mut v: Vec<i64> = Vec::new();
+        v.push(1);
+        let mut u: Vec<i64> = Vec::new();
+        u.push(5);
+        u.push(k);
+        set::<Vec<i64>>(&mut v, u);
+        assert(v.len() == 2);
+        v[1]
+    }
+
+    #[effects(alloc, io)]
+    fn main() -> () {
+        print_i64(grown(6));
+        let mut v: Vec<i64> = Vec::new();
+        let mut u: Vec<i64> = Vec::new();
+        u.push(5);
+        set::<Vec<i64>>(&mut v, u);
+        v.push(9);
+        assert(v.len() == 2);
+        print_i64(v[0] + v[1]);
+        let mut s: String = String::from("a");
+        set::<String>(&mut s, String::from("xyz"));
+        assert(s.len() == 3);
+        print_i64(s.len() as i64);
+        let mut h: H = H { v: Vec::new(), n: 1 };
+        let mut w: Vec<i64> = Vec::new();
+        w.push(7);
+        w.push(8);
+        set::<Vec<i64>>(&mut h.v, w);
+        assert(h.n == 1 && h.v.len() == 2);
+        print_i64(h.v[1]);
+        let mut nn: Vec<Vec<i64>> = Vec::new();
+        let mut mm: Vec<Vec<i64>> = Vec::new();
+        let mut one: Vec<i64> = Vec::new();
+        one.push(4);
+        mm.push(one);
+        set::<Vec<Vec<i64>>>(&mut nn, mm);
+        assert(nn.len() == 1 && nn[0].len() == 1);
+        print_i64(nn[0][0]);
+    }
+
+    #[effects(pure)]
+    fn set<T>(x: &mut T, v: T) -> ()
+        ensures *x == v,
+    {
+        *x = v;
+    }
+}

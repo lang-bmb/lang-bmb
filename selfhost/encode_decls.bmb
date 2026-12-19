@@ -751,7 +751,7 @@ mod encode_decls {
         out.push(Fun { name: String::from(suffix), sort: sort_of(e) });
     }
 
-    #[summary("The element type of an array or of a reference to a slice or to an array (a generic `&T` at an array type); what another reference points to; other types as they are (stage0 elem_ty)")]
+    #[summary("The element type of an array or of a reference to a slice or to an array (a generic `&T` at an array type), also through a second reference (a `Vec` or `String` type argument is seen as `&[T]`); what another reference points to; other types as they are (stage0 elem_ty)")]
     #[effects(alloc)]
     fn elem_ty(t: &ast::TypeKind) -> ast::TypeKind {
         let sh: u8 = shape(t);
@@ -766,7 +766,7 @@ mod encode_decls {
             return inner;
         }
         match body::slice_elem(&inner) {
-            None => { match body::array_elem(&inner) { None => inner, Some(ae) => ae, } },
+            None => { match body::array_elem(&inner) { None => { match body::ref_inner(&inner) { None => inner, Some(r) => { match body::slice_elem(&r) { None => { match body::array_elem(&r) { None => r, Some(ae2) => ae2, } }, Some(se2) => se2, } }, } }, Some(ae) => ae, } },
             Some(se) => se,
         }
     }

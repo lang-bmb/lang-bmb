@@ -108,7 +108,9 @@ enum Op {
     /// fresh array, then the item read back into `cv`: a generic `&mut T`
     /// at an array type, whose value after the call the proof makes anew.
     /// The elements are structs (0), integers (1), arrays (2) or `bool`s
-    /// (3: the value is read under what the array holds).
+    /// (3: the value is read under what the array holds). The same at a
+    /// `Vec` (4) and a `String` (5), whose length the call changes: the
+    /// value is read under the new length.
     GenSet(E, usize),
 }
 
@@ -196,7 +198,7 @@ fn gen_ofunc(rng: &mut Rng, k: usize) -> OFunc {
             22 | 23 => {
                 let e = gen_e(rng, &vars, 1);
                 vars.push(format!("cv{j}"));
-                Op::GenSet(e, rng.below(4))
+                Op::GenSet(e, rng.below(6))
             }
             _ => {
                 vars.push(format!("c{j}"));
@@ -321,6 +323,14 @@ impl OFunc {
                 ),
                 Op::VecSetGrow(e) => format!(
                     "let mut g{j}: Vec<i64> = Vec::new();\n        g{j}.push(0);\n        g{j}[0] = vec_grow(&mut g{j}, {});\n        let cv{j}: i64 = g{j}[0];",
+                    e_text(e)
+                ),
+                Op::GenSet(e, 4) => format!(
+                    "let gw{j}: i64 = {};\n        let mut ga{j}: Vec<i64> = Vec::new();\n        ga{j}.push(0);\n        let mut gn{j}: Vec<i64> = Vec::new();\n        gn{j}.push(1);\n        gn{j}.push(gw{j});\n        gen_set::<Vec<i64>>(&mut ga{j}, gn{j});\n        let cv{j}: i64 = if ga{j}.len() == 2 {{ ga{j}[1] }} else {{ 0 }};",
+                    e_text(e)
+                ),
+                Op::GenSet(e, 5) => format!(
+                    "let gw{j}: i64 = {};\n        let mut ga{j}: String = String::from(\"a\");\n        gen_set::<String>(&mut ga{j}, String::from(\"xyz\"));\n        let cv{j}: i64 = if ga{j}.len() == 3 {{ gw{j} }} else {{ 0 }};",
                     e_text(e)
                 ),
                 Op::GenSet(e, k) => {
