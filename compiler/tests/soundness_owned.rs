@@ -112,6 +112,12 @@ enum Op {
     /// `Vec` (4) and a `String` (5), whose length the call changes: the
     /// value is read under the new length.
     GenSet(E, usize),
+    /// The neighbours of what E0410 refuses (an operand that changes what
+    /// an earlier operand of the same expression refers to): a reference
+    /// held while a later operand changes another variable (0), the change
+    /// made first in a `let` and the reference taken after it (1), and a
+    /// view of one `Vec` while a later operand grows another (2).
+    Held(E, usize),
 }
 
 /// The interpreter's rose tree.
@@ -151,7 +157,7 @@ fn gen_ofunc(rng: &mut Rng, k: usize) -> OFunc {
     let mut vars: Vec<String> = vec!["x".into(), "y".into(), "acc".into()];
     let mut ops = Vec::new();
     for j in 0..2 + rng.below(7) {
-        let op = match rng.below(25) {
+        let op = match rng.below(27) {
             0..=2 => Op::Prepend(gen_e(rng, &vars, 2)),
             3 => Op::Pop,
             4 => Op::SetHead(gen_e(rng, &vars, 1)),
@@ -199,6 +205,11 @@ fn gen_ofunc(rng: &mut Rng, k: usize) -> OFunc {
                 let e = gen_e(rng, &vars, 1);
                 vars.push(format!("cv{j}"));
                 Op::GenSet(e, rng.below(6))
+            }
+            24 | 25 => {
+                let e = gen_e(rng, &vars, 1);
+                vars.push(format!("cv{j}"));
+                Op::Held(e, rng.below(3))
             }
             _ => {
                 vars.push(format!("c{j}"));
@@ -333,6 +344,18 @@ impl OFunc {
                     "let gw{j}: i64 = {};\n        let mut ga{j}: String = String::from(\"a\");\n        gen_set::<String>(&mut ga{j}, String::from(\"xyz\"));\n        let cv{j}: i64 = if ga{j}.len() == 3 {{ gw{j} }} else {{ 0 }};",
                     e_text(e)
                 ),
+                Op::Held(e, 0) => format!(
+                    "let hw{j}: i64 = {};\n        let ha{j}: Pt = Pt {{ x: hw{j} }};\n        let mut hb{j}: Pt = Pt {{ x: 2 }};\n        let cv{j}: i64 = pt_read(&ha{j}, pt_bump(&mut hb{j}, 7));",
+                    e_text(e)
+                ),
+                Op::Held(e, 1) => format!(
+                    "let hw{j}: i64 = {};\n        let mut ha{j}: Pt = Pt {{ x: 0 }};\n        let hk{j}: i64 = pt_bump(&mut ha{j}, hw{j});\n        let cv{j}: i64 = pt_read(&ha{j}, hk{j});",
+                    e_text(e)
+                ),
+                Op::Held(e, _) => format!(
+                    "let hw{j}: i64 = {};\n        let mut ha{j}: Vec<i64> = Vec::new();\n        ha{j}.push(hw{j});\n        let mut hb{j}: Vec<i64> = Vec::new();\n        let cv{j}: i64 = first_of(ha{j}.as_slice(), vec_grow(&mut hb{j}, 3));",
+                    e_text(e)
+                ),
                 Op::GenSet(e, k) => {
                     let e = e_text(e);
                     let (ty, old, new, read) = match k {
@@ -374,7 +397,11 @@ impl OFunc {
         for (j, op) in self.ops.iter().enumerate() {
             if matches!(
                 op,
-                Op::CellLeave(..) | Op::PtLeave(_) | Op::VecSetGrow(_) | Op::GenSet(..)
+                Op::CellLeave(..)
+                    | Op::PtLeave(_)
+                    | Op::VecSetGrow(_)
+                    | Op::GenSet(..)
+                    | Op::Held(..)
             ) {
                 tail = format!("({tail}).wrapping_add(cv{j})");
             }
@@ -495,7 +522,7 @@ impl OFunc {
                     env.push((format!("cv{j}"), v));
                 }
                 // The pushes come first, then the write of the first item.
-                Op::VecSetGrow(e) | Op::GenSet(e, _) => {
+                Op::VecSetGrow(e) | Op::GenSet(e, _) | Op::Held(e, _) => {
                     let v = e_eval(e, &env)?;
                     env.push((format!("cv{j}"), v));
                 }
@@ -505,7 +532,11 @@ impl OFunc {
         for (j, op) in self.ops.iter().enumerate() {
             if matches!(
                 op,
-                Op::CellLeave(..) | Op::PtLeave(_) | Op::VecSetGrow(_) | Op::GenSet(..)
+                Op::CellLeave(..)
+                    | Op::PtLeave(_)
+                    | Op::VecSetGrow(_)
+                    | Op::GenSet(..)
+                    | Op::Held(..)
             ) {
                 r = r.wrapping_add(lookup(&env, &format!("cv{j}")));
             }
@@ -639,6 +670,29 @@ const HELPERS: &str = "    struct Node { v: i64, next: Option<Box<Node>> }
     }
 
     #[effects(pure)]
+    fn pt_bump(p: &mut Pt, e: i64) -> (r: i64)
+        ensures p.x == e && r == e,
+    {
+        p.x = e;
+        e
+    }
+
+    #[effects(pure)]
+    fn pt_read(a: &Pt, b: i64) -> (r: i64)
+        ensures r == a.x,
+    {
+        a.x
+    }
+
+    #[effects(pure)]
+    fn first_of(a: &[i64], b: i64) -> (r: i64)
+        requires a.len() > 0,
+        ensures r == a[0],
+    {
+        a[0]
+    }
+
+    #[effects(pure)]
     fn gen_set<T>(x: &mut T, v: T) -> ()
         ensures *x == v,
     {
@@ -713,7 +767,7 @@ const HELPERS: &str = "    struct Node { v: i64, next: Option<Box<Node>> }
     }
 
 ";
-const LEAVE_HELPERS: [&str; 7] = [
+const LEAVE_HELPERS: [&str; 10] = [
     "cell_ret",
     "cell_try",
     "cell_try0",
@@ -721,6 +775,9 @@ const LEAVE_HELPERS: [&str; 7] = [
     "pt_ret",
     "vec_grow",
     "gen_set",
+    "pt_bump",
+    "pt_read",
+    "first_of",
 ];
 
 #[derive(Clone, Copy, Debug)]
