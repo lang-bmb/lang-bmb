@@ -1,0 +1,43 @@
+# Rust habits in BMB
+
+BMB is written with Rust's surface, so a program written from Rust habits meets two kinds of difference. Some forms are not programs: the checker rejects them with an E02xx diagnostic whose `fix` names the form to write (ADR-0013). Others are accepted and look the same, but do not do at run time what they do in Rust: where Rust panics or wraps, BMB asks for a proof before it builds. The second kind is the one to read first, because nothing marks it in the text of the program.
+
+Every row names the test that fixes it. The complete list of rejected forms is the table in [reference chapter 04](reference/04-expressions-and-control.md#rust-habits-that-are-not-accepted); the codes are in [`diagnostics.md`](diagnostics.md).
+
+## Accepted, but they run differently
+
+In Rust these forms are checked when the program runs. In BMB each one is a proof obligation (the table of [chapter 07](reference/07-proof-gate.md#kinds-of-obligation)): `bmb verify` reports it with a counterexample, and `bmb build` writes no executable while it is unproved (`tests/conformance/07/build_refused_unproved_obligation.bmb`). A proved obligation has no run-time check. An unproved one that is built anyway with `bmb emit-llvm --all-checks` stays a check, and a failed check ends the program in a trap, with no message and no unwinding (`tests/conformance/08/false_assume_ends_in_trap.bmb`).
+
+| In Rust | In BMB | Code | What to write | Test |
+| --- | --- | --- | --- | --- |
+| `a + b`, `a - b`, `a * b`, `-a` past the type's range panic in a debug build and wrap in a release build | An obligation that the result is in range | E0803 | a `requires` that bounds the operands, or say what is meant: `wrapping_add`, `checked_add`, `saturating_add` and the rest have no overflow obligation | `tests/verify/fail/arith.bmb`, `tests/verify/pass/arith_methods.bmb` |
+| `a / b` with `b == 0` panics | An obligation that the divisor is not zero (and that `i64::MIN / -1` does not overflow) | E0804, E0803 | `requires b != 0`, or branch on it | `tests/verify/fail/arith.bmb` |
+| `x << k` with `k` past the width panics in a debug build | An obligation that the shift amount is within the width | E0803 | `requires k < 32` and the like | `tests/verify/fail/bits.bmb` |
+| `x as u8` keeps the low bits | `as` between integers keeps the value; an obligation that the value fits the target | E0815 | a `requires` on the range; for a conversion that may not fit, `u8::try_from(x).ok()`, an `Option` with no obligation | `tests/verify/fail/conversions.bmb`, [chapter 04](reference/04-expressions-and-control.md#conversions) |
+| `v[i]` out of range panics | An obligation that `i < v.len()` | E0805 | `requires i < v.len()`, or index inside `if i < v.len()` | `tests/verify/fail/bounds.bmb` |
+| `&s[a..b]` off a character boundary panics | An obligation that both ends are character boundaries and `a <= b` | E0820 | `requires s.is_char_boundary(a) && s.is_char_boundary(b) && a <= b`, or test it with `is_char_boundary` | `tests/verify/fail/strings.bmb`, `tests/verify/pass/strings.bmb` |
+| `assert!(c)` is checked when it runs | `assert(c);` (the macro is E0202) is proved and never executed: it is not a run-time check even when unproved | E0810 | prove it, or keep the case as a branch of the program | `tests/conformance/07/emit_all_checks_skips_the_proof.bmb` and [chapter 07](reference/07-proof-gate.md#build-and-emit-llvm) |
+| `panic!`, `unreachable!` stop the program | Not written (E0202): a case that cannot occur is proved not to occur | E0202 | a `requires` or an `assert` that rules the case out, or a branch that handles it | `tests/conformance/04/habits_names_macros_escapes.bmb` |
+| `a + b` is machine arithmetic wherever it is written | Arithmetic in `requires`, `ensures`, invariants and ghost code is over mathematical integers: `requires a + b <= 255` with `a`, `b: u8` has no overflow | — | write the bound as it reads | `tests/conformance/06/spec_arithmetic_is_mathematical.bmb` (ADR-0017) |
+| `push` past the capacity reallocates; past `isize::MAX` bytes it panics | `push` past the maximum length of a `Vec` ends the program like an allocation failure, and the proof takes the length after `push` as within the maximum | — | nothing to write; `Vec::with_capacity(n)` has an obligation on `n` (E0816) | `tests/verify/pass/unbounded_push.bmb` (ADR-0124) |
+
+## Rejected, by what the habit was for
+
+The rejected forms are grouped here by what a Rust author reaches for them to do. The diagnostic's `fix` carries the form to write, and where the rewrite is mechanical, the replacement text. Each group's examples are in the test files named.
+
+| What the habit is for | Rejected forms (code) | What to write | Test |
+| --- | --- | --- | --- |
+| Leaving types to inference | untyped `let` (E0201), no return type (E0209), untyped closure parameters (E0263), a generic call without type arguments (E0237) | write the type: `let y: T = e;`, `-> ()`, `\|x: T\| -> R { .. }`, `f::<T>(x)` | `tests/check/err/rust_habits.bmb`, `tests/check/err/fn_values.bmb`, `tests/check/err/generics.bmb` |
+| Shorter names | `use` (E0214), `crate::`, `super::`, `self::` (E0242), `Option::Some` (E0221), field shorthand `P { x }` (E0222), struct update `..p` (E0223) | the full path from the root, bare `Some`/`Ok`, every field written | `tests/check/err/items.bmb`, `tests/check/err/rust_paths.bmb`, `tests/check/err/habits.bmb` |
+| Matching less than every case | `_ =>` (E0224), `if let` (E0225), `while let`, `let .. else`, pattern `let` (E0226), `.unwrap()`, `.expect()` (E0229), destructuring `let` (E0230), guards, or-patterns, literal and nested patterns (E0232), `match` on an integer (E0423) | one arm per variant; `match` both cases; an `if` in the arm body; `if` on a condition for integers | `tests/check/err/habits.bmb` |
+| Tuples | tuples, tuple structs, struct-form variants (E0233) | a struct with named fields; a variant `V(Data)` | `tests/check/err/habits.bmb` |
+| Iterating a collection | `for x in &v`, `for x in v.iter()` (E0252) | `for i in 0..v.len()` and `v[i]` | `tests/check/err/rust_habits.bmb` |
+| Macros | `vec!`, `println!`, `assert!`, `panic!` (E0202) | `[a, b]`, `Vec::with_capacity(n)` and `push`; `print_i64(x)`; `assert(c);`; prove the case away | `tests/check/err/rust_habits.bmb`, `tests/conformance/04/assert_errors.bmb`, `tests/conformance/04/habits_names_macros_escapes.bmb` |
+| Holding a reference | a reference as a local, a return type or a field (E0403), lifetimes (E0208) | references are parameters only: return an owned value or an index | `tests/check/err/types.bmb`, `tests/check/err/data_types.bmb`, `tests/check/err/rust_habits.bmb` |
+| Shared or interior ownership | `Rc`, `RefCell`, `Cell`, `Arc` (E0238), `drop`, `mem::take` (E0219), moving out from behind `&mut` (E0239) | one owner (`Box`, `Vec`, indices into a `Vec`); `std::mem::replace`, `std::mem::swap` | `tests/check/err/boxes.bmb`, `tests/check/err/mem_moves.bmb` |
+| Dynamic dispatch and generic shortcuts | `dyn Trait` (E0236), `impl<T> Trait for T` (E0235), `where` (E0240), `impl Fn` arguments (E0265), function pointers and returned closures (E0264), a capturing closure without `move` (E0262) | a type parameter with a bound `<F: Fn(A) -> R>` next to the parameter; an enum of closed variants; `move \|x: T\| -> R { .. }` | `tests/check/err/traits.bmb`, `tests/check/err/generics.bmb`, `tests/check/err/fn_values.bmb` |
+| Conversions | `x as f64` (E0205), `T::from(x)`, `.into()`, `.try_into()` (E0212), `T::try_from(x).expect(..)` (E0213), a `Vec` or `String` where a slice or `&str` is expected (E0218) | `f64::from(x)`; `x as T` between integers; `v.as_slice()`, `s.as_str()` | `tests/check/err/conversions.bmb`, `tests/check/err/float_literals.bmb`, `tests/check/err/strings.bmb`, `tests/check/err/vec.bmb` |
+| Item modifiers | `pub` (E0207), `static` (E0261), `#[derive]` (E0220), `mut` parameters (E0210), `&self` without its type (E0228) | delete `pub` and `derive`; `const`; a `let mut` copy inside the body; `self: &T` | `tests/check/err/items.bmb`, `tests/check/err/consts.bmb`, `tests/check/err/rust_habits.bmb`, `tests/check/err/habits.bmb` |
+| Leaving the checked language | `unsafe` (E0215), Verus's `#[verifier::external_body]` (E0216) and `admit()` (E0217), `extern` items (E0207, `UNSUPPORTED_ITEMS` in `compiler/src/parser.rs`) | `#[external_body]` or `assume(p(..))` with a rationale, which the verdict marks as trusted ([chapter 08](reference/08-effects-and-escape-hatches.md)) | `tests/check/err/escapes.bmb` |
+
+What a verdict covers once the program is accepted, and what it takes on trust, is in [`threat-model.md`](threat-model.md).

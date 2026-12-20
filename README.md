@@ -35,6 +35,8 @@ The plan and where the work stands on it are in [`docs/ROADMAP.md`](docs/ROADMAP
 | [`docs/CLAIMS.md`](docs/CLAIMS.md) | Each claim, its state, the evidence |
 | [`docs/adr/`](docs/adr/) | Decision records (ADRs) |
 | [`docs/diagnostics.md`](docs/diagnostics.md) | Diagnostic codes |
+| [`docs/rust-habits.md`](docs/rust-habits.md) | Rust habits BMB rejects or runs differently, with the code and the fix |
+| [`docs/threat-model.md`](docs/threat-model.md) | What a verdict states, what it trusts, and how to check the solver's input and the proof caches |
 | [`compiler/README.md`](compiler/README.md) | Using the compiler; surface rules |
 
 Benchmarks, their harnesses, frozen task sets, result rows and measurement reports are in [`bmb-bench`](https://github.com/lang-bmb/bmb-bench).
