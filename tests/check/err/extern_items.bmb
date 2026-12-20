@@ -1,0 +1,11 @@
+#[summary("A program cannot declare a foreign function: an `extern` block is not an item")]
+mod ext {
+    extern "C" {
+        fn abs(x: i32) -> i32;
+    }
+
+    #[effects(pure)]
+    fn keep(x: i64) -> i64 {
+        x
+    }
+}

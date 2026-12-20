@@ -1,0 +1,1 @@
+{"code":"E0207","severity":"error","message":"`extern` items are not supported in milestone 1","file":"err/extern_items.bmb","line":3,"col":5,"end_line":3,"end_col":11,"fix":{"message":"units hold `fn`, `spec fn`, `const`, `struct`, `enum`, `trait` and `impl`"}}

@@ -289,6 +289,10 @@
    "out": "565bf2e76567dffb",
    "src": "bfdd3eecab0c1686"
   },
+  "tests/check/err/extern_items.bmb": {
+   "out": "bfadbb668d81df6a",
+   "src": "0076e465ae6eff4f"
+  },
   "tests/check/err/field_order.bmb": {
    "out": "c911be696d1e5eed",
    "src": "dcf3823c287ac754"
