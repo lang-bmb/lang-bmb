@@ -693,12 +693,12 @@ MUTANTS = [
                     || matches!(&param_tys[i], TypeKind::Ref { inner, .. } if matches!(inner.kind, TypeKind::Ref { .. }));''',
      '''                let grows = matches!(&p.ty.kind, TypeKind::Ref { inner, .. } if growable(&inner.kind));''',
      "whether a call may change the length behind a `&mut` argument is read from the declared type only: a generic `&mut T` at a `Vec` or a `String` keeps its old length, and with a postcondition that fixes the new value anything is proved"),
-    ("v-param-array-literal-default", "incomplete", V,
+    ("v-param-array-literal-default", "unsound", V,
      '''                    TypeKind::Named { .. } | TypeKind::Param(_)
                 ) || agg_elem(&elem_ty(&self.ty(e)), self.prog.t) =>''',
      '''                    TypeKind::Named { .. }
                 ) || agg_elem(&elem_ty(&self.ty(e)), self.prog.t) =>''',
-     "an array literal of a type parameter's values starts from a constant array of the default `0`, which is not of the parameter's sort: the proof ends in a solver error (E0812)"),
+     "an array literal of a type parameter's values starts from a constant array of the default `0`, which is not of the parameter's sort: the proof ends in a solver error (E0812). Its effect is a true program refused, not a false one proved; it is classed with the two mutants above as one of the three fixes this group keeps"),
 ]
 
 
