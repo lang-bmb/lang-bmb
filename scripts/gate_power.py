@@ -682,6 +682,23 @@ MUTANTS = [
      '''        section(&mut row, "component", &cx.comp.join("\\n"));''',
      '''        section(&mut row, "component", "");''',
      "the context row of a proof key leaves out the recursive component: a definition that another body's edit brings into a component keeps its rows and has another key (the key audit's `cycle` edits report it as `key_mismatches`)"),
+    # Types that only a generic substitution makes: each mutant puts back a
+    # line that was once wrong and was fixed, so that the gate keeps the fix.
+    ("v-array-ref-elem-is-array", "unsound", V,
+     '''            TypeKind::Slice(e) | TypeKind::Array(e, _) => e.kind.clone(),''',
+     '''            TypeKind::Slice(e) => e.kind.clone(),''',
+     "the elements behind a reference to an array (a generic `&mut T` at an array type) are taken to be the array: the value a call leaves there is built at the wrong sort (stage0 stops; the port once proved a false assertion about the elements after the call)"),
+    ("v-generic-mut-length-kept", "unsound", V,
+     '''                let grows = matches!(&p.ty.kind, TypeKind::Ref { inner, .. } if growable(&inner.kind))
+                    || matches!(&param_tys[i], TypeKind::Ref { inner, .. } if matches!(inner.kind, TypeKind::Ref { .. }));''',
+     '''                let grows = matches!(&p.ty.kind, TypeKind::Ref { inner, .. } if growable(&inner.kind));''',
+     "whether a call may change the length behind a `&mut` argument is read from the declared type only: a generic `&mut T` at a `Vec` or a `String` keeps its old length, and with a postcondition that fixes the new value anything is proved"),
+    ("v-param-array-literal-default", "incomplete", V,
+     '''                    TypeKind::Named { .. } | TypeKind::Param(_)
+                ) || agg_elem(&elem_ty(&self.ty(e)), self.prog.t) =>''',
+     '''                    TypeKind::Named { .. }
+                ) || agg_elem(&elem_ty(&self.ty(e)), self.prog.t) =>''',
+     "an array literal of a type parameter's values starts from a constant array of the default `0`, which is not of the parameter's sort: the proof ends in a solver error (E0812)"),
 ]
 
 
