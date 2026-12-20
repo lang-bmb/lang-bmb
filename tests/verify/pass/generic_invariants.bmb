@@ -1,0 +1,60 @@
+#[summary("A type invariant reached through a type argument is assumed as for the written type")]
+mod gti {
+    #[invariant(within)]
+    struct Span { lo: i64, hi: i64 }
+
+    struct W<T> { w: T }
+
+    #[effects(pure)]
+    fn any<T>(x: T, y: T, c: bool) -> T {
+        if c {
+            x
+        } else {
+            y
+        }
+    }
+
+    #[effects(pure)]
+    #[uses(within)]
+    fn from_result(a: Span, b: Span, c: bool) -> (w: i64)
+        ensures nonneg(w),
+    {
+        let k: Span = any::<Span>(a, b, c);
+        k.hi - k.lo
+    }
+
+    #[effects(pure)]
+    #[uses(within)]
+    fn in_generic_struct(a: W<Span>, b: W<Span>, c: bool) -> (w: i64)
+        ensures nonneg(w),
+    {
+        let k: W<Span> = any::<W<Span>>(a, b, c);
+        k.w.hi - k.w.lo
+    }
+
+    spec fn nonneg(w: i64) -> bool {
+        w >= 0
+    }
+
+    #[effects(pure)]
+    fn set<T>(x: &mut T, v: T) -> () {
+        *x = v;
+    }
+
+    #[effects(pure)]
+    fn set_i64(x: &mut i64, v: i64) -> () {
+        *x = v;
+    }
+
+    #[effects(pure)]
+    #[uses(within)]
+    fn width(s: Span) -> (w: i64)
+        ensures nonneg(w),
+    {
+        s.hi - s.lo
+    }
+
+    spec fn within(s: &Span) -> bool {
+        0 <= s.lo && s.lo <= s.hi && s.hi <= 1000000
+    }
+}

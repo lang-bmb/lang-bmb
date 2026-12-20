@@ -1,0 +1,180 @@
+#[summary("A type parameter at an array type: the old or another element does not follow")]
+mod gtaf {
+    struct H { xs: [i64; 2], n: i64 }
+
+    enum L<T> { Nil, Cons(T, Box<L<T>>) }
+
+    struct S { a: i64, b: i64 }
+
+    struct W<T> { x: T, n: i64 }
+
+    #[effects(alloc)]
+    fn enum_payload() -> i64 {
+        let l: L<[i64; 2]> = L::Cons([4, 5], Box::new(L::Nil));
+        let h: [i64; 2] = head::<[i64; 2]>(l, [0, 0]);
+        assert(h[1] == 4);
+        h[1]
+    }
+
+    #[effects(pure)]
+    fn get<T: Copy>(x: &T) -> (r: T)
+        ensures r == *x,
+    {
+        *x
+    }
+
+    #[effects(pure)]
+    fn head<T>(l: L<T>, d: T) -> T {
+        match l {
+            L::Nil => d,
+            L::Cons(a, _) => a,
+        }
+    }
+
+    #[effects(pure)]
+    fn local_literal() -> i64 {
+        let v: i64 = pick::<i64>(3, 4, false);
+        let w: [i64; 2] = pick::<[i64; 2]>([1, 2], [7, 8], true);
+        assert(w[1] == 8);
+        w[1]
+    }
+
+    #[effects(pure)]
+    fn pick<T: Copy>(x: T, y: T, c: bool) -> (r: T)
+        ensures r == (if c { x } else { y }),
+    {
+        let a: [T; 2] = [x, y];
+        if c {
+            a[0]
+        } else {
+            a[1]
+        }
+    }
+
+    #[effects(pure)]
+    fn put<T>(o: &mut Option<T>, v: T) -> ()
+        ensures *o == Some(v),
+    {
+        *o = Some(v);
+    }
+
+    #[effects(pure)]
+    fn read_array() -> i64 {
+        let a: [i64; 2] = [1, 2];
+        let b: [i64; 2] = get::<[i64; 2]>(&a);
+        assert(b[1] == 1);
+        b[1]
+    }
+
+    #[effects(pure)]
+    fn read_nested() -> i64 {
+        let n: [[u8; 2]; 2] = [[1, 2], [3, 4]];
+        let m: [[u8; 2]; 2] = get::<[[u8; 2]; 2]>(&n);
+        assert(m[1][1] == 3);
+        m[1][1] as i64
+    }
+
+    #[effects(pure)]
+    fn rep<T: Copy>(x: T) -> (r: [T; 3])
+        ensures r[2] == x,
+    {
+        [x; 3]
+    }
+
+    #[effects(pure)]
+    fn repeated() -> i64 {
+        let a: [i64; 3] = rep::<i64>(3);
+        let b: [[i64; 2]; 3] = rep::<[i64; 2]>([5, 6]);
+        assert(b[2][1] == 5);
+        b[2][1]
+    }
+
+    #[effects(pure)]
+    fn second() -> i64 {
+        let b: [i64; 2] = snd::<[i64; 2]>([[1, 2], [5, 6]]);
+        let s: S = snd::<S>([S { a: 1, b: 2 }, S { a: 3, b: 4 }]);
+        assert(s.b == 2);
+        s.b
+    }
+
+    #[effects(pure)]
+    fn set<T>(x: &mut T, v: T) -> ()
+        ensures *x == v,
+    {
+        *x = v;
+    }
+
+    #[effects(pure)]
+    fn setx<T>(w: &mut W<T>, v: T) -> ()
+        ensures w.x == v && w.n == old(w).n,
+    {
+        w.x = v;
+    }
+
+    #[effects(pure)]
+    fn snd<T: Copy>(xs: [T; 2]) -> (r: T)
+        ensures r == xs[1],
+    {
+        xs[1]
+    }
+
+    #[effects(alloc)]
+    fn write_box() -> i64 {
+        let mut b: Box<[i64; 2]> = Box::new([1, 2]);
+        set::<Box<[i64; 2]>>(&mut b, Box::new([5, 6]));
+        assert((*b)[0] == 1);
+        (*b)[0]
+    }
+
+    #[effects(alloc)]
+    fn write_boxes() -> i64 {
+        let mut a: [Box<i64>; 2] = [Box::new(1), Box::new(2)];
+        set::<[Box<i64>; 2]>(&mut a, [Box::new(5), Box::new(6)]);
+        assert(*a[1] == 2);
+        *a[1]
+    }
+
+    #[effects(pure)]
+    fn write_field() -> i64 {
+        let mut h: H = H { xs: [1, 2], n: 9 };
+        set::<[i64; 2]>(&mut h.xs, [5, 6]);
+        assert(h.xs[0] == 1);
+        h.xs[0]
+    }
+
+    #[effects(pure)]
+    fn write_in_generic_struct() -> i64 {
+        let mut w: W<[i64; 2]> = W { x: [1, 2], n: 3 };
+        setx::<[i64; 2]>(&mut w, [5, 6]);
+        assert(w.x[1] == 2);
+        w.x[1]
+    }
+
+    #[effects(pure)]
+    fn write_in_option() -> i64 {
+        let mut o: Option<[i64; 2]> = Some([1, 2]);
+        put::<[i64; 2]>(&mut o, [5, 6]);
+        match o {
+            None => { assert(false); 0 },
+            Some(a) => { assert(a[1] == 2); a[1] },
+        }
+    }
+
+    #[effects(pure)]
+    fn write_option() -> i64 {
+        let mut o: Option<[i64; 2]> = None;
+        set::<Option<[i64; 2]>>(&mut o, Some([7, 8]));
+        match o {
+            None => 0,
+            Some(a) => { assert(a[1] == 7); a[1] },
+        }
+    }
+
+    #[effects(pure)]
+    fn write_row() -> i64 {
+        let mut a: [[i64; 2]; 2] = [[1, 2], [3, 4]];
+        set::<[i64; 2]>(&mut a[1], [5, 6]);
+        assert(a[1][0] == 3);
+        a[1][0]
+    }
+}

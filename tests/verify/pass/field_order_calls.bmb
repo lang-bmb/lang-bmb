@@ -1,0 +1,92 @@
+#[summary("Structs that share field names in another order: a call reads and writes the fields of its parameter's struct")]
+mod dfo {
+    struct A { a: i64, b: i64 }
+
+    struct B { b: i64, a: i64 }
+
+    struct In { b: i64, a: i64 }
+
+    struct Out { z: i64, i: In }
+
+    #[effects(pure)]
+    fn at(p: &[A], k: usize) -> (r: i64)
+        requires k < p.len(),
+        ensures r == p[k].b,
+    {
+        p[k].b
+    }
+
+    #[effects(pure)]
+    fn deep(p: &mut Out, v: i64) -> ()
+        ensures p.i.a == v, p.i.b == old(p).i.b, p.z == old(p).z,
+    {
+        p.i.a = v;
+    }
+
+    #[effects(pure)]
+    fn geta(p: &A) -> (r: i64)
+        ensures r == p.a,
+    {
+        p.a
+    }
+
+    #[effects(pure)]
+    fn read() -> i64 {
+        let p: B = B { b: 1, a: 2 };
+        let q: A = A { a: 10, b: 20 };
+        let x: i64 = geta(&q);
+        assert(x == 10 && p.a == 2);
+        x
+    }
+
+    #[effects(pure)]
+    fn read_element() -> i64 {
+        let p: B = B { b: 1, a: 2 };
+        let arr: [A; 2] = [A { a: 1, b: 2 }, A { a: 3, b: 4 }];
+        let y: i64 = at(&arr, 1);
+        assert(y == 4 && p.a == 2);
+        y
+    }
+
+    #[effects(pure)]
+    fn seta(p: &mut A, v: i64) -> ()
+        ensures p.a == v, p.b == old(p).b,
+    {
+        p.a = v;
+    }
+
+    #[effects(pure)]
+    fn setat(p: &mut [A], k: usize, v: i64) -> ()
+        requires k < p.len(),
+        ensures p.len() == old(p).len(), p[k].b == v, p[k].a == old(p)[k].a,
+    {
+        p[k].b = v;
+    }
+
+    #[effects(pure)]
+    fn write() -> i64 {
+        let p: B = B { b: 1, a: 2 };
+        let mut w: A = A { a: 3, b: 4 };
+        seta(&mut w, 7);
+        assert(w.a == 7 && w.b == 4 && p.b == 1);
+        w.a
+    }
+
+    #[effects(pure)]
+    fn write_element() -> i64 {
+        let p: [B; 2] = [B { b: 1, a: 2 }, B { b: 5, a: 6 }];
+        let mut arr: [A; 2] = [A { a: 1, b: 2 }, A { a: 3, b: 4 }];
+        setat(&mut arr, 1, 9);
+        assert(arr[1].b == 9 && arr[1].a == 3 && p[1].a == 6);
+        arr[1].b
+    }
+
+    #[effects(pure)]
+    fn write_inner() -> i64 {
+        let p: B = B { b: 1, a: 2 };
+        let mut o: Out = Out { z: 5, i: In { b: 8, a: 9 } };
+        deep(&mut o, 11);
+        assert(o.i.a == 11 && o.i.b == 8 && o.z == 5 && p.a == 2);
+        o.i.a
+    }
+}

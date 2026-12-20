@@ -1,0 +1,13 @@
+{"code":"E0820","severity":"error","message":"the range may not lie on character boundaries of the string in `gttf::generic_mut`; counterexample: a = [127, 27, 11, 111, ..] (len 9409), b = [45, 64, 63, 130, ..] (len 9993)","file":"fail/generic_text.bmb","line":13,"col":20,"end_line":13,"end_col":42,"fix":{"message":"check `s.is_char_boundary(a) && s.is_char_boundary(b) && a <= b` before `&s[a..b]`, or require it"}}
+{"code":"E0820","severity":"error","message":"the range may not lie on character boundaries of the string in `gttf::generic_result`; counterexample: a = [127, 27, 11, 111, ..] (len 9409), b = [45, 64, 63, 130, ..] (len 9993), c = false","file":"fail/generic_text.bmb","line":23,"col":20,"end_line":23,"end_col":42,"fix":{"message":"check `s.is_char_boundary(a) && s.is_char_boundary(b) && a <= b` before `&s[a..b]`, or require it"}}
+{"code":"E0820","severity":"error","message":"the range may not lie on character boundaries of the string in `gttf::written_mut`; counterexample: a = [127, 27, 11, 111, ..] (len 9409), b = [45, 64, 63, 130, ..] (len 9993)","file":"fail/generic_text.bmb","line":62,"col":20,"end_line":62,"end_col":42,"fix":{"message":"check `s.is_char_boundary(a) && s.is_char_boundary(b) && a <= b` before `&s[a..b]`, or require it"}}
+{"code":"E0820","severity":"error","message":"the range may not lie on character boundaries of the string in `gttf::written_result`; counterexample: a = [127, 27, 11, 111, ..] (len 9409), b = [45, 64, 63, 130, ..] (len 9993), c = false","file":"fail/generic_text.bmb","line":72,"col":20,"end_line":72,"end_col":42,"fix":{"message":"check `s.is_char_boundary(a) && s.is_char_boundary(b) && a <= b` before `&s[a..b]`, or require it"}}
+{"def":"gttf::count","status":"verified","obligations":0,"failed":0,"rlimit":0,"rlimit_max":0}
+{"def":"gttf::generic_mut","status":"failed","obligations":1,"failed":1,"rlimit":235497,"rlimit_max":235497}
+{"def":"gttf::generic_result","status":"failed","obligations":1,"failed":1,"rlimit":235497,"rlimit_max":235497}
+{"def":"gttf::pick","status":"verified","obligations":1,"failed":0,"rlimit":323,"rlimit_max":323}
+{"def":"gttf::pick_string","status":"verified","obligations":0,"failed":0,"rlimit":0,"rlimit_max":0}
+{"def":"gttf::put","status":"verified","obligations":0,"failed":0,"rlimit":0,"rlimit_max":0}
+{"def":"gttf::put_string","status":"verified","obligations":0,"failed":0,"rlimit":0,"rlimit_max":0}
+{"def":"gttf::written_mut","status":"failed","obligations":1,"failed":1,"rlimit":236301,"rlimit_max":236301}
+{"def":"gttf::written_result","status":"failed","obligations":1,"failed":1,"rlimit":236301,"rlimit_max":236301}

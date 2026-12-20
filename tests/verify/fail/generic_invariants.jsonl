@@ -1,0 +1,14 @@
+{"code":"E0823","severity":"error","message":"type invariant of `gtif::Span` may not hold for argument `s` of `gtif::any` in `gtif::argument`; counterexample: a = Span { lo: 0, hi: 0 }, c = false, argument = Span { lo: 0, hi: -1 }","file":"fail/generic_invariants.bmb","line":22,"col":21,"end_line":22,"end_col":22}
+{"code":"E0823","severity":"error","message":"type invariant of `gtif::Span` may not hold for argument `s` of `gtif::width` in `gtif::generic_field`; counterexample: a = Span { lo: 0, hi: 0 }, argument = Span { lo: 0, hi: 1000001 }","file":"fail/generic_invariants.bmb","line":30,"col":15,"end_line":30,"end_col":16}
+{"code":"E0823","severity":"error","message":"type invariant of `gtif::W<gtif::Span>` may not hold for the result at the end of the body in `gtif::generic_struct_field`; counterexample: a = Span> { w: Span { lo: 0, hi: 0 } }, result = Span> { w: Span { lo: 1, hi: 0 } }","file":"fail/generic_invariants.bmb","line":38,"col":9,"end_line":38,"end_col":10}
+{"code":"E0823","severity":"error","message":"type invariant of `gtif::Span` may not hold for argument `s` of `gtif::width` in `gtif::written_field`; counterexample: a = Span { lo: 0, hi: 0 }, argument = Span { lo: 0, hi: 1000001 }","file":"fail/generic_invariants.bmb","line":72,"col":15,"end_line":72,"end_col":16}
+{"code":"E0823","severity":"error","message":"type invariant of `gtif::Span` may not hold for argument `b` of `gtif::set` in `gtif::written_through`; counterexample: a = Span { lo: 0, hi: 0 }, argument = Span { lo: 9, hi: 3 }","file":"fail/generic_invariants.bmb","line":82,"col":29,"end_line":82,"end_col":30}
+{"def":"gtif::any","status":"verified","obligations":1,"failed":0,"rlimit":323,"rlimit_max":323}
+{"def":"gtif::argument","status":"failed","obligations":1,"failed":1,"rlimit":736,"rlimit_max":736}
+{"def":"gtif::generic_field","status":"failed","obligations":1,"failed":1,"rlimit":938,"rlimit_max":938}
+{"def":"gtif::generic_struct_field","status":"failed","obligations":1,"failed":1,"rlimit":939,"rlimit_max":939}
+{"def":"gtif::set","status":"verified","obligations":0,"failed":0,"rlimit":0,"rlimit_max":0}
+{"def":"gtif::set_i64","status":"verified","obligations":0,"failed":0,"rlimit":0,"rlimit_max":0}
+{"def":"gtif::width","status":"verified","obligations":2,"failed":0,"rlimit":1319,"rlimit_max":692}
+{"def":"gtif::written_field","status":"failed","obligations":1,"failed":1,"rlimit":938,"rlimit_max":938}
+{"def":"gtif::written_through","status":"failed","obligations":1,"failed":1,"rlimit":235,"rlimit_max":235}

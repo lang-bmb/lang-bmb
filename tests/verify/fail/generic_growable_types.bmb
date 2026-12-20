@@ -1,0 +1,282 @@
+#[summary("A type parameter at a `Vec` or a `String`: the old length does not follow, with or without a contract")]
+mod gtgf {
+    trait Store {
+        #[effects(pure)]
+        fn put2(self: &mut Self, o: Self) -> ();
+    }
+
+    struct H { v: Vec<i64>, n: i64 }
+
+    impl Store for H {
+        #[effects(pure)]
+        fn put2(self: &mut H, o: H) -> ()
+            ensures *self == o,
+        {
+            *self = o;
+        }
+    }
+
+    struct V<T> { w: T }
+
+    impl<T> V<T> {
+        #[effects(pure)]
+        fn out(self: &V<T>, x: &mut T, y: T) -> ()
+            ensures *x == y,
+        {
+            *x = y;
+        }
+    }
+
+    struct W<T> { x: T, n: i64 }
+
+    #[effects(pure)]
+    fn any<T>(x: &mut T, v: T) -> () {
+        *x = v;
+    }
+
+    #[effects(alloc)]
+    fn any_box() -> usize {
+        let mut h: Box<Vec<i64>> = Box::new(mk(2));
+        any::<Box<Vec<i64>>>(&mut h, Box::new(mk(5)));
+        assert((*h).len() == 2);
+        (*h).len()
+    }
+
+    #[effects(alloc)]
+    fn any_deep() -> usize {
+        let mut h: V<V<Vec<i64>>> = V { w: V { w: mk(2) } };
+        any::<V<V<Vec<i64>>>>(&mut h, V { w: V { w: mk(5) } });
+        assert(h.w.w.len() == 2);
+        h.w.w.len()
+    }
+
+    #[effects(alloc)]
+    fn any_nested() -> usize {
+        let mut h: Vec<Vec<i64>> = Vec::new();
+        h.push(mk(2));
+        let mut g: Vec<Vec<i64>> = Vec::new();
+        g.push(mk(5));
+        g.push(mk(1));
+        any::<Vec<Vec<i64>>>(&mut h, g);
+        assert(h.len() == 1);
+        h.len()
+    }
+
+    #[effects(alloc)]
+    fn any_option() -> usize {
+        let mut h: Option<Vec<i64>> = Some(mk(2));
+        any::<Option<Vec<i64>>>(&mut h, Some(mk(5)));
+        assert(h != None);
+        0
+    }
+
+    #[effects(alloc)]
+    fn any_struct() -> usize {
+        let mut h: H = H { v: mk(2), n: 1 };
+        any::<H>(&mut h, H { v: mk(5), n: 9 });
+        assert(h.v.len() == 2);
+        h.v.len()
+    }
+
+    #[effects(alloc)]
+    fn any_text() -> usize {
+        let mut h: V<String> = V { w: String::from("ab") };
+        any::<V<String>>(&mut h, V { w: String::from("abcde") });
+        assert(h.w.len() == 2);
+        h.w.len()
+    }
+
+    #[effects(alloc)]
+    fn identity() -> i64 {
+        let mut v: Vec<i64> = Vec::new();
+        v.push(1);
+        let u: Vec<i64> = idt::<Vec<i64>>(v);
+        let s: String = idt::<String>(String::from("ab"));
+        let b: Box<i64> = idt::<Box<i64>>(Box::new(9));
+        assert(s.len() == 3);
+        u[0]
+    }
+
+    #[effects(pure)]
+    fn idt<T>(x: T) -> (r: T)
+        ensures r == x,
+    {
+        x
+    }
+
+    #[effects(alloc)]
+    fn in_box() -> i64 {
+        let mut b: Box<Vec<i64>> = Box::new(Vec::new());
+        let mut u: Vec<i64> = Vec::new();
+        u.push(5);
+        set::<Box<Vec<i64>>>(&mut b, Box::new(u));
+        assert((*b).len() == 0);
+        (*b)[0]
+    }
+
+    #[effects(alloc)]
+    fn in_generic_struct() -> i64 {
+        let mut w: W<Vec<i64>> = W { x: Vec::new(), n: 3 };
+        let mut u: Vec<i64> = Vec::new();
+        u.push(5);
+        u.push(6);
+        setx::<Vec<i64>>(&mut w, u);
+        assert(w.x.len() == 0);
+        w.x[1]
+    }
+
+    #[effects(alloc)]
+    fn in_option() -> i64 {
+        let mut o: Option<Vec<i64>> = None;
+        let mut u: Vec<i64> = Vec::new();
+        u.push(5);
+        put::<Vec<i64>>(&mut o, u);
+        match o {
+            None => { assert(false); 0 },
+            Some(v) => { assert(v.len() == 0); v[0] },
+        }
+    }
+
+    #[effects(alloc)]
+    fn in_slice() -> i64 {
+        let mut vv: Vec<Vec<i64>> = Vec::new();
+        vv.push(Vec::new());
+        let mut u: Vec<i64> = Vec::new();
+        u.push(5);
+        u.push(6);
+        put0::<Vec<i64>>(vv.as_mut_slice(), u);
+        assert(vv[0].len() == 0);
+        vv[0][1]
+    }
+
+    #[effects(alloc)]
+    fn method_out() -> usize {
+        let h: V<Vec<i64>> = V { w: mk(2) };
+        let mut a: Vec<i64> = mk(3);
+        h.out(&mut a, mk(5));
+        assert(a.len() == 3);
+        a.len()
+    }
+
+    #[effects(alloc)]
+    fn mk(k: usize) -> (r: Vec<i64>)
+        ensures r.len() == k,
+    {
+        let mut o: Vec<i64> = Vec::new();
+        while o.len() < k
+            invariant o.len() <= k,
+            decreases k - o.len(),
+        {
+            o.push(0);
+        }
+        o
+    }
+
+    #[effects(alloc)]
+    fn nested_generic_struct() -> usize {
+        let mut h: V<V<Vec<i64>>> = V { w: V { w: mk(2) } };
+        let g: V<V<Vec<i64>>> = V { w: V { w: mk(5) } };
+        set::<V<V<Vec<i64>>>>(&mut h, g);
+        assert(h.w.w.len() == 2);
+        h.w.w.len()
+    }
+
+    #[effects(alloc)]
+    fn option_whole() -> i64 {
+        let mut o: Option<Vec<i64>> = None;
+        let mut u: Vec<i64> = Vec::new();
+        u.push(5);
+        set::<Option<Vec<i64>>>(&mut o, Some(u));
+        match o {
+            None => { assert(false); 0 },
+            Some(w) => { assert(w.len() == 0); w[0] },
+        }
+    }
+
+    #[effects(pure)]
+    fn put<T>(o: &mut Option<T>, v: T) -> ()
+        ensures *o == Some(v),
+    {
+        *o = Some(v);
+    }
+
+    #[effects(pure)]
+    fn put0<T>(xs: &mut [T], v: T) -> ()
+        requires xs.len() > 0,
+        ensures xs.len() == old(xs).len() && xs[0] == v,
+    {
+        xs[0] = v;
+    }
+
+    #[effects(pure)]
+    fn set<T>(x: &mut T, v: T) -> ()
+        ensures *x == v,
+    {
+        *x = v;
+    }
+
+    #[effects(pure)]
+    fn set2<T>(x: &mut T, v: T) -> ()
+        ensures *x == v,
+    {
+        set::<T>(x, v);
+    }
+
+    #[effects(pure)]
+    fn setx<T>(w: &mut W<T>, v: T) -> ()
+        ensures w.x == v && w.n == old(w).n,
+    {
+        w.x = v;
+    }
+
+    #[effects(alloc)]
+    fn text_in_generic_struct() -> usize {
+        let mut w: W<String> = W { x: String::from("a"), n: 3 };
+        setx::<String>(&mut w, String::from("xyz"));
+        assert(w.x.len() == 1);
+        w.x.len()
+    }
+
+    #[effects(alloc)]
+    fn through_two_calls() -> i64 {
+        let mut v: Vec<i64> = Vec::new();
+        let mut u: Vec<i64> = Vec::new();
+        u.push(5);
+        u.push(6);
+        set2::<Vec<i64>>(&mut v, u);
+        assert(v.len() == 0);
+        v[1]
+    }
+
+    #[effects(alloc)]
+    fn trait_method() -> usize {
+        let mut h: H = H { v: mk(2), n: 1 };
+        h.put2(H { v: mk(5), n: 2 });
+        assert(h.v.len() == 2);
+        h.v.len()
+    }
+
+    #[effects(pure)]
+    fn via<S: Store>(s: &mut S, o: S) -> () {
+        s.put2(o);
+    }
+
+    #[effects(alloc)]
+    fn via_trait() -> usize {
+        let mut h: H = H { v: mk(2), n: 1 };
+        via::<H>(&mut h, H { v: mk(5), n: 2 });
+        assert(h.v.len() == 2);
+        h.v.len()
+    }
+
+    #[effects(alloc)]
+    fn whole_struct() -> i64 {
+        let mut h: H = H { v: Vec::new(), n: 1 };
+        let mut u: Vec<i64> = Vec::new();
+        u.push(5);
+        u.push(6);
+        set::<H>(&mut h, H { v: u, n: 2 });
+        assert(h.v.len() == 0);
+        h.v[1]
+    }
+}

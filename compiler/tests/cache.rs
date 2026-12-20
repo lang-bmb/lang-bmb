@@ -205,6 +205,233 @@ fn a_change_a_proof_read_invalidates_it() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// Field types reached through a type argument: `H { n: TY }` inside `W<H>`,
+/// an enum and a `&mut` argument of generic callees.
+const THROUGH_FIELD: &str = r#"#[summary("a proof that rests on a field's type reached through a type argument")]
+mod k1 {
+    struct H { n: TY }
+    struct W<T> { w: T }
+    enum E<T> { A(T), B }
+
+    #[effects(pure)]
+    fn mk() -> H {
+        H { n: 7 }
+    }
+
+    #[effects(pure)]
+    fn mkw() -> W<H> {
+        W { w: H { n: 7 } }
+    }
+
+    #[effects(pure)]
+    fn id<T>(x: T) -> (r: T)
+        ensures r == x,
+    {
+        x
+    }
+
+    #[effects(pure)]
+    fn any<T>(x: T, y: T, c: bool) -> T {
+        if c { x } else { y }
+    }
+
+    #[effects(pure)]
+    fn set<T>(x: &mut T, v: T) -> () {
+        *x = v;
+    }
+
+    #[effects(pure)]
+    fn direct() -> i64 {
+        let k: H = mk();
+        assert(k.n <= 255);
+        0
+    }
+
+    #[effects(pure)]
+    fn through_id() -> i64 {
+        let k: H = id::<H>(mk());
+        assert(k.n <= 255);
+        0
+    }
+
+    #[effects(pure)]
+    fn through_any(c: bool) -> i64 {
+        let k: H = any::<H>(mk(), mk(), c);
+        assert(k.n <= 255);
+        0
+    }
+
+    #[effects(pure)]
+    fn through_w(c: bool) -> i64 {
+        let k: W<H> = any::<W<H>>(mkw(), mkw(), c);
+        assert(k.w.n <= 255);
+        0
+    }
+
+    #[effects(pure)]
+    fn through_set() -> i64 {
+        let mut k: W<H> = mkw();
+        set::<W<H>>(&mut k, mkw());
+        assert(k.w.n <= 255);
+        0
+    }
+
+    #[effects(pure)]
+    fn through_enum(c: bool) -> i64 {
+        let k: E<H> = any::<E<H>>(E::A(mk()), E::B, c);
+        match k {
+            E::A(h) => {
+                assert(h.n <= 255);
+                0
+            }
+            E::B => 1,
+        }
+    }
+}"#;
+
+/// The contract of the `impl` a type argument selects: the predicate both
+/// impls promise is `PRED`.
+const THROUGH_IMPL: &str = r#"#[summary("a caller's proof rests on the contract of the impl its type argument selects")]
+mod k2 {
+    trait Area {
+        #[effects(pure)]
+        fn area(self: &Self) -> i64;
+
+        #[effects(pure)]
+        fn pick<U: Copy>(self: &Self, a: U, b: U) -> U;
+    }
+
+    struct Sq { s: i64 }
+
+    struct Wrap<T: Copy> { inner: T, k: i64 }
+
+    spec fn small(r: i64) -> bool { 0 <= r && r <= 100 }
+
+    spec fn big(r: i64) -> bool { 0 <= r && r <= 1000 }
+
+    impl Area for Sq {
+        #[effects(pure)]
+        fn area(self: &Sq) -> (r: i64)
+            ensures PRED(r),
+        {
+            if self.s >= 0 && self.s <= 10 { self.s * self.s } else { 0 }
+        }
+
+        #[effects(pure)]
+        fn pick<V: Copy>(self: &Sq, a: V, b: V) -> V {
+            a
+        }
+    }
+
+    impl<T: Copy + Area> Area for Wrap<T> {
+        #[effects(pure)]
+        fn area(self: &Wrap<T>) -> (r: i64)
+            ensures PRED(r),
+        {
+            if self.k >= 0 && self.k <= 100 { self.k } else { 0 }
+        }
+
+        #[effects(pure)]
+        fn pick<V: Copy>(self: &Wrap<T>, a: V, b: V) -> V {
+            b
+        }
+    }
+
+    #[effects(pure)]
+    fn known(q: Sq) -> (r: i64)
+        ensures small(r),
+    {
+        q.area()
+    }
+
+    #[effects(pure)]
+    fn by_path(q: Sq) -> (r: i64)
+        ensures small(r),
+    {
+        Area::area(&q)
+    }
+
+    #[effects(pure)]
+    fn inner_of(w: Wrap<Sq>) -> i64 {
+        let n: i64 = w.inner.area();
+        assert(small(n));
+        n
+    }
+
+    #[effects(pure)]
+    fn generic_impl(w: Wrap<Sq>) -> i64 {
+        let n: i64 = w.area();
+        assert(small(n));
+        n
+    }
+
+    #[effects(pure)]
+    fn generic_impl_twice(w: Wrap<Wrap<Sq>>) -> i64 {
+        let n: i64 = Area::area(&w);
+        assert(small(n));
+        n
+    }
+}"#;
+
+/// The type argument of a generic callee in the caller's own text.
+const THROUGH_TYPE_ARGUMENT: &str = r#"#[summary("two programs that differ only in the type argument given to generic callees")]
+mod k3 {
+    #[effects(pure)]
+    fn any<T>(x: T, y: T, c: bool) -> T {
+        if c { x } else { y }
+    }
+
+    #[effects(pure)]
+    fn id<T>(x: T) -> (r: T)
+        ensures r == x,
+    {
+        x
+    }
+
+    #[effects(pure)]
+    fn through_any(c: bool) -> i64 {
+        let k: TY = any::<TY>(200, 100, c);
+        assert(k <= 255);
+        0
+    }
+
+    #[effects(pure)]
+    fn through_id() -> i64 {
+        let k: TY = id::<TY>(200);
+        assert(k == 200);
+        0
+    }
+}"#;
+
+/// A proof keyed on a definition's text must also be keyed on what it
+/// reaches only through a type argument: a field type behind it, the
+/// contract of the `impl` it selects, the argument itself. Each program
+/// is proved into a cache, then changed in that one place and proved again
+/// with the same cache: the stale proofs are not reused, and the output is
+/// the uncached one.
+#[test]
+fn a_change_reached_through_a_type_argument_invalidates_the_proofs() {
+    for (name, text, from, to, failed) in [
+        ("field", THROUGH_FIELD, "TY", ("u8", "u16"), 6),
+        ("impl", THROUGH_IMPL, "PRED", ("small", "big"), 5),
+        ("targ", THROUGH_TYPE_ARGUMENT, "TY", ("u8", "u16"), 1),
+    ] {
+        let dir = tmp(&format!("targ-{name}"));
+        let before = verify(&text.replace(from, to.0), Some(&dir));
+        assert!(before.ok, "{name}: {}", before.output);
+        let changed = text.replace(from, to.1);
+        let after = verify(&changed, Some(&dir));
+        assert_eq!(
+            after.output.matches("\"status\":\"failed\"").count(),
+            failed,
+            "{name}: a stale proof was reused:\n{}",
+            after.output
+        );
+        assert_eq!(after.output, verify(&changed, None).output, "{name}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
 #[test]
 fn foreign_or_damaged_cache_files_are_ignored() {
     let dir = tmp("foreign");

@@ -1,0 +1,94 @@
+#[summary("Text through a generic callee keeps what text holds: the position after an ASCII byte is a boundary, as with the type written out")]
+mod gtt {
+    #[effects(pure)]
+    fn count(t: &str) -> usize {
+        t.len()
+    }
+
+    #[effects(alloc)]
+    fn generic_id(a: &str) -> usize {
+        let r: String = id::<String>(String::from(a));
+        if r.len() > 1 && r.as_bytes()[0] == b'a' {
+            count(&r.as_str()[1..r.len()])
+        } else {
+            0
+        }
+    }
+
+    #[effects(alloc)]
+    fn generic_mut(a: &str, b: &str) -> usize {
+        let mut s: String = String::from(a);
+        put::<String>(&mut s, String::from(b));
+        if s.len() > 1 && s.as_bytes()[0] == b'a' {
+            count(&s.as_str()[1..s.len()])
+        } else {
+            0
+        }
+    }
+
+    #[effects(alloc)]
+    fn generic_result(a: &str, b: &str, c: bool) -> usize {
+        let r: String = pick::<String>(String::from(a), String::from(b), c);
+        if r.len() > 1 && r.as_bytes()[0] == b'a' {
+            count(&r.as_str()[1..r.len()])
+        } else {
+            0
+        }
+    }
+
+    #[effects(pure)]
+    fn id<T>(x: T) -> (r: T)
+        ensures r == x,
+    {
+        x
+    }
+
+    #[effects(pure)]
+    fn pick<T>(x: T, y: T, c: bool) -> T {
+        if c {
+            x
+        } else {
+            y
+        }
+    }
+
+    #[effects(pure)]
+    fn pick_string(x: String, y: String, c: bool) -> String {
+        if c {
+            x
+        } else {
+            y
+        }
+    }
+
+    #[effects(pure)]
+    fn put<T>(x: &mut T, v: T) -> () {
+        *x = v;
+    }
+
+    #[effects(pure)]
+    fn put_string(x: &mut String, v: String) -> () {
+        *x = v;
+    }
+
+    #[effects(alloc)]
+    fn written_mut(a: &str, b: &str) -> usize {
+        let mut s: String = String::from(a);
+        put_string(&mut s, String::from(b));
+        if s.len() > 1 && s.as_bytes()[0] == b'a' {
+            count(&s.as_str()[1..s.len()])
+        } else {
+            0
+        }
+    }
+
+    #[effects(alloc)]
+    fn written_result(a: &str, b: &str, c: bool) -> usize {
+        let r: String = pick_string(String::from(a), String::from(b), c);
+        if r.len() > 1 && r.as_bytes()[0] == b'a' {
+            count(&r.as_str()[1..r.len()])
+        } else {
+            0
+        }
+    }
+}
