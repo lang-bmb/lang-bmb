@@ -3966,10 +3966,11 @@ impl<'p, 'q> Enc<'p, 'q> {
 
     /// The encoder of executable function `path`. A closure's `call` starts
     /// in the state where the closure is made, with the values captured
-    /// there (ADR-0053 §4), when its function makes it at one place.
+    /// there (ADR-0053 §4), when its function makes it at one place and is
+    /// not one whose proof needs a trusted fact (ADR-0029 §2).
     fn in_place(prog: &'q Prog<'p>, path: &str, mod_path: &str) -> Self {
         let enc = Enc::new(prog, path, mod_path);
-        let owner = prog.t.owner(path);
+        let owner = prog.t.owner(path).filter(|o| trusts_callee(o));
         let Some((owner, d)) = owner.and_then(|o| Some((o, prog.defs.get(o)?))) else {
             return enc;
         };

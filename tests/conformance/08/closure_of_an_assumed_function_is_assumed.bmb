@@ -1,0 +1,81 @@
+#[summary("Closures of functions that are not proved: what such a function claims from a trusted fact (an assertion, a callee's precondition, a loop's invariant) is no fact of its closure's own proof, so each closure here is assumed and none is proved")]
+mod ctrust {
+    #[effects(pure)]
+    fn app<F: Fn(usize) -> i64>(f: F, i: usize) -> (r: i64)
+        requires f.requires(i),
+        ensures f.ensures(i, r),
+    {
+        f(i)
+    }
+
+    #[effects(panic)]
+    #[uses(small)]
+    fn by_assert(k: usize) -> i64 {
+        #[rationale(kind = boundary, "a wrong assumption")]
+        assume(small(k));
+        assert(small(k));
+        app::<_>(move |i: usize| -> (r: i64) ensures r < 2, { k as i64 }, 0)
+    }
+
+    #[effects(panic)]
+    #[uses(small)]
+    fn by_external(n: usize) -> i64 {
+        let k: usize = ext(n);
+        assert(small(k));
+        app::<_>(move |i: usize| -> (r: i64) ensures r < 2, { k as i64 }, 0)
+    }
+
+    #[effects(panic)]
+    #[uses(small)]
+    fn by_invariant(k: usize) -> i64 {
+        #[rationale(kind = boundary, "a wrong assumption")]
+        assume(small(k));
+        let mut j: usize = 0;
+        while j < 1
+            invariant small(k), j <= 1,
+            decreases 1 - j,
+        {
+            j = j + 1;
+        }
+        app::<_>(move |i: usize| -> (r: i64) ensures r < 2, { k as i64 }, 0)
+    }
+
+    #[effects(panic)]
+    #[uses(small)]
+    fn by_requires(k: usize) -> i64 {
+        #[rationale(kind = boundary, "a wrong assumption")]
+        assume(small(k));
+        let z: i64 = need(k);
+        app::<_>(move |i: usize| -> (r: i64) ensures r < 2, { k as i64 }, 0)
+    }
+
+    #[rationale(kind = boundary, "breaks its postcondition")]
+    #[external_body]
+    #[effects(panic)]
+    #[uses(small)]
+    fn ext(n: usize) -> (r: usize)
+        ensures small(r),
+    {
+        n
+    }
+
+    #[effects(io, panic)]
+    fn main() -> () {
+        print_i64(by_assert(5));
+        print_i64(by_requires(5));
+        print_i64(by_invariant(5));
+        print_i64(by_external(5));
+    }
+
+    #[effects(pure)]
+    #[uses(small)]
+    fn need(k: usize) -> i64
+        requires small(k),
+    {
+        1
+    }
+
+    spec fn small(k: usize) -> bool {
+        k < 2
+    }
+}

@@ -3437,7 +3437,7 @@ mod encode_exec {
         }
     }
 
-    #[summary("The state in which the body of executable function path of unit is encoded (stage0 Enc::in_place): a closure's `call` starts where the closure is made, with the values captured there (ADR-0053 §4), when its function makes it at one place; any other function with nothing known")]
+    #[summary("The state in which the body of executable function path of unit is encoded (stage0 Enc::in_place): a closure's `call` starts where the closure is made, with the values captured there (ADR-0053 §4), when its function makes it at one place and the pass trusts that function; any other function with nothing known")]
     #[effects(alloc)]
     fn in_place(pg: &encode_spec::Prog, path: &str, unit: &str, trust: &Option<Trust>, f: usize) -> Exec
         decreases f,
@@ -3452,7 +3452,7 @@ mod encode_exec {
             None => String::new(),
             Some(oa) => { if pg.pr.t.owners.items[oa].len() > 0 { pg.pr.t.owners.items[oa][0].clone() } else { String::new() } },
         };
-        if f == 0 || owner.len() == 0 {
+        if f == 0 || owner.len() == 0 || !ex.trusts_callee(owner.as_str()) {
             return ex;
         }
         let at: Vec<Known> = match pg.defs.find(owner.as_str()) {

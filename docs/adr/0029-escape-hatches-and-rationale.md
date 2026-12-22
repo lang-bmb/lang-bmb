@@ -24,7 +24,7 @@ DESIGN.md §4.1 set escape hatches as "rationale declaration required, counted i
 - A structured rationale can also be attached outside escape hatches (`fn`, `spec fn`, `mod`) (optional). `//` comments are kept in M2 as well (open question 4).
 
 ### 2. Proof gate: separating trusted facts
-The trusted fact set `T` = the `assume` facts in the definition ∪ the `ensures` of `external_body` functions ∪ the `ensures` of callees whose trust level is not `proved` ∪ the type invariants (ADR-0060) of what these functions return or leave behind `&mut`.
+The trusted fact set `T` = the `assume` facts in the definition ∪ the `ensures` of `external_body` functions ∪ the `ensures` of callees whose trust level is not `proved` ∪ the type invariants (ADR-0060) of what these functions return or leave behind `&mut` ∪ for a closure's proof, what the function that makes it knows there (ADR-0053 §4), when that function is not `proved`.
 
 1. The obligations of the definition are first solved without `T` (pass 1). If all are proved, the trust level is `proved`. In that case the `assume`s of the definition are unnecessary, so `bmb lint` warns (W1002).
 2. If an obligation fails in pass 1, `T` is added and only that obligation is solved again (pass 2). If all are proved, the trust level is `assumed`, otherwise it fails as now (`failed`, build refused).

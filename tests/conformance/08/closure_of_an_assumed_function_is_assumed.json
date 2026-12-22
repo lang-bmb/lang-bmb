@@ -1,0 +1,59 @@
+{
+  "sections": [
+    "Escape hatch: `assume`",
+    "Escape hatches and trust levels"
+  ],
+  "note": "What a function that is not proved claims from a trusted fact (an `assert`, a callee's `requires`, a loop's invariant) is no fact of its closure's own proof: each closure is `assumed` with its function. Their postconditions are false here, and the run shows it.",
+  "check": [],
+  "verify": {
+    "defs": {
+      "<ctrust::__closure$0 as ctrust::__fn$0_0>::call": {
+        "status": "verified",
+        "trust": "assumed"
+      },
+      "<ctrust::__closure$1 as ctrust::__fn$0_0>::call": {
+        "status": "verified",
+        "trust": "assumed"
+      },
+      "<ctrust::__closure$2 as ctrust::__fn$0_0>::call": {
+        "status": "verified",
+        "trust": "assumed"
+      },
+      "<ctrust::__closure$3 as ctrust::__fn$0_0>::call": {
+        "status": "verified",
+        "trust": "assumed"
+      },
+      "ctrust::app": {
+        "status": "verified",
+        "trust": "assumed"
+      },
+      "ctrust::by_assert": {
+        "status": "verified",
+        "trust": "assumed"
+      },
+      "ctrust::by_external": {
+        "status": "verified",
+        "trust": "assumed"
+      },
+      "ctrust::by_invariant": {
+        "status": "verified",
+        "trust": "assumed"
+      },
+      "ctrust::by_requires": {
+        "status": "verified",
+        "trust": "assumed"
+      },
+      "ctrust::ext": {
+        "status": "verified",
+        "trust": "external"
+      },
+      "ctrust::main": "verified",
+      "ctrust::need": "verified"
+    },
+    "diags": []
+  },
+  "run": {
+    "stdout": "5\n5\n5\n5\n",
+    "exit": "ok"
+  }
+}
