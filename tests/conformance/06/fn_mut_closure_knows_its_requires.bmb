@@ -1,0 +1,21 @@
+#[summary("an FnMut closure knows only its own requires")]
+mod m {
+    #[effects(pure)]
+    fn twice<F: FnMut(i64) -> i64>(f: F) -> i64
+        requires f.requires(1),
+    {
+        f(1)
+    }
+
+    #[effects(pure)]
+    fn counts() -> i64 {
+        let mut count: i64 = 0;
+        twice::<_>(move |x: i64| -> (y: i64) ensures y == 1, { count = 1; count })
+    }
+
+    #[effects(pure)]
+    fn first() -> i64 {
+        let mut count: i64 = 0;
+        twice::<_>(move |x: i64| -> (y: i64) ensures y == 0, { let was: i64 = count; count = 1; was })
+    }
+}

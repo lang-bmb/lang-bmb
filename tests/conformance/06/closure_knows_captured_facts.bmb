@@ -1,0 +1,36 @@
+#[summary("what a closure knows of its captures")]
+mod m {
+    #[effects(pure)]
+    fn apply<F: Fn(i64) -> i64>(f: F, x: i64) -> (r: i64)
+        requires f.requires(x),
+        ensures f.ensures(x, r),
+    {
+        f(x)
+    }
+
+    #[effects(pure)]
+    fn by_requires(k: i64) -> i64
+        requires k == 3,
+    {
+        apply::<_>(move |x: i64| -> (y: i64) ensures y == 4, { k + 1 }, 1)
+    }
+
+    #[effects(pure)]
+    fn by_branch(k: i64) -> i64 {
+        if k > 0 && k < 9 {
+            apply::<_>(move |x: i64| -> (y: i64) ensures y < 9, { k - 1 }, 1)
+        } else {
+            0
+        }
+    }
+
+    #[effects(pure)]
+    fn after(k: i64) -> i64 {
+        let r: i64 = apply::<_>(move |x: i64| -> i64 { k + 1 }, 1);
+        if k > 0 && k < 9 {
+            r
+        } else {
+            0
+        }
+    }
+}

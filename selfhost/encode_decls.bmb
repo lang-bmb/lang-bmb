@@ -496,6 +496,15 @@ mod encode_decls {
                 Some(at) => { let q: String = by_path.key(n); let mut ctx: Vec<String> = Vec::new(); let cs: Vec<String> = calls(&by_path.items[at].d, by_path.items[at].unit.as_str(), body::is_spec(by_path.items[at].d.kind), tb); for i in 0..cs.len() invariant 0 <= i && i <= cs.len(), { if spec_fn(tb, cs[i].as_str()) { ctx.push(cs[i].clone()); } else { push_at(&mut ctx, &clause, cs[i].as_str()); } } if ends_with(q.as_str(), ">::call") && q.len() >= 7 { let head: String = lexer::cut(q.as_str(), 0, q.len() - 7); if has_text(head.as_str(), "$") { push_whole(&mut ctx, &by_path, types::cat2(head.as_str(), ">::pre").as_str(), tb); push_whole(&mut ctx, &by_path, types::cat2(head.as_str(), ">::post").as_str(), tb); } } out.insert(q.as_str(), body::without(body::sorted_set(ctx.as_slice()).as_slice(), q.as_str())); },
             }
         }
+        let own: table::Table<Vec<String>> = out.clone();
+        for n in 0..tb.owners.len()
+            invariant 0 <= n,
+        {
+            match tb.owners.nth(n) {
+                None => {},
+                Some(at) => { let call: String = tb.owners.key(n); let mut ctx: Vec<String> = Vec::new(); push_at(&mut ctx, &own, call.as_str()); for i in 0..tb.owners.items[at].len() invariant 0 <= i && i <= tb.owners.items[at].len(), { push_at(&mut ctx, &own, tb.owners.items[at][i].as_str()); } out.insert(call.as_str(), body::sorted_set(ctx.as_slice())); },
+            }
+        }
         out
     }
 
@@ -1444,7 +1453,7 @@ mod encode_decls {
                 Some(at) => targs.insert(low.targs.key(n).as_str(), view_all(low.targs.items[at].as_slice())),
             }
         }
-        lowered::Tables { fns: fns, adts: adts, trait_impls: trait_impls, locals: locals, types: tys, targs: targs, text: low.text.clone(), named: low.named.clone(), named_own: low.named_own.clone() }
+        lowered::Tables { fns: fns, adts: adts, trait_impls: trait_impls, locals: locals, types: tys, targs: targs, text: low.text.clone(), named: low.named.clone(), named_own: low.named_own.clone(), owners: low.owners.clone() }
     }
 
     #[summary("The sorts of a generic definition's type parameters (ADR-0046 §4) and a value of each (the base of an empty array), as declarations (stage0 sort_decls). A parameter bounded by Ord has an uninterpreted total order le (reflexive, antisymmetric, transitive, total: the contract of the built-in Ord)")]

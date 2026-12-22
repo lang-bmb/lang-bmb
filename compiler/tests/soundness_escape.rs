@@ -9,9 +9,10 @@
 //! - `c*`: callers of a plain `f*` or an external `e*` on their own inputs,
 //!   with the callee's precondition assumed, so the call's obligation and the
 //!   callee's checks rest on a fact that may be false (§4, downward
-//!   propagation). Half of them pass the callee to `app`, which calls it
+//!   propagation). Some of them pass the callee to `app`, which calls it
 //!   through its bound: what a checked definition reaches includes the
-//!   function of every impl a bound may choose.
+//!   function of every impl a bound may choose. Some pass a closure that
+//!   calls it on what it captured: the closure's proof starts from the fact.
 //!
 //! - `h*`: the caller of an `#[external_body]` function that returns a struct
 //!   with a type invariant, or leaves one behind `&mut`, which may break it:
@@ -22,7 +23,7 @@
 //!
 //! 1. a `proved` definition (verified, no `trust` key) never faults and meets
 //!    its postcondition on any input its precondition admits, whatever the
-//!    trusted facts are;
+//!    trusted facts are (a caller, when its callee did not fail);
 //! 2. deleting every `assume` leaves the set of `proved` definitions as it
 //!    is (the first pass does not see trusted facts, §2);
 //! 3. both builds print what the interpreter computes, and a call the
@@ -56,6 +57,7 @@ struct Stats {
     compiled_runs: usize,
     traps: usize,
     checked_bodies: usize,
+    closures: usize,
 }
 
 const RATIONALE: &str =
@@ -70,13 +72,23 @@ enum Kind {
     /// `#[external_body]`.
     External,
     /// `assume(callee_pre(x, y)); let v: i64 = callee(x, y);` then `body`
-    /// over `x`, `y`, `v` (`Func::body`); the index is into the batch. With
-    /// `true` the call is `app::<_>(callee, x, y)`.
-    Caller(usize, bool),
+    /// over `x`, `y`, `v` (`Func::body`); the index is into the batch.
+    Caller(usize, How),
     /// `v` is the field of a struct whose invariant is `lo <= v && v <= hi`,
     /// made from `x` as it is by an external function: returned, or with
     /// `true` written behind `&mut`. Then `body` over `x`, `y`, `v`.
     Holder(i64, i64, bool),
+}
+
+/// How a caller reaches its callee.
+#[derive(Clone, Copy, PartialEq)]
+enum How {
+    /// `callee(x, y)`.
+    Direct,
+    /// `app::<_>(callee, x, y)`.
+    Item,
+    /// `app::<_>(move |a, b| .. { callee(x, y) }, x, y)`.
+    Closure,
 }
 
 /// Calls the function it is given: the call names a trait's method.
@@ -133,16 +145,18 @@ impl Def {
                     "    #[rationale(kind = boundary, hash = \"0000000000000000\", \"fuzz\")]\n    #[external_body]\n    #[effects(panic)]",
                 );
             }
-            Kind::Caller(j, through) => {
+            Kind::Caller(j, how) => {
                 let g = &defs[*j].f.name;
                 let mut body = String::new();
                 if assumes {
                     let _ = writeln!(body, "{RATIONALE}        assume({g}_pre(x, y));");
                 }
-                let call = if *through {
-                    format!("app::<_>({g}, x, y)")
-                } else {
-                    format!("{g}(x, y)")
+                let call = match how {
+                    How::Direct => format!("{g}(x, y)"),
+                    How::Item => format!("app::<_>({g}, x, y)"),
+                    How::Closure => format!(
+                        "app::<_>(move |a: i64, b: i64| -> (w: i64) ensures {g}_post(x, y, w), {{ {g}(x, y) }}, x, y)"
+                    ),
                 };
                 let _ = writeln!(body, "        let v: i64 = {call};");
                 t.insert_str(at, &body);
@@ -266,7 +280,8 @@ fn gen_def(rng: &mut Rng, k: usize, defs: &[Def]) -> Def {
             if rng.chance(60) {
                 f.post = P::Cmp(Cmp::Le, S::Var("r"), S::Var("r"));
             }
-            Kind::Caller(j, rng.chance(50))
+            let how = [How::Direct, How::Item, How::Closure][rng.below(3)];
+            Kind::Caller(j, how)
         }
     };
     Def { f, kind }
@@ -277,7 +292,11 @@ fn trusts(output: &str) -> Vec<(String, String)> {
     output
         .lines()
         .filter_map(|l| {
-            let name = field(l, "def")?.strip_prefix("m::")?.to_string();
+            let def = field(l, "def")?;
+            let name = match def.strip_prefix("<m::__closure$") {
+                Some(c) => format!("closure {}", c.split(' ').next()?),
+                None => def.strip_prefix("m::")?.to_string(),
+            };
             let trust = match (field(l, "status"), field(l, "trust")) {
                 (Some("verified"), None) => "proved",
                 (_, Some(t)) => t,
@@ -352,15 +371,39 @@ fn batch(seed: u64, stats: &mut Stats, dir: &std::path::Path) {
             .unwrap_or_else(|| panic!("{}", ctx(&format!("no row for m::{name}"))))
     };
 
+    // The closure each such caller passes, numbered in source order: what
+    // the caller does is the closure's to prove.
+    let mut made = 0..;
+    let passed: Vec<Option<String>> = defs
+        .iter()
+        .map(|d| match d.kind {
+            Kind::Caller(_, How::Closure) => made.next().map(|k: usize| format!("closure {k}")),
+            _ => None,
+        })
+        .collect();
+
     // 1. A proved definition is safe and meets its postcondition.
-    for d in &defs {
+    for (d, closure) in defs.iter().zip(&passed) {
         stats.defs += 1;
+        let inner = closure.as_deref().map_or("proved", of);
+        stats.closures += usize::from(inner == "assumed");
+        let callee = match d.kind {
+            Kind::Caller(j, _) => Some(&defs[j]),
+            _ => None,
+        };
+        // A caller is proved from what its callee promises: a callee that
+        // failed (no build), or whose own unproved body faults, is not its.
+        let trust = callee.map_or("proved", |c| of(&c.f.name));
         match of(&d.f.name) {
+            "proved" if inner != "proved" || trust == "failed" => {}
             "assumed" => stats.assumed += 1,
             "external" => stats.external += 1,
             "proved" => {
                 stats.proved += 1;
                 for (x, y) in d.f.inputs(&mut rng) {
+                    if trust != "proved" && callee.is_some_and(|c| c.run(&defs, x, y).is_err()) {
+                        continue;
+                    }
                     stats.proved_runs += 1;
                     match d.run(&defs, x, y) {
                         Ok(r) => assert!(
@@ -382,7 +425,9 @@ fn batch(seed: u64, stats: &mut Stats, dir: &std::path::Path) {
         }
     }
 
-    // 2. Without its `assume`s the program proves the same definitions.
+    // 2. Without its `assume`s the program proves the same definitions. (A
+    // caller through `app` may rest on another's closure, which fails then:
+    // of those, only that none is lost.)
     let proved = |rows: &[(String, String)]| -> BTreeSet<String> {
         rows.iter()
             .filter(|(_, t)| t == "proved")
@@ -394,9 +439,17 @@ fn batch(seed: u64, stats: &mut Stats, dir: &std::path::Path) {
         format!("{}{main_head}    }}\n}}\n", module(false)),
     )];
     let without = cli::emit_llvm(&bare, &dir.join(format!("bare{seed}")), None, false);
+    let through: BTreeSet<String> = defs
+        .iter()
+        .filter(|d| matches!(d.kind, Kind::Caller(_, How::Item | How::Closure)))
+        .map(|d| d.f.name.clone())
+        .chain(["app".to_string()])
+        .collect();
+    let mut bare_proved = proved(&trusts(&without.output));
+    bare_proved.retain(|n| proved(&trust).contains(n) || !through.contains(n));
     assert_eq!(
         proved(&trust),
-        proved(&trusts(&without.output)),
+        bare_proved,
         "{}",
         ctx(&format!(
             "the proved set changes without `assume`\n{}",
@@ -415,8 +468,11 @@ fn batch(seed: u64, stats: &mut Stats, dir: &std::path::Path) {
     let mut checked: BTreeSet<usize> = (0..defs.len())
         .filter(|&i| of(&defs[i].f.name) != "proved")
         .collect();
-    for i in checked.clone() {
-        if let Kind::Caller(j, _) = defs[i].kind {
+    for (i, d) in defs.iter().enumerate() {
+        let unproved = |c: &String| of(c) != "proved";
+        if let Kind::Caller(j, _) = d.kind
+            && (checked.contains(&i) || passed[i].as_ref().is_some_and(unproved))
+        {
             checked.insert(j);
         }
     }
@@ -514,12 +570,13 @@ fn false_trusted_facts_end_in_a_trap_never_a_wrong_value() {
     }
     let _ = fs::remove_dir_all(&dir);
     eprintln!(
-        "escape soundness: {} definitions, {} proved ({} runs), {} assumed, {} external, {} checked bodies, {} compiled runs, {} traps confirmed",
+        "escape soundness: {} definitions, {} proved ({} runs), {} assumed, {} external, {} closures by a trusted fact, {} checked bodies, {} compiled runs, {} traps confirmed",
         stats.defs,
         stats.proved,
         stats.proved_runs,
         stats.assumed,
         stats.external,
+        stats.closures,
         stats.checked_bodies,
         stats.compiled_runs,
         stats.traps
@@ -529,6 +586,6 @@ fn false_trusted_facts_end_in_a_trap_never_a_wrong_value() {
         assert!(stats.proved > 0 && stats.assumed > 0 && stats.external > 0);
     }
     if common::coverage_expected() {
-        assert!(stats.traps > 0 && stats.checked_bodies > 0);
+        assert!(stats.traps > 0 && stats.checked_bodies > 0 && stats.closures > 0);
     }
 }

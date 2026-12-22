@@ -1,0 +1,65 @@
+#[summary("closures whose proofs start in their functions', and what the facts there rest on")]
+mod cfacts {
+    #[summary("Calls what it is given")]
+    #[effects(pure)]
+    fn app<F: Fn(i64) -> i64>(f: F, x: i64) -> (r: i64)
+        requires f.requires(x),
+        ensures f.ensures(x, r),
+    {
+        f(x)
+    }
+
+    #[summary("The closure rests on the function's assume")]
+    #[effects(panic)]
+    fn by_assume(k: i64) -> i64 {
+        #[rationale(kind = boundary, "a fact nothing checks before the run")]
+        assume(small(k));
+        app::<_>(move |x: i64| -> (y: i64) ensures y > 0, { let a: [i64; 3] = [1, 2, 3]; a[k as usize] }, 1)
+    }
+
+    #[summary("The closure rests on what a function that is not proved promises")]
+    #[effects(panic)]
+    fn by_external() -> i64 {
+        let k: i64 = outside();
+        app::<_>(move |x: i64| -> (y: i64) ensures y > 0, { let a: [i64; 3] = [1, 2, 3]; a[k as usize] }, 1)
+    }
+
+    #[summary("Two closures in")]
+    #[effects(panic)]
+    fn by_nested(k: i64) -> i64 {
+        #[rationale(kind = boundary, "a fact nothing checks before the run")]
+        assume(small(k));
+        app::<_>(move |x: i64| -> (y: i64) { let j: i64 = k; app::<_>(move |z: i64| -> (w: i64) ensures w > 0, { let a: [i64; 3] = [1, 2, 3]; a[j as usize] }, 1) }, 1)
+    }
+
+    #[summary("Nothing trusted")]
+    #[effects(pure)]
+    fn by_requires(k: i64) -> i64
+        requires small(k),
+    {
+        app::<_>(move |x: i64| -> (y: i64) ensures y > 0, { let a: [i64; 3] = [1, 2, 3]; a[k as usize] }, 1)
+    }
+
+    #[summary("Runs the ones that do not trap")]
+    #[effects(io, panic)]
+    fn main() -> () {
+        print_i64(by_assume(2));
+        print_i64(by_external());
+        print_i64(by_nested(1));
+        print_i64(by_requires(0));
+    }
+
+    #[summary("Its body is not proved, and neither closure nor caller is proved from it")]
+    #[rationale(kind = boundary, "stands for a value from outside")]
+    #[external_body]
+    #[effects(panic)]
+    fn outside() -> (r: i64)
+        ensures small(r),
+    {
+        app::<_>(move |x: i64| -> (y: i64) requires x < 9, { x + 1 }, 1)
+    }
+
+    spec fn small(k: i64) -> bool {
+        k >= 0 && k < 3
+    }
+}

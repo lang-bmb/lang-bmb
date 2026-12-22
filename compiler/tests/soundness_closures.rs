@@ -10,7 +10,9 @@
 //! As in `soundness.rs`, an independent interpreter checks every claim:
 //!
 //! - a verified closure (or `gK`) never faults on an input its `requires`
-//!   admits and meets its `ensures`;
+//!   admits and meets its `ensures`; one passed to `apply` or `consume`
+//!   knows what `hK` knows of `y` where it is made (ADR-0053 §4), so it is
+//!   asked for the `y` of a call of `hK` that comes there;
 //! - a verified `hK`, given a verified closure, never faults computing the
 //!   argument, the argument meets the closure's `requires`, and the result
 //!   meets `hK`'s `ensures`;
@@ -54,6 +56,9 @@ struct Case {
 struct Stats {
     funcs: usize,
     closures_verified: usize,
+    /// Verified closures that are wrong for a `y` that `hK` does not come
+    /// to them with: their proofs used what `hK` knows.
+    closures_by_facts: usize,
     callers_verified: usize,
     verified_runs: usize,
     cexes: usize,
@@ -296,7 +301,25 @@ fn batch(seed: u64, stats: &mut Stats, dir: &std::path::Path) {
         let inner_ok = status(&inner_def);
         if inner_ok {
             stats.closures_verified += 1;
-            for (x, y) in c.inner.inputs(&mut rng) {
+            let knows = !c.item && !matches!(c.bound, Bound::FnMut);
+            let mut tried = c.inner.inputs(&mut rng);
+            if knows {
+                let holds = |(x, y): &(i64, i64)| match c.inner.run(*x, *y) {
+                    Ok(r) => c.inner.post(*x, *y, r),
+                    Err(Fault) => false,
+                };
+                stats.closures_by_facts += usize::from(!tried.iter().all(holds));
+                let made = c.outer.inputs(&mut rng);
+                let made = made.iter().filter(|(a, y)| c.run(*a, *y).0.is_some());
+                let ys: Vec<i64> = made.map(|(_, y)| *y).collect();
+                let xs: Vec<i64> = tried.iter().map(|(x, _)| *x).collect();
+                tried = xs
+                    .iter()
+                    .flat_map(|x| ys.iter().map(|y| (*x, *y)))
+                    .filter(|(x, y)| c.inner.pre(*x, *y))
+                    .collect();
+            }
+            for (x, y) in tried {
                 stats.verified_runs += 1;
                 match c.inner.run(x, y) {
                     Ok(r) => assert!(
@@ -481,9 +504,10 @@ fn closure_proofs_counterexamples_and_builds_agree_with_the_interpreter() {
     }
     let _ = fs::remove_dir_all(&dir);
     eprintln!(
-        "soundness (function values): {} definitions, {} closures and {} callers verified ({} runs), {} counterexamples replayed ({} undecided), {} compiled runs",
+        "soundness (function values): {} definitions, {} closures ({} by what the caller knows) and {} callers verified ({} runs), {} counterexamples replayed ({} undecided), {} compiled runs",
         stats.funcs,
         stats.closures_verified,
+        stats.closures_by_facts,
         stats.callers_verified,
         stats.verified_runs,
         stats.cexes,
@@ -493,5 +517,6 @@ fn closure_proofs_counterexamples_and_builds_agree_with_the_interpreter() {
     // The generator must reach every outcome.
     if common::coverage_expected() {
         assert!(stats.closures_verified > 0 && stats.callers_verified > 0 && stats.cexes > 0);
+        assert!(stats.closures_by_facts > 0);
     }
 }

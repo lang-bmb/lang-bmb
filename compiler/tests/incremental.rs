@@ -589,6 +589,106 @@ fn a_contract_change_reencodes_exactly_the_impact_set() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// The proof of a closure starts in its function's (ADR-0053 §4): an edit
+/// of what the function knows where the closure is made proves the closure
+/// again, one after it does not change its verdict, and the map says so.
+#[test]
+fn an_edit_of_a_function_reaches_its_closures() {
+    let base = "#[summary(\"c\")]
+mod m {
+    #[effects(pure)]
+    fn app<F: Fn(i64) -> i64>(f: F, x: i64) -> (r: i64)
+        requires f.requires(x),
+        ensures f.ensures(x, r),
+    {
+        f(x)
+    }
+
+    #[effects(pure)]
+    fn three() -> (r: i64)
+        ensures r == 3,
+    {
+        3
+    }
+
+    #[effects(pure)]
+    fn user(n: i64) -> i64
+        requires n < 5,
+    {
+        let k: i64 = three();
+        app::<_>(move |x: i64| -> (y: i64) ensures y <= 7, { let j: i64 = n; let h: i64 = k; app::<_>(move |z: i64| -> (w: i64) ensures w <= 7, { if j > 0 { j + h } else { 0 } }, 1) }, 1)
+    }
+}
+";
+    let dir = tmp("closures");
+    let f = files(base);
+    let (out, _) = cached(&f, &dir);
+    assert_eq!(out, plain(&f));
+    assert!(failed_defs(&out.0).is_empty(), "{}", out.0);
+    let calls = |fns: &[&str]| -> BTreeSet<String> {
+        let call = |k: usize| format!("<m::__closure${k} as m::__fn$0_0>::call");
+        let made = (0..2).map(call);
+        made.chain(fns.iter().map(|f| f.to_string())).collect()
+    };
+    for (from, to, def, change, reached, fails) in [
+        (
+            "n < 5",
+            "n < 6",
+            "m::user",
+            "iface",
+            calls(&["m::user"]),
+            true,
+        ),
+        (
+            "n < 5",
+            "n < 4",
+            "m::user",
+            "iface",
+            calls(&["m::user"]),
+            false,
+        ),
+        (
+            "three();",
+            "three() + 1;",
+            "m::user",
+            "body",
+            calls(&["m::user"]),
+            true,
+        ),
+        (
+            "r == 3",
+            "r <= 3",
+            "m::three",
+            "iface",
+            calls(&["m::three", "m::user"]),
+            false,
+        ),
+        (
+            "r == 3",
+            "r >= 3",
+            "m::three",
+            "iface",
+            calls(&["m::three", "m::user"]),
+            true,
+        ),
+    ] {
+        let text = base.replacen(from, to, 1);
+        assert_ne!(text, base);
+        let f = files(&text);
+        assert_eq!(impact(&f, def, change), reached, "{from} -> {to}");
+        cached(&files(base), &dir);
+        let (out, stats) = audited(&f, &dir);
+        assert_eq!(out, plain(&f), "{from} -> {to}");
+        assert!(stats.audit_mismatches.is_empty(), "{to}: {stats:?}");
+        assert!(
+            calls(&[]).is_subset(&set(&stats.encoded)),
+            "{to}: {stats:?}"
+        );
+        assert_eq!(!failed_defs(&out.0).is_empty(), fails, "{to}: {}", out.0);
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_failure_in_a_component_relowers_it_with_checks() {
     let dir = tmp("component");

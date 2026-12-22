@@ -1,0 +1,20 @@
+{
+  "sections": [
+    "Contracts of function values"
+  ],
+  "note": "The proof of a closure starts from what its function knows where the closure is written: the `requires` and the branch are known in the body, a condition tested later is not.",
+  "check": [],
+  "verify": {
+    "defs": {
+      "m::by_requires": "verified",
+      "m::by_branch": "verified",
+      "m::after": "verified"
+    },
+    "diags": [
+      {
+        "code": "E0803",
+        "line": 29
+      }
+    ]
+  }
+}

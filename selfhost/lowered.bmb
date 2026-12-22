@@ -1,7 +1,7 @@
 #[summary("Tables that code generation reads (port of stage0 verify::Tables::lowered and check::lower): text is bytes and char is u32 (ADR-0050 §3·§4). The f of type-walking functions is the remaining depth (ADR-0140)")]
 mod lowered {
     #[summary("Lowered tables. text is the places of expressions whose value is text (body::span_key, key order): operations whose byte meaning differs are told apart by this")]
-    struct Tables { fns: table::Table<types::FnSig>, adts: table::Table<types::Adt>, trait_impls: Vec<types::TraitImplInfo>, locals: table::Table<table::Table<ast::TypeKind>>, types: table::Table<ast::TypeKind>, targs: table::Table<Vec<ast::TypeKind>>, text: table::Table<bool>, named: table::Table<Vec<String>>, named_own: table::Table<Vec<String>> }
+    struct Tables { fns: table::Table<types::FnSig>, adts: table::Table<types::Adt>, trait_impls: Vec<types::TraitImplInfo>, locals: table::Table<table::Table<ast::TypeKind>>, types: table::Table<ast::TypeKind>, targs: table::Table<Vec<ast::TypeKind>>, text: table::Table<bool>, named: table::Table<Vec<String>>, named_own: table::Table<Vec<String>>, owners: table::Table<Vec<String>> }
 
     #[summary("Adds the names xs to the set kept for key k in a table of sets of names (the result symbols a definition's specifications name, ADR-0177)")]
     #[effects(alloc)]
@@ -218,7 +218,19 @@ mod lowered {
                 }
             }
         }
-        Tables { fns: fns, adts: adts, trait_impls: trait_impls, locals: locals, types: tys, targs: targs, text: text, named: named, named_own: named_own }
+        let mut owners: table::Table<Vec<String>> = table::new::<Vec<String>>();
+        if ck.b.owners.len() > 0 {
+            for n in 0..ck.b.c.fns.len()
+                invariant 0 <= n,
+            {
+                let call: String = ck.b.c.fns.key(n);
+                let of: Vec<String> = body::owners_of(&ck.b, call.as_str());
+                if of.len() > 0 {
+                    owners.insert(call.as_str(), of.clone());
+                }
+            }
+        }
+        Tables { fns: fns, adts: adts, trait_impls: trait_impls, locals: locals, types: tys, targs: targs, text: text, named: named, named_own: named_own, owners: owners }
     }
 
     #[summary("Type with references stripped (stage0 verify::value_ty): references to slices stay as is")]

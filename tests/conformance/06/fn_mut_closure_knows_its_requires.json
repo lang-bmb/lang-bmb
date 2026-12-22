@@ -1,0 +1,19 @@
+{
+  "sections": [
+    "Contracts of function values"
+  ],
+  "note": "A call may change what an `FnMut` closure captured, so its proof knows only the `requires` it writes: that a count starts at 0 is not known in the body.",
+  "check": [],
+  "verify": {
+    "defs": {
+      "m::counts": "verified",
+      "m::first": "verified"
+    },
+    "diags": [
+      {
+        "code": "E0802",
+        "line": 19
+      }
+    ]
+  }
+}

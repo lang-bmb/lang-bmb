@@ -100,9 +100,34 @@ pub struct Tables {
     /// and locations.
     pub passes: Vec<(Span, String)>,
     pub at: BTreeMap<String, Span>,
+    /// The function each closure is written in, by the closure's struct.
+    pub owners: BTreeMap<String, String>,
+}
+
+/// The type a closure's `call` (or another trait's) is of: `S` in
+/// `<S as T>::call`.
+pub fn closure_of(path: &str) -> Option<&str> {
+    let head = path.strip_prefix('<')?.strip_suffix(">::call")?;
+    head.split(" as ").next()
 }
 
 impl Tables {
+    /// The function whose proof the proof of `path` starts in: `path` is
+    /// the `call` of a closure written there (ADR-0053 §4). None for an
+    /// `FnMut` closure, whose calls may change what it captured, and in a
+    /// function that is not proved.
+    pub fn owner(&self, path: &str) -> Option<&String> {
+        let of = self.owners.get(closure_of(path)?)?;
+        let state = self.fns.get(path)?.params.first()?;
+        let kept = !matches!(state, TypeKind::Ref { mutable: true, .. });
+        (kept && !self.external.contains(of)).then_some(of)
+    }
+
+    /// `owner`, its own owner when it is a closure's `call` too, and so on.
+    pub fn owners_of<'a>(&'a self, path: &str) -> impl Iterator<Item = &'a String> {
+        std::iter::successors(self.owner(path), |o| self.owner(o))
+    }
+
     /// `text` with each item the function-value lowering made named as a
     /// reader knows it (`names`): a closure's
     /// `<u::__closure$0 as u::__fn$0_0>::call` is `u::f::{closure#0}` and
@@ -235,6 +260,7 @@ impl Tables {
             names: self.names.clone(),
             passes: self.passes.clone(),
             at: self.at.clone(),
+            owners: self.owners.clone(),
             calls: self.calls.clone(),
             result_names: self.result_names.clone(),
             context: self.context.clone(),
@@ -311,6 +337,7 @@ impl Tables {
             names: self.names.clone(),
             passes: self.passes.clone(),
             at: self.at.clone(),
+            owners: self.owners.clone(),
             calls: self.calls.clone(),
             result_names: self.result_names.clone(),
             context: self.context.clone(),
@@ -2758,6 +2785,13 @@ pub struct Enc<'p, 'q> {
     valid_decl: BTreeSet<String>,
     valid_depth: u32,
     valid_defs: Vec<AxiomParts>,
+    /// The sorts of the type parameters in scope (`sort_decls`).
+    sorts: String,
+    /// A closure's struct, and where its literals were evaluated: the state
+    /// there and the value (`in_place`).
+    site: Option<(String, Vec<(Self, Val)>)>,
+    /// The value of the closure whose `call` this encodes.
+    captured: Option<Val>,
 }
 
 /// An arm of a `match` on `&mut` the path is inside: the place matched, its
@@ -3924,6 +3958,52 @@ impl<'p, 'q> Enc<'p, 'q> {
             valid_depth: 0,
             valid_defs: Vec::new(),
             result_named: None,
+            sorts: prog.t.fns.get(path).map(sort_decls).unwrap_or_default(),
+            site: None,
+            captured: None,
+        }
+    }
+
+    /// The encoder of executable function `path`. A closure's `call` starts
+    /// in the state where the closure is made, with the values captured
+    /// there (ADR-0053 §4), when its function makes it at one place.
+    fn in_place(prog: &'q Prog<'p>, path: &str, mod_path: &str) -> Self {
+        let enc = Enc::new(prog, path, mod_path);
+        let owner = prog.t.owner(path);
+        let Some((owner, d)) = owner.and_then(|o| Some((o, prog.defs.get(o)?))) else {
+            return enc;
+        };
+        let made = closure_of(path).unwrap_or_default();
+        let mut o = Enc::in_place(prog, owner, &d.mod_path);
+        o.site = Some((made.to_string(), Vec::new()));
+        o.exec_body(d.f);
+        let mut at = o.site.map(|(_, at)| at).unwrap_or_default();
+        match (at.pop(), at.is_empty()) {
+            (Some((s, v)), true) => Enc {
+                path: enc.path,
+                mod_path: enc.mod_path,
+                spec_mod: enc.spec_mod,
+                tsub: enc.tsub,
+                captured: Some(v),
+                ..s
+            },
+            _ => enc,
+        }
+    }
+
+    /// What is known here, for a proof that starts here.
+    fn state(&self) -> Self {
+        Enc {
+            decls: self.decls.clone(),
+            counters: self.counters.clone(),
+            roots: self.roots.clone(),
+            pc: self.pc.clone(),
+            leaf_facts: self.leaf_facts.clone(),
+            texts: self.texts.clone(),
+            valid_decl: self.valid_decl.clone(),
+            valid_defs: self.valid_defs.clone(),
+            sorts: self.sorts.clone(),
+            ..Enc::new(self.prog, &self.path, &self.mod_path)
         }
     }
 
@@ -5539,7 +5619,14 @@ impl<'p, 'q> Enc<'p, 'q> {
                 if dt_struct(&t, self.prog.t) {
                     return self.mk_struct(&t, vals);
                 }
-                Val::Struct(vals)
+                let v = Val::Struct(vals);
+                if let Some((made, mut at)) = self.site.take() {
+                    if crate::check::ty_str(&t) == made {
+                        at.push((self.state(), v.clone()));
+                    }
+                    self.site = Some((made, at));
+                }
+                v
             }
             ExprKind::Field { base, name } => {
                 // A place under `&`/`&mut` has no recorded type.
@@ -5781,7 +5868,10 @@ impl<'p, 'q> Enc<'p, 'q> {
         let path = self.path.clone();
         for (i, prm) in f.params.iter().enumerate() {
             let ty = self.local_ty(&prm.name.name);
-            let v = self.fresh_val(&prm.name.name, &ty);
+            let v = match self.captured.take() {
+                Some(v) => v,
+                None => self.fresh_val(&prm.name.name, &ty),
+            };
             self.assume_valid(&v, &ty);
             if self.text_at(&path, Some(i)) {
                 self.assume_text(&v);
@@ -8596,6 +8686,13 @@ pub fn default_contexts(p: &Program, t: &Tables) -> BTreeMap<String, BTreeSet<St
         ctx.remove(*q);
         out.insert(q.to_string(), ctx);
     }
+    // A closure's proof starts in its function's: what that reveals too.
+    for q in by_path.keys() {
+        for o in t.owners_of(q) {
+            let of = out.get(o).cloned().unwrap_or_default();
+            out.entry(q.to_string()).or_default().extend(of);
+        }
+    }
     out
 }
 
@@ -10257,6 +10354,7 @@ fn verify_pass(
                     axioms.push((key, ax));
                     axiom_parts.extend(parts);
                 }
+                enc = Enc::in_place(&prog, path, &d.mod_path);
                 enc.exec_body(d.f);
             }
         }
@@ -10264,7 +10362,7 @@ fn verify_pass(
         if REACH.with(|r| r.get()) {
             let mut prefix = header.join("\n");
             prefix.push('\n');
-            prefix.push_str(&sort_decls(&t.fns[path]));
+            prefix.push_str(&enc.sorts);
             let decls = enc.decls.join("\n");
             let mut reached = String::new();
             for (k, (span, what, pc)) in enc.reach.iter().enumerate() {
@@ -10420,7 +10518,7 @@ fn verify_pass(
         // obligation's result never depends on another's (ADR-0017 §5).
         let mut prefix = header.join("\n");
         prefix.push('\n');
-        prefix.push_str(&sort_decls(&t.fns[path]));
+        prefix.push_str(&enc.sorts);
         let mut script = String::new();
         let mut failed = 0usize;
         let (mut rlimit_total, mut rlimit_max) = (0u64, 0u64);
@@ -11632,6 +11730,7 @@ impl Congr {
 }
 
 /// A spec fn's definition, kept apart for ground instantiation.
+#[derive(Clone)]
 struct AxiomParts {
     sym: String,
     /// Bound parameter symbols, in application order.

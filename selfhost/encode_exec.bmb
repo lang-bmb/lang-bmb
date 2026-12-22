@@ -4,7 +4,7 @@ mod encode_exec {
     struct Branch { vars: table::Table<encode_terms::Val>, n: usize, c: String }
 
     #[summary("Symbolic state of one executable or proof definition (stage0 Enc, the fields code reads). enc is the state specifications read: the declarations, the path condition, the obligations. vars are the locals, var_rank the order in which each was first bound (ADR-0063 §2), was the values behind &mut parameters on entry (`old`), entry_measure the decreases measure on entry, inputs the entry values of the parameters in order. dead says the current path has returned or left a loop (ADR-0049 §3). loops are the loops around the code being encoded, innermost last. ghost says ghost code is being encoded (ADR-0062 §2): a proof fn body or a proof block, whose expressions are specifications and whose effects are the facts it proves. texts are the text values known valid UTF-8, bytes and length. valid_decl are the validity symbols declared, valid_depth the nesting depth of element quantifiers, valid_defs the definitions of the recursive types' validity functions, valid_memo whether a type has a validity, by its text (a RefCell of stage0 Prog: a memo, so each definition may fill its own). reaching and reach are stage0's thread-local REACH and the points it records; trust is its thread-local TRUST, None trusting everything")]
-    struct Exec { enc: encode_spec::Enc, vars: table::Table<encode_terms::Val>, var_rank: table::Table<usize>, was: table::Table<encode_terms::Val>, entry_measure: Option<encode_spec::Measure>, inputs: Vec<encode_spec::Shown>, dead: bool, ghost: bool, texts: Vec<encode_terms::Pair>, valid_decl: table::Table<bool>, valid_depth: u64, valid_defs: Vec<encode_spec::AxiomParts>, valid_memo: table::Table<bool>, reaching: bool, reach: Vec<Reach>, trust: Option<Trust>, loops: Vec<VLoop>, backs: Vec<MutArm> }
+    struct Exec { enc: encode_spec::Enc, vars: table::Table<encode_terms::Val>, var_rank: table::Table<usize>, was: table::Table<encode_terms::Val>, entry_measure: Option<encode_spec::Measure>, inputs: Vec<encode_spec::Shown>, dead: bool, ghost: bool, texts: Vec<encode_terms::Pair>, valid_decl: table::Table<bool>, valid_depth: u64, valid_defs: Vec<encode_spec::AxiomParts>, valid_memo: table::Table<bool>, reaching: bool, reach: Vec<Reach>, trust: Option<Trust>, loops: Vec<VLoop>, backs: Vec<MutArm>, sorts: String, site: Option<Site>, captured: Option<encode_terms::Val> }
 
     impl Exec {
         #[summary("abstract_reads for block b (stage0 Enc::abstract_block): each `let` binds its name for what follows it")]
@@ -686,7 +686,11 @@ mod encode_exec {
             {
                 let name: String = d.params[i].name.name.clone();
                 let ty: ast::TypeKind = self.enc.local_ty(name.as_str(), pg);
-                let v: encode_terms::Val = self.enc.fresh_val(name.as_str(), &ty, pg, 100000);
+                let v: encode_terms::Val = match &self.captured {
+                    None => self.enc.fresh_val(name.as_str(), &ty, pg, 100000),
+                    Some(value) => value.clone(),
+                };
+                self.captured = None;
                 self.assume_valid(&v, &ty, pg);
                 if text_at(pg, path.as_str(), i) {
                     self.assume_text(&v);
@@ -1323,7 +1327,19 @@ mod encode_exec {
             if encode_decls::dt_struct(&t, &pg.pr.t) {
                 return encode_terms::mk_struct(&mut self.enc.fr, &t, out.as_slice(), &pg.pr.t);
             }
-            encode_terms::Val::Struct(out)
+            let v: encode_terms::Val = encode_terms::Val::Struct(out);
+            let here: bool = match &self.site {
+                None => false,
+                Some(st) => types::text(&t) == st.made,
+            };
+            if here {
+                let known: Known = self.known(&v);
+                match &mut self.site {
+                    None => {},
+                    Some(place) => place.at.push(known),
+                }
+            }
+            v
         }
 
         #[summary("`x?` in code (the Try arm of stage0 Enc::eval, ADR-0049 §3), encoded as its expansion: match x { None => return None, Some(v) => v } and Ok(v) => v, Err(e) => return Err(e), the arms in declaration order. The side that leaves builds the function's result type and owes the postconditions")]
@@ -1657,6 +1673,12 @@ mod encode_exec {
             } else {
                 0
             }
+        }
+
+        #[summary("What is known here, for the proof of a closure whose value v is made here (stage0 Enc::state)")]
+        #[effects(alloc)]
+        fn known(self: &Exec, v: &encode_terms::Val) -> Known {
+            Known { fr: self.enc.fr.clone(), pc: self.enc.pc.clone(), leaf_facts: self.enc.leaf_facts.clone(), roots: self.enc.roots.clone(), texts: self.texts.clone(), valid_decl: self.valid_decl.clone(), valid_defs: self.valid_defs.clone(), valid_memo: self.valid_memo.clone(), sorts: self.sorts.clone(), value: v.clone() }
         }
 
         #[summary("The length of backs when loop k began. 0 for a loop that is not there")]
@@ -3110,6 +3132,9 @@ mod encode_exec {
     #[summary("A `break` of a loop (the breaks of stage0 VLoop): the path condition of the iteration there, the locals, and the value it carries")]
     struct Jump { pc: Vec<String>, vars: table::Table<encode_terms::Val>, v: encode_terms::Val }
 
+    #[summary("What is known where a closure is made, for the proof of its `call` (stage0 Enc::state): the constants, the path condition and what the state keeps of them, the declarations of the type parameters in scope, and the closure's value")]
+    struct Known { fr: encode_terms::Fresh, pc: Vec<String>, leaf_facts: table::Table<bool>, roots: Vec<encode_spec::Root>, texts: Vec<encode_terms::Pair>, valid_decl: table::Table<bool>, valid_defs: Vec<encode_spec::AxiomParts>, valid_memo: table::Table<bool>, sorts: String, value: encode_terms::Val }
+
     #[summary("An arm of a `match` on &mut being encoded (ADR-0055): the place matched, its type, the variant, and for each payload the name bound to it (empty for `_`) and its value on entry")]
     struct MutArm { place: ast::Expr, st: ast::TypeKind, v: String, names: Vec<String>, vals: Vec<encode_terms::Val> }
 
@@ -3121,6 +3146,9 @@ mod encode_exec {
 
     #[summary("One side of a branch that has run (the middle of stage0 Enc::branch): the locals it left, the facts it added to the path condition, whether it returned")]
     struct Side { vars: table::Table<encode_terms::Val>, facts: Vec<String>, dead: bool }
+
+    #[summary("The struct of a closure and what was known at each place that made it")]
+    struct Site { made: String, at: Vec<Known> }
 
     #[summary("The trust of the pass being run (stage0 TrustPass, ADR-0029 §2): whether trusted facts enter the proof, and the callees that are not proved, sorted")]
     struct Trust { trusted: bool, untrusted: Vec<String> }
@@ -3409,6 +3437,44 @@ mod encode_exec {
         }
     }
 
+    #[summary("The state in which the body of executable function path of unit is encoded (stage0 Enc::in_place): a closure's `call` starts where the closure is made, with the values captured there (ADR-0053 §4), when its function makes it at one place; any other function with nothing known")]
+    #[effects(alloc)]
+    fn in_place(pg: &encode_spec::Prog, path: &str, unit: &str, trust: &Option<Trust>, f: usize) -> Exec
+        decreases f,
+    {
+        let mut ex: Exec = new_exec(pg, path, unit);
+        ex.trust = trust.clone();
+        match pg.pr.t.fns.find(path) {
+            None => {},
+            Some(sig) => { ex.sorts = encode_decls::sort_decls(&pg.pr.t.fns.items[sig]); },
+        }
+        let owner: String = match pg.pr.t.owners.find(path) {
+            None => String::new(),
+            Some(oa) => { if pg.pr.t.owners.items[oa].len() > 0 { pg.pr.t.owners.items[oa][0].clone() } else { String::new() } },
+        };
+        if f == 0 || owner.len() == 0 {
+            return ex;
+        }
+        let at: Vec<Known> = match pg.defs.find(owner.as_str()) {
+            None => Vec::new(),
+            Some(da) => { let def: encode_spec::Def = pg.defs.items[da].clone(); let mut o: Exec = in_place(pg, owner.as_str(), def.unit.as_str(), trust, f - 1); o.site = Some(Site { made: body::closure_of(path), at: Vec::new() }); o.exec_body(&def.d, pg); match o.site { None => Vec::new(), Some(st) => st.at, } },
+        };
+        if at.len() != 1 {
+            return ex;
+        }
+        ex.enc.fr = at[0].fr.clone();
+        ex.enc.pc = at[0].pc.clone();
+        ex.enc.leaf_facts = at[0].leaf_facts.clone();
+        ex.enc.roots = at[0].roots.clone();
+        ex.texts = at[0].texts.clone();
+        ex.valid_decl = at[0].valid_decl.clone();
+        ex.valid_defs = at[0].valid_defs.clone();
+        ex.valid_memo = at[0].valid_memo.clone();
+        ex.sorts = at[0].sorts.clone();
+        ex.captured = Some(at[0].value.clone());
+        ex
+    }
+
     #[summary("The predicate instance of the invariant of t (stage0 invariants::inv_target): its path, or the instance key of a generic type's (the predicate's parameters are the type's, in order: E0254)")]
     #[effects(alloc)]
     fn inv_target(t: &ast::TypeKind, tb: &lowered::Tables) -> Option<String> {
@@ -3522,7 +3588,7 @@ mod encode_exec {
     #[summary("The state of executable definition path of unit before anything is encoded (stage0 Enc::new): no reach points are recorded and every fact is trusted, as in a pass without escapes")]
     #[effects(alloc)]
     fn new_exec(pg: &encode_spec::Prog, path: &str, unit: &str) -> Exec {
-        Exec { enc: encode_spec::new_enc(pg, path, unit), vars: table::new::<encode_terms::Val>(), var_rank: table::new::<usize>(), was: table::new::<encode_terms::Val>(), entry_measure: None, inputs: Vec::new(), dead: false, ghost: false, texts: Vec::new(), valid_decl: table::new::<bool>(), valid_depth: 0, valid_defs: Vec::new(), valid_memo: table::new::<bool>(), reaching: false, reach: Vec::new(), trust: None, loops: Vec::new(), backs: Vec::new() }
+        Exec { enc: encode_spec::new_enc(pg, path, unit), vars: table::new::<encode_terms::Val>(), var_rank: table::new::<usize>(), was: table::new::<encode_terms::Val>(), entry_measure: None, inputs: Vec::new(), dead: false, ghost: false, texts: Vec::new(), valid_decl: table::new::<bool>(), valid_depth: 0, valid_defs: Vec::new(), valid_memo: table::new::<bool>(), reaching: false, reach: Vec::new(), trust: None, loops: Vec::new(), backs: Vec::new(), sorts: String::new(), site: None, captured: None }
     }
 
     #[summary("The name of a type parameter, if t is one")]

@@ -49,6 +49,10 @@ construction):
   elem     a field of a struct that is the element type of another struct's
            `Vec` field becomes `bool`: the element struct may be named only
            by the type of that field (a `Vec::new()` whose type is inferred)
+  owner    in a function that writes a closure, an integer literal of its
+           `requires` or of its body before the closure becomes its
+           successor: the closure's proof starts from what the function
+           knows there (ADR-0053 section 4)
 
 and the edits that change a row of a key and no text the key was written
 from, or a text and not the key (ADR-0175 decision 5):
@@ -82,7 +86,7 @@ programs are the groups of the second-solver check (scripts/cross_solver.py:
 corpus, seeds, lib), each of one file; `--per-file` bounds the edits of one
 file (default 24: up to half of them edits of types and
 contracts, the rest spread over the places inside spec fns), up to 12
-more of the kinds `held`, `shape` and `elem`, which are few in a file and
+more of the kinds `held`, `shape`, `elem` and `owner`, which are few in a file and
 are not to be crowded out, and up to 2 of each kind of the second list.
 `--kinds` keeps the edits of the kinds named. Each group's line counts the
 audited edits by kind, and over its runs the definitions with unchanged rows
@@ -119,12 +123,13 @@ RESHAPE = {"i8": "u64", "i16": "u64", "i32": "u64", "i64": "u64",
            "u8": "i8", "u16": "i8", "u32": "i8", "u64": "i8", "usize": "i8"}
 ARRAY = re.compile(r"^\[(.+); (\d+)\]$")
 # Kept beside the other edits of a file (`chosen`).
-EXTRA = ("held", "shape", "elem")
+EXTRA = ("held", "shape", "elem", "owner")
 # The edits of rows (ADR-0175 decision 5): up to ROWS_EACH of each in a file.
 ROWS = ("cycle", "impl", "shadow", "defname", "decl")
 ROWS_EACH = 2
 # A function with its contract lines: indent, name, parameters, result, body.
 FN = re.compile(r"^( +)(?:spec )?fn (\w+)\(([^\n]*)\) -> ([^\n{]*?)(?: \{\n|\n(?:\1 +[^\n]*\n)*?\1\{\n)(.*?)^\1\}$", re.M | re.S)
+CLOSURE = re.compile(r"\|\w+: [^|\n]*\| -> ")
 SPEC_HEAD = re.compile(r"^( +)spec fn (\w+)(?:<[^>\n]*>)?\(([^\n]*?)\) -> ", re.M)
 TRAIT_IMPL = re.compile(r"^( +)impl (\w+) for (\w+) \{\n(.*?)^\1\}\n", re.M | re.S)
 SCALAR = {"i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "bool"}
@@ -365,6 +370,12 @@ def edits(text):
         for f in INT.finditer(m.group(0)):
             at = m.start() + f.start(1)
             out.append(("ensures", f"literal {f.group(1)} at {at}",
+                        text[:at] + str(int(f.group(1)) + 1) + text[at + len(f.group(1)):]))
+    for m in FN.finditer(text):
+        made = CLOSURE.search(m.group(5))
+        for f in INT.finditer(text[m.end(4):m.start(5) + made.start()] if made else ""):
+            at = m.end(4) + f.start(1)
+            out.append(("owner", f"literal {f.group(1)} of {m.group(2)} at {at}",
                         text[:at] + str(int(f.group(1)) + 1) + text[at + len(f.group(1)):]))
     return out + row_edits(text)
 

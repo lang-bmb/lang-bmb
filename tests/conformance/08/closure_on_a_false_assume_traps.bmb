@@ -1,0 +1,27 @@
+#[summary("a closure whose proof uses an assume of its function")]
+mod m {
+    spec fn small(k: usize) -> bool { k < 2 }
+
+    #[effects(pure)]
+    fn app<F: Fn(usize) -> i64>(f: F, i: usize) -> (r: i64)
+        requires f.requires(i),
+        ensures f.ensures(i, r),
+    {
+        f(i)
+    }
+
+    #[effects(pure)]
+    fn five(n: usize) -> usize
+        requires n < 10,
+    {
+        n + 5
+    }
+
+    #[effects(io, panic)]
+    fn main() -> () {
+        let k: usize = five(0);
+        #[rationale(kind = boundary, "a wrong assumption")]
+        assume(small(k));
+        print_i64(app::<_>(move |i: usize| -> (r: i64) ensures r > 0, { let a: [i64; 2] = [1, 2]; a[k] }, 0));
+    }
+}

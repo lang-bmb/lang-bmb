@@ -1286,6 +1286,8 @@ pub struct Checker<'a> {
     imports: BTreeMap<String, BTreeMap<String, String>>,
     /// Exec-to-exec and spec-to-spec call edges, by path.
     calls: BTreeMap<String, BTreeSet<String>>,
+    /// `verify::Tables::owners`.
+    owners: BTreeMap<String, String>,
     /// The executable functions each definition's specifications name by
     /// their result symbol (ADR-0177): in its contract, and elsewhere in it.
     result_names: (
@@ -2260,6 +2262,7 @@ impl<'a> Checker<'a> {
             adts: system_types(),
             imports: BTreeMap::new(),
             calls: BTreeMap::new(),
+            owners: BTreeMap::new(),
             result_names: (BTreeMap::new(), BTreeMap::new()),
             in_contract: false,
             types: BTreeMap::new(),
@@ -2330,6 +2333,7 @@ impl<'a> Checker<'a> {
             may_untrusted,
             external: self.external.clone(),
             calls: self.calls.clone(),
+            owners: self.owners,
             result_names: self.result_names.clone(),
             context: BTreeMap::new(),
             effect_needs: self.effect_needs,
@@ -2361,6 +2365,12 @@ impl<'a> Checker<'a> {
             for p in &out {
                 // `<T as unit::Trait>::m` makes `unit::Trait::m` untrusted.
                 add.extend(trait_decl(p).filter(|decl| !out.contains(decl)));
+                // The proof of a closure written there starts in its own.
+                let made = |s: &str| self.owners.get(s) == Some(p);
+                let closures = self.fns.keys().filter(|f| {
+                    crate::verify::closure_of(f).is_some_and(made) && !out.contains(*f)
+                });
+                add.extend(closures.cloned());
             }
             if add.is_empty() {
                 break out;
@@ -7693,6 +7703,9 @@ impl<'a> Checker<'a> {
             }
             return TypeKind::Error;
         };
+        if tp.contains("::__closure$") {
+            self.owners.insert(tp.clone(), cx.path.clone());
+        }
         let ps = self.adts[&tp].generics.clone();
         let mut tm = self.expected_args(&tp, expected);
         let mut slots = Vec::new();

@@ -111,6 +111,7 @@ The specification states nothing about what `key` computes. What a proof knows o
 
 - For a parameter `f` with the bound `F: Fn(A) -> R`, a specification writes `f.requires(a)` (the precondition) and `f.ensures(a, r)` (the postcondition). A call `f(a)` proves `f.requires(a)` and assumes `f.ensures(a, r)` (ADR-0053, `tests/verify/pass/closure_context.bmb`, `tests/verify/fail/fn_values.bmb`).
 - When a function item is passed as a value, the `requires` and `ensures` of that function are the contract of the value. A closure writes its contract in place: `|x: T| -> (r: R) requires P, ensures Q, { body }` (`tests/run/fn_values.bmb`).
+- The proof of a closure passed to an `Fn` or `FnOnce` bound starts from what its function knows where the closure is written: the function's `requires`, the branch it is on, and the values it captured. A condition tested later is not known. An `FnMut` closure may change what it captured, so its proof knows only the `requires` it writes (`tests/verify/pass/closure_facts.bmb`, `tests/verify/fail/closure_facts.bmb`).
 - The `spec fn`s called by the clauses a closure writes are in the default context of the closure, and the closure inherits the `#[uses(..)]` of the function that wrote it (ADR-0114).
 - The rule on the effects of a passed function (E0608) is in chapter 08.
 

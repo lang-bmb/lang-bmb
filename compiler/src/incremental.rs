@@ -1133,11 +1133,19 @@ impl Resolve for ByPath {
 type Mask = Option<BTreeSet<usize>>;
 
 /// The definition a key is written for, as the reads of its key depend on
-/// it: its path, its recursive component and what its context reveals.
+/// it: its path and those of the functions its proof starts in
+/// (`verify::Tables::owners_of`), the recursive component of each, and what
+/// its context reveals.
 struct Context<'a> {
-    path: &'a str,
-    comp: &'a [&'a str],
-    uses: &'a BTreeSet<String>,
+    paths: Vec<&'a str>,
+    comps: Vec<&'a [&'a str]>,
+    uses: BTreeSet<String>,
+}
+
+impl Context<'_> {
+    fn members(&self) -> impl Iterator<Item = &&str> {
+        self.comps.iter().copied().flatten()
+    }
 }
 
 /// How a key reads one item it reaches (`Keyer::take`).
@@ -1295,7 +1303,9 @@ pub struct Holds {
 /// renaming changes no query (canonical symbols, ADR-0063 §1, §2).
 fn nameless_reads(k: &Keyer, cx: &Context, fields: &ByFields) -> String {
     let n = Numbering::default();
-    n.number(Ref::Item(Key::Def(cx.path.to_string())));
+    for p in &cx.paths {
+        n.number(Ref::Item(Key::Def(p.to_string())));
+    }
     // The numbers given to members that nothing reached: their rows say so.
     let mut unreached: BTreeSet<usize> = BTreeSet::new();
     let mut out = String::new();
@@ -1329,22 +1339,24 @@ fn nameless_reads(k: &Keyer, cx: &Context, fields: &ByFields) -> String {
         // The first member nothing has reached, in the component's order
         // (`Keyer::unreached_order`), which no key changes.
         let reached = |q: &&str| n.has(&Ref::Item(Key::Def(q.to_string())));
-        if cx.comp.iter().all(&reached) {
+        if cx.members().all(&reached) {
             break;
         }
-        match k.unreached_order(cx.path).iter().find(|q| !reached(q)) {
+        let orders = cx.paths.iter().map(|p| k.unreached_order(p));
+        match orders.flat_map(|o| o.to_vec()).find(|q| !reached(q)) {
             Some(q) => unreached.insert(n.number(Ref::Item(Key::Def(q.to_string())))),
             None => break,
         };
     }
-    let mut members: Vec<usize> = cx
-        .comp
-        .iter()
-        .map(|q| n.number(Ref::Item(Key::Def(q.to_string()))))
-        .collect();
-    members.sort();
-    let members: Vec<String> = members.iter().map(|k| format!("@{k}")).collect();
-    out.push_str(&format!("component {}\n", members.join(" ")));
+    for comp in &cx.comps {
+        let mut members: Vec<usize> = comp
+            .iter()
+            .map(|q| n.number(Ref::Item(Key::Def(q.to_string()))))
+            .collect();
+        members.sort();
+        let members: Vec<String> = members.iter().map(|k| format!("@{k}")).collect();
+        out.push_str(&format!("component {}\n", members.join(" ")));
+    }
     *fields.found.borrow_mut() = Pass {
         named: n.named.take(),
         unknown: n.unknown.get(),
@@ -1639,10 +1651,10 @@ impl<'p> Keyer<'p> {
         };
         match r {
             Ref::Item(Key::Def(p)) => {
-                let read = if p == cx.path {
+                let read = if cx.paths.contains(&p.as_str()) {
                     Read::Body
                 } else {
-                    self.read_of_def(p, cx.uses.contains(p) || cx.comp.contains(&p.as_str()))
+                    self.read_of_def(p, cx.uses.contains(p) || cx.members().any(|q| q == p))
                 };
                 let branch = match (read, self.leaf_reads.get(p)) {
                     _ if unreached => "member",
@@ -1818,7 +1830,9 @@ impl<'p> Keyer<'p> {
         section(&mut row, "head", &self.head);
         let uses: Vec<&str> = cx.uses.iter().map(String::as_str).collect();
         section(&mut row, "uses", &uses.join("\n"));
-        section(&mut row, "component", &cx.comp.join("\n"));
+        for comp in &cx.comps {
+            section(&mut row, "component", &comp.join("\n"));
+        }
         crate::sha256::hex(row.as_bytes())
     }
 
@@ -1834,12 +1848,7 @@ impl<'p> Keyer<'p> {
         rows: &[(Ref, &str)],
         masks: &BTreeMap<usize, Mask>,
     ) -> Option<String> {
-        let uses = self.uses(path);
-        let cx = Context {
-            path,
-            comp: self.comp(path),
-            uses: &uses,
-        };
+        let cx = self.context(path);
         let none = Fields::new();
         let fields = self.by_fields(Masks::Stored(masks), &none, false, false, false);
         let mut digests = Vec::with_capacity(rows.len());
@@ -1865,12 +1874,7 @@ impl<'p> Keyer<'p> {
     /// The `R` payload of the rows `rows` a writing of `path`'s key
     /// collected.
     fn rows_payload(&self, path: &str, rows: &[Row]) -> String {
-        let uses = self.uses(path);
-        let cx = Context {
-            path,
-            comp: self.comp(path),
-            uses: &uses,
-        };
+        let cx = self.context(path);
         rows_text(&self.context_row(&cx), rows)
     }
 
@@ -1936,6 +1940,16 @@ impl<'p> Keyer<'p> {
             .collect()
     }
 
+    fn context<'a>(&'a self, path: &'a str) -> Context<'a> {
+        let owners = self.t.owners_of(path).map(String::as_str);
+        let paths: Vec<&str> = std::iter::once(path).chain(owners).collect();
+        Context {
+            comps: paths.iter().map(|p| self.comp(p)).collect(),
+            uses: self.uses(path),
+            paths,
+        }
+    }
+
     fn comp(&self, path: &str) -> &[&'p str] {
         self.t
             .recursive
@@ -1972,12 +1986,7 @@ impl<'p> Keyer<'p> {
         rows: bool,
     ) -> (String, ByFields<'a>) {
         let fields = self.by_fields(masks, named, all, held, rows);
-        let uses = self.uses(path);
-        let cx = Context {
-            path,
-            comp: self.comp(path),
-            uses: &uses,
-        };
+        let cx = self.context(path);
         let mut pk = self.head.clone();
         section(&mut pk, "reads", &nameless_reads(self, &cx, &fields));
         (crate::sha256::hex(pk.as_bytes()), fields)
@@ -2400,7 +2409,11 @@ impl Session {
             if only.is_some_and(|o| !o.contains(path)) {
                 continue;
             }
-            let qual = texts_of(path).0.clone();
+            // The rows of a closure's `call` are also those of the functions
+            // its proof starts in (`Context`).
+            let mut paths = vec![path];
+            paths.extend(keyer.iter().flat_map(|_| t.owners_of(path)));
+            let qual: String = paths.iter().map(|p| texts_of(p).0.clone()).collect();
             let src = &sm.file(f.span.file).text;
             let slice = src
                 .get(f.span.lo as usize..f.span.hi as usize)
@@ -2408,7 +2421,10 @@ impl Session {
             // Every definition the qualified text names (full paths).
             // A trait impl's function is proved against the trait method's
             // contract too (its refinement obligations).
-            let refines = crate::verify::refinement_of(t, path).map(|(decl, _)| decl);
+            let refines: Vec<String> = paths
+                .iter()
+                .filter_map(|p| crate::verify::refinement_of(t, p).map(|(decl, _)| decl))
+                .collect();
             let refs: BTreeSet<String> = qual
                 .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':'))
                 .filter(|w| w.contains("::") && *w != path && kinds.contains_key(w))
@@ -2428,14 +2444,12 @@ impl Session {
                     std::iter::once(u).chain(impls)
                 })
                 .collect();
-            let comp: Vec<&str> = match t.recursive.get(path) {
-                Some(c) => defs
-                    .iter()
-                    .filter(|(q, _, _)| t.recursive.get(q) == Some(c))
-                    .map(|(q, _, _)| q.as_str())
-                    .collect(),
-                None => Vec::new(),
-            };
+            let comps: Vec<_> = paths.iter().filter_map(|p| t.recursive.get(*p)).collect();
+            let comp: Vec<&str> = defs
+                .iter()
+                .filter(|(q, _, _)| t.recursive.get(q).is_some_and(|c| comps.contains(&c)))
+                .map(|(q, _, _)| q.as_str())
+                .collect();
             // The proof key holds `D`'s qualified text, not its source:
             // stored obligations are node positions (`to_nodes`), so layout
             // and comments change no proof key (ADR-0059 §4). The IR key

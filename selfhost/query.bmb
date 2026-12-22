@@ -209,7 +209,7 @@ mod query {
         if ik >= idn.defs.len() {
             return Ok(String::new());
         }
-        Ok(impact(cx, &cx.ix.defs.items[id], &idn.defs[ik].d, change.as_str()))
+        Ok(impact(cx, ck, &cx.ix.defs.items[id], &idn.defs[ik].d, change.as_str()))
     }
 
     #[summary("`surface PATH` (stage0 Model::query): the L1 row of the type the first argument names, otherwise of the definition it names")]
@@ -314,6 +314,26 @@ mod query {
             return Ok(args[1].clone());
         }
         Err(types::cat3("change must be body or iface, not `", args[1].as_str(), "`"))
+    }
+
+    #[summary("Adds to hits the closures whose proofs start in one of them (stage0 Model::closures_in, ADR-0053 §4)")]
+    #[effects(alloc)]
+    fn closures_in(cx: &Ctx, ck: &body::Checked, hits: &mut table::Table<String>) -> () {
+        for n in 0..cx.ix.defs.len()
+            invariant 0 <= n,
+        {
+            let path: String = cx.ix.defs.key(n);
+            if !hits.has(path.as_str()) {
+                let of: Vec<String> = body::owners_of(&ck.b, path.as_str());
+                for i in 0..of.len()
+                    invariant 0 <= i && i <= of.len(),
+                {
+                    if hits.has(of[i].as_str()) {
+                        hits.insert(path.as_str(), String::from("encloses"));
+                    }
+                }
+            }
+        }
     }
 
     #[summary("`contracts PRED` (stage0 Model::query): one row with the definitions whose `requires` names the predicate at p, those whose `ensures` does, each by path, and those that reveal it (the sources of its `uses` edges, in edge order)")]
@@ -745,8 +765,9 @@ mod query {
 
     #[summary("`impact DEF [body|iface]` (stage0 Model::impact): the definitions whose proofs must be redone when the one of entry e changes, by path with the reason, then a summary row")]
     #[effects(alloc)]
-    fn impact(cx: &Ctx, e: &map::Entry, d: &ast::FnDef, change: &str) -> String {
-        let hits: table::Table<String> = impact_hits(cx, e, d, change);
+    fn impact(cx: &Ctx, ck: &body::Checked, e: &map::Entry, d: &ast::FnDef, change: &str) -> String {
+        let mut hits: table::Table<String> = impact_hits(cx, e, d, change);
+        closures_in(cx, ck, &mut hits);
         impact_rows(cx, &hits, e.path.as_str(), change)
     }
 
@@ -1405,6 +1426,7 @@ mod query {
                 hits.insert(path.as_str(), String::from("values"));
             }
         }
+        closures_in(cx, ck, &mut hits);
         impact_rows(cx, &hits, ty.path.as_str(), change)
     }
 

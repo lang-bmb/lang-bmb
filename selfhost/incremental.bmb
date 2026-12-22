@@ -46,7 +46,7 @@ mod incremental {
     struct Raw { key: String, sum: String, payload: String }
 
     #[summary("What a key reads of the definitions: the kind of each by path (definitions with a body and trait method declarations), the spec fns its context reveals, its recursive component and the predicates of type invariants")]
-    struct Reads { uses: Vec<String>, comp: Vec<String> }
+    struct Reads { uses: Vec<String>, comp: Vec<String>, owners: Vec<String>, comps: Vec<Vec<String>> }
 
     #[summary("One row of a proof key (stage0 Row, ADR-0175 decision 1): the item (its kind, 0 a definition, 1 a type, 2 a trait, m a trait method, a colon and its full path, a method by its trait's path, a space and its name), the branch taken for it, and the digest of what was read of it")]
     struct Row { item: String, branch: String, digest: String }
@@ -216,7 +216,11 @@ mod incremental {
         let mut row: String = String::from("context\n");
         section(&mut row, "head", k.fixed.as_str());
         section(&mut row, "uses", encode_terms::join(rd.uses.as_slice(), "\n").as_str());
-        section(&mut row, "component", encode_terms::join(rd.comp.as_slice(), "\n").as_str());
+        for i in 0..rd.comps.len()
+            invariant 0 <= i && i <= rd.comps.len(),
+        {
+            section(&mut row, "component", encode_terms::join(rd.comps[i].as_slice(), "\n").as_str());
+        }
         sha256::hex(row.as_bytes())
     }
 
@@ -286,7 +290,7 @@ mod incremental {
             return None;
         }
         let cx: Reads = match k.ctxs.find(path) {
-            None => Reads { uses: Vec::new(), comp: Vec::new() },
+            None => Reads { uses: Vec::new(), comp: Vec::new(), owners: Vec::new(), comps: Vec::new() },
             Some(c) => k.ctxs.items[c].clone(),
         };
         let none: encode_spec::FieldReads = encode_spec::FieldReads { all: false, fields: table::new::<Vec<usize>>(), whole: table::new::<bool>() };
@@ -1207,7 +1211,7 @@ mod incremental {
         let mut used: Vec<Mask> = Vec::new();
         let mut rows: Vec<Row> = Vec::new();
         let cx: Reads = match k.ctxs.find(path) {
-            None => Reads { uses: Vec::new(), comp: Vec::new() },
+            None => Reads { uses: Vec::new(), comp: Vec::new(), owners: Vec::new(), comps: Vec::new() },
             Some(c) => k.ctxs.items[c].clone(),
         };
         let mut pk: String = k.fixed.clone();
@@ -1301,7 +1305,7 @@ mod incremental {
             if wanted {
                 match ids.ents.find(types::cat2("0:", path.as_str()).as_str()) {
                     None => {},
-                    Some(at) => { match &ids.ents.items[at].kind { identity::EntKind::Def(d, c) => { let ctx: Vec<String> = encode_decls::context_of(path.as_str(), d, rows[i].unit.as_str(), pr); let mut uses: Vec<String> = Vec::new(); for u in 0..ctx.len() invariant 0 <= u && u <= ctx.len(), { uses.push(ctx[u].clone()); let more: Vec<String> = impls_of(ck, &kinds, ctx[u].as_str()); for v in 0..more.len() invariant 0 <= v && v <= more.len(), { uses.push(more[v].clone()); } } let mut comp: Vec<String> = Vec::new(); match ck.b.recursive.find(path.as_str()) { None => {}, Some(c0) => { let id: usize = ck.b.recursive.items[c0]; for q in 0..sorted.len() invariant 0 <= q && q <= sorted.len(), { match ck.b.recursive.find(sorted[q].as_str()) { None => {}, Some(cq) => { if ck.b.recursive.items[cq] == id { comp.push(sorted[q].clone()); } }, } } }, } ctxs.insert(path.as_str(), Reads { uses: body::sorted_set(uses.as_slice()), comp: comp }); }, identity::EntKind::Type(td) => {}, identity::EntKind::Trait(t) => {}, } },
+                    Some(at) => { match &ids.ents.items[at].kind { identity::EntKind::Def(d, c) => { let ctx: Vec<String> = encode_decls::context_of(path.as_str(), d, rows[i].unit.as_str(), pr); let mut uses: Vec<String> = Vec::new(); for u in 0..ctx.len() invariant 0 <= u && u <= ctx.len(), { uses.push(ctx[u].clone()); let more: Vec<String> = impls_of(ck, &kinds, ctx[u].as_str()); for v in 0..more.len() invariant 0 <= v && v <= more.len(), { uses.push(more[v].clone()); } } let owners: Vec<String> = body::owners_of(&ck.b, path.as_str()); let mut comps: Vec<Vec<String>> = Vec::new(); comps.push(members_of(ck, sorted.as_slice(), path.as_str())); for w1 in 0..owners.len() invariant 0 <= w1 && w1 <= owners.len(), { comps.push(members_of(ck, sorted.as_slice(), owners[w1].as_str())); } let mut comp: Vec<String> = Vec::new(); for w2 in 0..comps.len() invariant 0 <= w2 && w2 <= comps.len(), { ast::append::<String>(&mut comp, comps[w2].clone()); } ctxs.insert(path.as_str(), Reads { uses: body::sorted_set(uses.as_slice()), comp: comp, owners: owners, comps: comps }); }, identity::EntKind::Type(td) => {}, identity::EntKind::Trait(t) => {}, } },
                 }
             }
         }
@@ -1541,6 +1545,17 @@ mod incremental {
         out
     }
 
+    #[summary("The members of the recursive component of path among the definitions sorted, in that order; none when it is in no component")]
+    #[effects(alloc)]
+    fn members_of(ck: &body::Checked, sorted: &[String], path: &str) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        match ck.b.recursive.find(path) {
+            None => {},
+            Some(at) => { let id: usize = ck.b.recursive.items[at]; for q in 0..sorted.len() invariant 0 <= q && q <= sorted.len(), { match ck.b.recursive.find(sorted[q].as_str()) { None => {}, Some(cq) => { if ck.b.recursive.items[cq] == id { out.push(sorted[q].clone()); } }, } } },
+        }
+        out
+    }
+
     #[summary("The definitions a text names (stage0's names of Session::keys): each word of it that holds `::` and is a definition or a trait method declaration, and for a trait method every impl's function of it")]
     #[effects(alloc)]
     fn named_defs(ck: &body::Checked, kinds: &table::Table<ast::FnKind>, text: &str) -> Vec<String> {
@@ -1596,17 +1611,25 @@ mod incremental {
         pr.names.named = table::new::<Vec<usize>>();
         pr.names.unknown = false;
         let first: String = pr.number(types::cat2("0:", path).as_str());
+        for w in 0..rd.owners.len()
+            invariant 0 <= w && w <= rd.owners.len(),
+        {
+            let owner: String = pr.number(types::cat2("0:", rd.owners[w].as_str()).as_str());
+        }
         let mut out: String = String::new();
         let mut i: usize = 0;
         let mut late: Vec<usize> = Vec::new();
-        let order: Vec<String> = if rd.comp.len() > 0 {
-            match kr.orders.find(rd.comp[0].as_str()) {
-                None => Vec::new(),
-                Some(o) => kr.orders.items[o].clone(),
+        let mut order: Vec<String> = Vec::new();
+        for w2 in 0..rd.comps.len()
+            invariant 0 <= w2 && w2 <= rd.comps.len(),
+        {
+            if rd.comps[w2].len() > 0 {
+                match kr.orders.find(rd.comps[w2][0].as_str()) {
+                    None => {},
+                    Some(o) => ast::append::<String>(&mut order, kr.orders.items[o].clone()),
+                }
             }
-        } else {
-            Vec::new()
-        };
+        }
         let mut fuel: usize = rd.comp.len().saturating_add(1);
         while fuel > 0
             decreases fuel,
@@ -1650,34 +1673,38 @@ mod incremental {
                 Some(b2) => { if b2 < order.len() { late.push(pr.names.seen.len()); let n: String = pr.number(types::cat2("0:", order[b2].as_str()).as_str()); } },
             }
         }
-        let mut members: Vec<u64> = Vec::new();
-        for m in 0..rd.comp.len()
-            invariant 0 <= m && m <= rd.comp.len(),
+        for w3 in 0..rd.comps.len()
+            invariant 0 <= w3 && w3 <= rd.comps.len(),
         {
-            let t: String = pr.number(types::cat2("0:", rd.comp[m].as_str()).as_str());
-            match cache::number(lexer::cut(t.as_str(), 1, t.len()).as_str()) {
-                None => {},
-                Some(k) => members.push(k),
-            }
-        }
-        let ord: Vec<usize> = std::slice::sort_indices::<u64>(members.as_slice());
-        out.push_str("component");
-        for j in 0..ord.len()
-            invariant 0 <= j && j <= ord.len(),
-        {
-            if ord[j] < members.len() {
-                if j > 0 {
-                    out.push_str(" @");
-                } else {
-                    out.push_str(" @");
+            let mut members: Vec<u64> = Vec::new();
+            for m in 0..rd.comps[w3].len()
+                invariant 0 <= m && m <= rd.comps[w3].len(),
+            {
+                let t: String = pr.number(types::cat2("0:", rd.comps[w3][m].as_str()).as_str());
+                match cache::number(lexer::cut(t.as_str(), 1, t.len()).as_str()) {
+                    None => {},
+                    Some(k) => members.push(k),
                 }
-                std::num::push_u64(&mut out, members[ord[j]]);
             }
+            let ord: Vec<usize> = std::slice::sort_indices::<u64>(members.as_slice());
+            out.push_str("component");
+            for j in 0..ord.len()
+                invariant 0 <= j && j <= ord.len(),
+            {
+                if ord[j] < members.len() {
+                    if j > 0 {
+                        out.push_str(" @");
+                    } else {
+                        out.push_str(" @");
+                    }
+                    std::num::push_u64(&mut out, members[ord[j]]);
+                }
+            }
+            if ord.len() == 0 {
+                out.push_str(" ");
+            }
+            out.push_str("\n");
         }
-        if ord.len() == 0 {
-            out.push_str(" ");
-        }
-        out.push_str("\n");
         pr.names.mode = fmt::Mode::Identity;
         out
     }
@@ -2285,11 +2312,24 @@ mod incremental {
     #[effects(alloc)]
     fn reads_row(ck: &body::Checked, pg: &encode_spec::Prog, pr: &mut fmt::Printer, heads: &table::Table<String>, by_path: &table::Table<encode_decls::Def>, kinds: &table::Table<ast::FnKind>, decl_of: &table::Table<String>, sorted: &[String], texts: &mut table::Table<String>, callers: &mut table::Table<String>, memo: &mut table::Table<Vec<String>>, path: &str, def: &encode_decls::Def, key: &str) -> String {
         let unit: String = def.unit.clone();
-        let qual: String = fmt::qualified_text(pr, heads, &def.d, unit.as_str(), true);
-        let refines: Vec<String> = match encode_decls::refinement_of(&pg.pr.t, path) {
-            None => Vec::new(),
-            Some(rf) => { let mut one: Vec<String> = Vec::new(); one.push(rf.base.clone()); one },
-        };
+        let mut starts: Vec<String> = Vec::new();
+        starts.push(String::from(path));
+        let owners: Vec<String> = body::owners_of(&ck.b, path);
+        ast::append::<String>(&mut starts, owners);
+        let mut qual: String = String::new();
+        let mut refines: Vec<String> = Vec::new();
+        for s in 0..starts.len()
+            invariant 0 <= s && s <= starts.len(),
+        {
+            match by_path.find(starts[s].as_str()) {
+                None => {},
+                Some(sa) => { let text: String = fmt::qualified_text(pr, heads, &by_path.items[sa].d, by_path.items[sa].unit.as_str(), true); qual.push_str(text.as_str()); },
+            }
+            match encode_decls::refinement_of(&pg.pr.t, starts[s].as_str()) {
+                None => {},
+                Some(rf) => refines.push(rf.base.clone()),
+            }
+        }
         let mut named: Vec<String> = Vec::new();
         let ws: Vec<String> = words(qual.as_str());
         for w in 0..ws.len()
@@ -2331,11 +2371,14 @@ mod incremental {
             ast::append::<String>(&mut revealed, impls);
         }
         let uses: Vec<String> = body::sorted_set(revealed.as_slice());
-        let mut comp: Vec<String> = Vec::new();
-        match ck.b.recursive.find(path) {
-            None => {},
-            Some(c0) => { let id: usize = ck.b.recursive.items[c0]; for q in 0..sorted.len() invariant 0 <= q && q <= sorted.len(), { match ck.b.recursive.find(sorted[q].as_str()) { None => {}, Some(cq) => { if ck.b.recursive.items[cq] == id { comp.push(sorted[q].clone()); } }, } } },
+        let mut joined: Vec<String> = Vec::new();
+        for s2 in 0..starts.len()
+            invariant 0 <= s2 && s2 <= starts.len(),
+        {
+            let some: Vec<String> = members_of(ck, sorted, starts[s2].as_str());
+            ast::append::<String>(&mut joined, some);
         }
+        let comp: Vec<String> = body::sorted_set(joined.as_slice());
         let mut read: Vec<KeyRead> = Vec::new();
         push_read(&mut read, "self", path, sha256::hex(qual.as_bytes()));
         push_read(&mut read, "component", path, sha256::hex(encode_terms::join(comp.as_slice(), " ").as_bytes()));
@@ -3022,7 +3065,7 @@ mod incremental {
         }
         let p: String = lexer::cut(r, 2, r.len());
         let mut read: u8 = 0;
-        if p != path {
+        if p != path && !types::has(rd.owners.as_slice(), p.as_str()) {
             read = 1;
             match k.kinds.find(p.as_str()) {
                 None => {},
@@ -3289,7 +3332,7 @@ mod incremental {
         {
             match k.ctxs.nth(n) {
                 None => {},
-                Some(at) => { let rd: Reads = k.ctxs.items[at].clone(); if rd.comp.len() > 0 { let first: String = rd.comp[0].clone(); if !out.has(first.as_str()) { let order: Vec<String> = unreached_order(k, pr, &rd); out.insert(first.as_str(), order); } } },
+                Some(at) => { let all: Vec<Vec<String>> = k.ctxs.items[at].comps.clone(); for c in 0..all.len() invariant 0 <= c && c <= all.len(), { if all[c].len() > 0 && !out.has(all[c][0].as_str()) { let rd: Reads = Reads { uses: Vec::new(), comp: all[c].clone(), owners: Vec::new(), comps: Vec::new() }; let order: Vec<String> = unreached_order(k, pr, &rd); out.insert(all[c][0].as_str(), order); } } },
             }
         }
         out

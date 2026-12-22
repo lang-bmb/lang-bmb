@@ -65,7 +65,7 @@ The definition of a `spec fn` is unfolded only when it is in the proof context; 
 
 - **Default context (ADR-0095 A1).** The `spec fn`s called by the definition's own contract clauses, loop invariants, `assert`s and `proof` code, and the `spec fn`s called by the `requires` and `ensures` of its callees. It does not go into the `spec fn`s that the bodies of those `spec fn`s call in turn (`tests/verify/pass/default_context.bmb`).
 - **Names written in `#[uses(..)]`.** They only add and are not transitive: `#[uses(a)]` unfolds the body of `a` and does not unfold the `spec fn`s that body calls. One from another unit is written `unit::name`, one from a trait impl `<T as Tr>::name` (`tests/verify/pass/uses_impl_path.bmb`). A name that is not a `spec fn` is a check error (chapter 06, E0509).
-- **Closures (ADR-0114).** The `spec fn`s called by the clauses a closure writes are in that closure's default context, and a closure inherits the `#[uses(..)]` of the function that writes it (`tests/verify/pass/closure_context.bmb`). This rule does not apply when a function item is passed as a value (it follows that function's own contract).
+- **Closures (ADR-0114).** The `spec fn`s called by the clauses a closure writes are in that closure's default context, and a closure inherits the `#[uses(..)]` of the function that writes it (`tests/verify/pass/closure_context.bmb`). A closure that is not `FnMut` also has the default context of that function, whose facts its proof starts from (chapter 06). This rule does not apply when a function item is passed as a value (it follows that function's own contract).
 - The predicate of a type invariant follows the same rule. If its definition is needed, write it in `#[uses(p)]`.
 
 ```

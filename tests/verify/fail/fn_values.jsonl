@@ -9,7 +9,7 @@
 {"def":"<fvf::__closure$1 as fvf::__fn$0_0>::call","status":"failed","obligations":4,"failed":1,"rlimit":1174,"rlimit_max":450}
 {"def":"<fvf::__closure$2 as fvf::__fn$0_0>::call","status":"failed","obligations":4,"failed":1,"rlimit":1391,"rlimit_max":562}
 {"def":"<fvf::__closure$3 as fvf::__fn$0_0>::call","status":"failed","obligations":5,"failed":1,"rlimit":2178,"rlimit_max":624}
-{"def":"<fvf::__closure$4 as fvf::__fn$0_0>::call","status":"failed","obligations":4,"failed":1,"rlimit":1549,"rlimit_max":493}
+{"def":"<fvf::__closure$4 as fvf::__fn$0_0>::call","status":"failed","obligations":4,"failed":1,"rlimit":1675,"rlimit_max":540}
 {"def":"<fvf::__fnitem$0 as fvf::__fn$0_0>::call","status":"verified","obligations":4,"failed":0,"rlimit":1064,"rlimit_max":372}
 {"def":"fvf::apply","status":"verified","obligations":2,"failed":0,"rlimit":269,"rlimit_max":146}
 {"def":"fvf::counted","status":"verified","obligations":1,"failed":0,"rlimit":262,"rlimit_max":262}

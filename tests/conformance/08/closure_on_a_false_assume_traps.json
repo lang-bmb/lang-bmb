@@ -1,0 +1,25 @@
+{
+  "sections": [
+    "Escape hatch: `assume`",
+    "Escape hatches and trust levels"
+  ],
+  "note": "The proof of a closure starts from what its function knows, an `assume` included: the closure is `assumed` with it and keeps its bounds check, and a false fact ends in a trap.",
+  "check": [],
+  "verify": {
+    "defs": {
+      "<m::__closure$0 as m::__fn$0_0>::call": {
+        "status": "verified",
+        "trust": "assumed"
+      },
+      "m::app": {
+        "status": "verified",
+        "trust": "assumed"
+      },
+      "m::main": "verified"
+    },
+    "diags": []
+  },
+  "run": {
+    "exit": "trap"
+  }
+}

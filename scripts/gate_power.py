@@ -610,6 +610,19 @@ MUTANTS = [
                 }''',
      '''                self.assume_valid(&nv, &param_tys[i]);''',
      "the type invariant of what an assumed or external function leaves behind `&mut` is a proved fact for its caller"),
+    # A closure's proof starts in its function's (ADR-0053 section 4).
+    ("v-closure-fn-mut-facts", "unsound", V,
+     '''        (kept && !self.external.contains(of)).then_some(of)''',
+     '''        ((kept || !kept) && !self.external.contains(of)).then_some(of)''',
+     "an FnMut closure knows what its captures held when it was made, which its calls change"),
+    ("k-closure-not-untrusted", "incomplete", K,
+     '''                add.extend(closures.cloned());''',
+     '''                add.extend(closures.cloned().take(0));''',
+     "a closure whose proof needs an `assume` of its function is not proved again with it"),
+    ("i-closure-key-without-owner", "unsound", I,
+     '''        let paths: Vec<&str> = std::iter::once(path).chain(owners).collect();''',
+     '''        let paths: Vec<&str> = std::iter::once(path).chain(owners.take(0)).collect();''',
+     "a closure's proof is reused when what its function knows changed"),
     ("v-escape-no-impls", "miscompile", V,
      '''        for c in t.calls.get(&f).into_iter().flatten().chain(through) {''',
      '''        for c in t.calls.get(&f).into_iter().flatten().chain(through.take(0)) {''',
@@ -700,8 +713,8 @@ MUTANTS = [
     # The rows a key is taken from its entry by (ADR-0175): the recursive
     # component is no text of any item, so it is in the context row.
     ("i-context-row-without-component", "unsound", I,
-     '''        section(&mut row, "component", &cx.comp.join("\\n"));''',
-     '''        section(&mut row, "component", "");''',
+     '''            section(&mut row, "component", &comp.join("\\n"));''',
+     '''            section(&mut row, "component", &comp[..0].join("\\n"));''',
      "the context row of a proof key leaves out the recursive component: a definition that another body's edit brings into a component keeps its rows and has another key (the key audit's `cycle` edits report it as `key_mismatches`)"),
     # Types that only a generic substitution makes: each mutant puts back a
     # line that was once wrong and was fixed, so that the gate keeps the fix.

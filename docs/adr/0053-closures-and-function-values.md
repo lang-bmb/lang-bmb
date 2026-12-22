@@ -43,6 +43,7 @@ As a precedent on the verification side, Verus attaches `requires`/`ensures` to 
   - An `FnMut` call replaces the state of `f` with a fresh symbol. The relation between states is open question 3.
 - The closure expression `move |a..| -> (r: R) requires P ensures Q { body }` is proved once at the point where it is made:
   - The premises are `P`, the path condition at that point, and the facts about the captured values. The captures of `Fn` and `FnOnce` do not change, so the facts at the point of creation still hold. The captures of `FnMut` can change, so only `P` is a premise.
+  - The facts at that point include what the enclosing function's own proof rests on (its `requires`, its `assume`s, the promises of its callees), so a closure whose proof needs a trusted fact is `assumed` as its function would be (ADR-0029), its proof context includes that of the function, and its proof key reads the function's body. In a closure inside a closure the premises are those of both.
   - The obligation is `Q`.
   - If `requires` or `ensures` is absent, each is true (same as Verus).
 - When an instance is made with the closure type `C`, `req_C` and `ens_C` are that closure's `P` and `Q`. Here the captures are fields of the closure value. An `f.requires(..)` in the premises of the callee is unfolded to that definition and becomes an obligation at the call site.

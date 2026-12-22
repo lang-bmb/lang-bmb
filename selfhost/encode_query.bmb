@@ -774,14 +774,14 @@ mod encode_query {
             return Some(Encoded { cx: cx0, obls: enc.obls, inputs: Vec::new(), trivial: enc.trivial, roots: enc.roots });
         }
         let rv: Revealed = revealed_axioms(pg, path, def);
-        let mut ex: encode_exec::Exec = encode_exec::new_exec(pg, path, def.unit.as_str());
-        ex.trust = trust.clone();
+        let mut ex: encode_exec::Exec = encode_exec::in_place(pg, path, def.unit.as_str(), trust, 100000);
         if body::is_proof(def.d.kind) {
             ex.proof_body(&def.d, pg);
         } else {
             ex.exec_body(&def.d, pg);
         }
-        let cx: Ctx = Ctx { header: head, prefix: prefix, decls: encode_terms::join(ex.enc.fr.decls.as_slice(), "\n"), limit: limit, axioms: rv.axioms, parts: rv.parts, valid: ex.valid_defs.clone(), sds: to_decls(sds), dts: to_dts(dts), consts: ex.enc.fr.decls.clone(), own: ex.enc.leaf_facts.clone() };
+        let sorted: String = types::cat3(head.as_str(), "\n", ex.sorts.as_str());
+        let cx: Ctx = Ctx { header: head, prefix: sorted, decls: encode_terms::join(ex.enc.fr.decls.as_slice(), "\n"), limit: limit, axioms: rv.axioms, parts: rv.parts, valid: ex.valid_defs.clone(), sds: to_decls(sds), dts: to_dts(dts), consts: ex.enc.fr.decls.clone(), own: ex.enc.leaf_facts.clone() };
         Some(Encoded { cx: cx, obls: ex.enc.obls, inputs: ex.inputs, trivial: ex.enc.trivial, roots: ex.enc.roots })
     }
 
@@ -1538,15 +1538,15 @@ mod encode_query {
             return Some(Reaching { cx: cx0, points: Vec::new() });
         }
         let rv: Revealed = revealed_axioms(pg, path, def);
-        let mut ex: encode_exec::Exec = encode_exec::new_exec(pg, path, def.unit.as_str());
+        let mut ex: encode_exec::Exec = encode_exec::in_place(pg, path, def.unit.as_str(), trust, 100000);
         ex.reaching = true;
-        ex.trust = trust.clone();
         if body::is_proof(def.d.kind) {
             ex.proof_body(&def.d, pg);
         } else {
             ex.exec_body(&def.d, pg);
         }
-        let cx: Ctx = Ctx { header: head, prefix: prefix, decls: encode_terms::join(ex.enc.fr.decls.as_slice(), "\n"), limit: limit, axioms: rv.axioms, parts: rv.parts, valid: ex.valid_defs.clone(), sds: to_decls(sds), dts: to_dts(dts), consts: ex.enc.fr.decls.clone(), own: ex.enc.leaf_facts.clone() };
+        let sorted: String = types::cat3(head.as_str(), "\n", ex.sorts.as_str());
+        let cx: Ctx = Ctx { header: head, prefix: sorted, decls: encode_terms::join(ex.enc.fr.decls.as_slice(), "\n"), limit: limit, axioms: rv.axioms, parts: rv.parts, valid: ex.valid_defs.clone(), sds: to_decls(sds), dts: to_dts(dts), consts: ex.enc.fr.decls.clone(), own: ex.enc.leaf_facts.clone() };
         Some(Reaching { cx: cx, points: ex.reach })
     }
 

@@ -1,0 +1,53 @@
+#[summary("What a closure's body does not know of its captures (ADR-0053 §4)")]
+mod cfactsf {
+    #[effects(pure)]
+    fn apply<F: Fn(i64) -> i64>(f: F, x: i64) -> (r: i64)
+        requires f.requires(x),
+        ensures f.ensures(x, r),
+    {
+        f(x)
+    }
+
+    // `k` is 3 at the closure: the claim is false.
+    #[effects(pure)]
+    fn cap() -> i64 {
+        let k: i64 = 3;
+        apply::<_>(move |x: i64| -> (y: i64) requires x < 10 && x > -10, ensures y == x + k + 1, { x + k }, 1)
+    }
+
+    // An `FnMut` closure changes `n`: it is 0 where the closure is made,
+    // not at the second call.
+    #[effects(pure)]
+    fn counted() -> i64 {
+        let mut n: u64 = 0;
+        twice::<_>(move |x: i64| -> (y: i64) requires n < 100, ensures y == 1, { n = n + 1; n as i64 }, 5)
+    }
+
+    // What is assigned after the closure is not what it captured.
+    #[effects(pure)]
+    fn later() -> i64 {
+        let mut n: i64 = 3;
+        let k: i64 = n;
+        let r: i64 = apply::<_>(move |x: i64| -> (y: i64) ensures y == 4, { k }, 1);
+        n = 4;
+        r + n
+    }
+
+    // The fact holds on the other branch.
+    #[effects(pure)]
+    fn other_branch(k: i64) -> i64 {
+        if k > 7 && k < 100 {
+            k
+        } else {
+            apply::<_>(move |x: i64| -> (y: i64) requires x == 5, ensures y > 12, { x + k }, 5)
+        }
+    }
+
+    #[effects(pure)]
+    fn twice<F: FnMut(i64) -> i64>(f: F, x: i64) -> (r: i64)
+        requires f.requires(x),
+        ensures true,
+    {
+        f(x)
+    }
+}

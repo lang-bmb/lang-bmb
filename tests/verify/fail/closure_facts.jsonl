@@ -1,0 +1,15 @@
+{"code":"E0802","severity":"error","message":"postcondition `y == x + k + 1` may not hold in `cfactsf::cap::{closure#0}`; counterexample: k = 3, x = 0","file":"fail/closure_facts.bmb","line":15,"col":82,"end_line":15,"end_col":96}
+{"code":"E0802","severity":"error","message":"postcondition `y == 1` may not hold in `cfactsf::counted::{closure#0}`; counterexample: n = 1, x = 0","file":"fail/closure_facts.bmb","line":23,"col":72,"end_line":23,"end_col":78}
+{"code":"E0802","severity":"error","message":"postcondition `y == 4` may not hold in `cfactsf::later::{closure#0}`; counterexample: k = 3, x = -9223372036854775808","file":"fail/closure_facts.bmb","line":31,"col":67,"end_line":31,"end_col":73}
+{"code":"E0802","severity":"error","message":"postcondition `y > 12` may not hold in `cfactsf::other_branch::{closure#0}`; counterexample: k = 0, x = 5","file":"fail/closure_facts.bmb","line":42,"col":75,"end_line":42,"end_col":81}
+{"code":"E0803","severity":"error","message":"`+` may overflow `i64` in `cfactsf::other_branch::{closure#0}`; counterexample: k = 9223372036854775803, x = 5","file":"fail/closure_facts.bmb","line":42,"col":85,"end_line":42,"end_col":90}
+{"def":"<cfactsf::__closure$0 as cfactsf::__fn$0_0>::call","status":"failed","obligations":4,"failed":1,"rlimit":1649,"rlimit_max":506}
+{"def":"<cfactsf::__closure$1 as cfactsf::__fn$1_0>::call","status":"failed","obligations":5,"failed":1,"rlimit":1946,"rlimit_max":550}
+{"def":"<cfactsf::__closure$2 as cfactsf::__fn$0_0>::call","status":"failed","obligations":3,"failed":1,"rlimit":423,"rlimit_max":205}
+{"def":"<cfactsf::__closure$3 as cfactsf::__fn$0_0>::call","status":"failed","obligations":4,"failed":2,"rlimit":1746,"rlimit_max":622}
+{"def":"cfactsf::apply","status":"verified","obligations":2,"failed":0,"rlimit":269,"rlimit_max":146}
+{"def":"cfactsf::cap","status":"verified","obligations":1,"failed":0,"rlimit":178,"rlimit_max":178}
+{"def":"cfactsf::counted","status":"verified","obligations":1,"failed":0,"rlimit":146,"rlimit_max":146}
+{"def":"cfactsf::later","status":"verified","obligations":2,"failed":0,"rlimit":328,"rlimit_max":229}
+{"def":"cfactsf::other_branch","status":"verified","obligations":1,"failed":0,"rlimit":186,"rlimit_max":186}
+{"def":"cfactsf::twice","status":"verified","obligations":1,"failed":0,"rlimit":123,"rlimit_max":123}

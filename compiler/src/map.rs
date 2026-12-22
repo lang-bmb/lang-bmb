@@ -2319,6 +2319,7 @@ impl<'p> Model<'p> {
                 *slot = reason;
             }
         }
+        self.closures_in(&mut hit);
         let n = hit.len();
         let mut rows: Vec<J> = hit
             .into_iter()
@@ -2332,6 +2333,15 @@ impl<'p> Model<'p> {
             ("defs", J::N(self.defs.len() as u64)),
         ]));
         rows
+    }
+
+    /// Adds the closures whose proofs start in one of `hit` (ADR-0053 §4).
+    fn closures_in(&self, hit: &mut BTreeMap<String, &'static str>) {
+        for q in self.defs.keys() {
+            if self.t.owners_of(q).any(|o| hit.contains_key(o)) {
+                hit.entry(q.clone()).or_insert("encloses");
+            }
+        }
     }
 
     /// What changing a type re-proves (ADR-0026 §6): the definitions that
@@ -2437,6 +2447,7 @@ impl<'p> Model<'p> {
                 hit.insert(path.clone(), "values");
             }
         }
+        self.closures_in(&mut hit);
         let n = hit.len();
         let mut rows: Vec<J> = hit
             .into_iter()

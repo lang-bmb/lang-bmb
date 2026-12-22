@@ -131,7 +131,9 @@ tests/conformance/06/bit_vector_assert_forms.bmb
 tests/conformance/06/bit_vector_ignores_path_facts.bmb
 tests/conformance/06/clause_order_accepted.bmb
 tests/conformance/06/closure_contract_in_place.bmb
+tests/conformance/06/closure_knows_captured_facts.bmb
 tests/conformance/06/fn_item_contract_as_value.bmb
+tests/conformance/06/fn_mut_closure_knows_its_requires.bmb
 tests/conformance/06/fn_value_call_contract.bmb
 tests/conformance/06/invariant_assumed_and_owed.bmb
 tests/conformance/06/invariant_may_break_inside.bmb
@@ -211,6 +213,7 @@ tests/conformance/07/verdict_independent_of_names.bmb
 tests/conformance/08/assume_gives_a_fact.bmb
 tests/conformance/08/assumed_mut_invariant_not_trusted.bmb
 tests/conformance/08/assumed_result_invariant_not_trusted.bmb
+tests/conformance/08/closure_on_a_false_assume_traps.bmb
 tests/conformance/08/drop_is_not_an_effect.bmb
 tests/conformance/08/external_body_contract_accepted.bmb
 tests/conformance/08/external_result_invariant_not_trusted.bmb
@@ -328,6 +331,7 @@ tests/port/gen/g39.txt
 tests/port/json_roundtrip.bmb
 tests/port/prove/bound_checks.bmb
 tests/port/prove/bound_checks_failed.bmb
+tests/port/prove/closure_facts.bmb
 tests/port/prove/ieee.bmb
 tests/port/prove/nb.bmb
 tests/port/prove/series.bmb
@@ -454,6 +458,7 @@ tests/verify/fail/bounds.bmb
 tests/verify/fail/boxes.bmb
 tests/verify/fail/byte_round_trips.bmb
 tests/verify/fail/bytes.bmb
+tests/verify/fail/closure_facts.bmb
 tests/verify/fail/consts_data.bmb
 tests/verify/fail/contracts.bmb
 tests/verify/fail/conversions.bmb
@@ -516,6 +521,7 @@ tests/verify/pass/boxes.bmb
 tests/verify/pass/byte_round_trips.bmb
 tests/verify/pass/bytes.bmb
 tests/verify/pass/closure_context.bmb
+tests/verify/pass/closure_facts.bmb
 tests/verify/pass/conditions.bmb
 tests/verify/pass/const_division.bmb
 tests/verify/pass/conversions.bmb

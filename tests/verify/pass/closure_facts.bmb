@@ -1,0 +1,99 @@
+#[summary("What a closure's body knows of its captures (ADR-0053 §4): the facts of the place where it is made, for a closure passed to an `Fn` or `FnOnce` bound; no clause repeats them")]
+mod cfacts {
+    #[effects(pure)]
+    fn apply<F: Fn(i64) -> i64>(f: F, x: i64) -> (r: i64)
+        requires f.requires(x),
+        ensures f.ensures(x, r),
+    {
+        f(x)
+    }
+
+    // The value of the local.
+    #[effects(pure)]
+    fn cap() -> (r: i64)
+        ensures r == 4,
+    {
+        let k: i64 = 3;
+        apply::<_>(move |x: i64| -> (y: i64) requires x < 10 && x > -10, ensures y == x + k, { x + k }, 1)
+    }
+
+    #[effects(pure)]
+    fn consume<F: FnOnce(i64) -> i64>(f: F, x: i64) -> (r: i64)
+        requires f.requires(x),
+        ensures f.ensures(x, r),
+    {
+        f(x)
+    }
+
+    // The value at the closure, not the later one.
+    #[effects(pure)]
+    fn first_value() -> (r: i64)
+        ensures r == 3,
+    {
+        let mut n: i64 = 3;
+        let k: i64 = n;
+        let got: i64 = apply::<_>(move |x: i64| -> (y: i64) ensures y == 3, { k }, 1);
+        n = 4;
+        got
+    }
+
+    // A generic function: the sort of `T` is in the closure's queries.
+    #[effects(pure)]
+    fn generic<T: Ord>(a: &T, b: &T, k: i64) -> (r: i64)
+        requires k > 0 && k < 100,
+    {
+        if *a <= *b {
+            apply::<_>(move |x: i64| -> (y: i64) requires x < 10 && x > -10, ensures y > x, { x + k }, 1)
+        } else {
+            0
+        }
+    }
+
+    // A loop: the invariant and the condition.
+    #[effects(pure)]
+    fn in_loop(v: &[i64]) -> i64 {
+        let mut i: usize = 0;
+        let mut last: i64 = 0;
+        while i < v.len()
+            invariant i <= v.len(),
+            decreases v.len() - i,
+        {
+            let at: usize = i;
+            let n: usize = v.len();
+            last = apply::<_>(move |x: i64| -> (y: i64) requires x == 1, ensures y >= 0, { let room: usize = n - at; if room > 0 { x } else { 0 } }, 1);
+            i = i + 1;
+        }
+        last
+    }
+
+    // The inner closure knows what the outer one knows.
+    #[effects(pure)]
+    fn nested(k: i64) -> i64
+        requires k > 0 && k < 100,
+    {
+        apply::<_>(move |x: i64| -> (y: i64) requires x == 5, { let j: i64 = k; let z: i64 = x; apply::<_>(move |w: i64| -> (r: i64) requires w == 3, ensures r > 8, { w + j + z }, 3) }, 5)
+    }
+
+    #[effects(pure)]
+    fn once(k: i64) -> i64
+        requires k > 0 && k < 100,
+    {
+        consume::<_>(move |x: i64| -> (y: i64) requires x == 5, ensures y > 5, { x + k }, 5)
+    }
+
+    // The branch it is written in, and what the function reveals.
+    #[effects(pure)]
+    fn path(k: i64) -> i64
+        requires small(k),
+    {
+        if k > 7 {
+            apply::<_>(move |x: i64| -> (y: i64) requires x == 5, ensures y > 12, { x + k }, 5)
+        } else {
+            k
+        }
+    }
+
+    spec fn small(x: i64) -> bool {
+        x < 100 && x > -100
+    }
+}
