@@ -1,0 +1,51 @@
+#[summary("a false assume above a trait method called through a bound traps")]
+mod m {
+    spec fn small(k: i32) -> bool { k < 10 }
+
+    trait Step {
+        #[effects(pure)]
+        fn step(self: &Self, x: i32) -> (y: i32)
+            requires x < 10;
+    }
+
+    struct Inc { by: i32 }
+
+    impl Step for Inc {
+        #[effects(pure)]
+        fn step(self: &Inc, x: i32) -> (y: i32)
+            requires x < 10,
+        {
+            up(x)
+        }
+    }
+
+    #[effects(pure)]
+    fn up(x: i32) -> i32
+        requires x < 10,
+    {
+        x + 1
+    }
+
+    #[effects(pure)]
+    fn go<T: Step>(t: &T, x: i32) -> (r: i32)
+        requires x < 10,
+    {
+        t.step(x)
+    }
+
+    #[effects(pure)]
+    fn big(n: i32) -> i32
+        requires n == 0,
+    {
+        2147483647 - n
+    }
+
+    #[effects(io, panic)]
+    fn main() -> () {
+        let s: Inc = Inc { by: 1 };
+        let k: i32 = big(0);
+        #[rationale(kind = boundary, "a wrong assumption")]
+        assume(small(k));
+        print_i64(go::<Inc>(&s, k) as i64);
+    }
+}

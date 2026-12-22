@@ -794,13 +794,24 @@ fn emit_llvm_frontend(
 /// its callees' `ensures` (proved by them, under their own callees), and
 /// earlier facts in the same function. So a proof is usable only when every
 /// function connected to its own by calls, in either direction, is fully
-/// proved; otherwise the whole component keeps its checks.
+/// proved; otherwise the whole component keeps its checks. A call through a
+/// bound names the trait's method and may run the function of any impl, so
+/// each of these is connected to the method, which need not be a definition.
 fn usable_proofs(
     fe: &Frontend,
     outcome: &verify::Outcome,
 ) -> std::collections::BTreeSet<verify::ObKey> {
     let model = map::Model::build(&fe.program, &fe.tables, &fe.sm, outcome);
-    let paths: Vec<&String> = model.defs.keys().collect();
+    let of_trait: Vec<(&String, String)> = model
+        .defs
+        .keys()
+        .filter_map(|p| Some((p, check::trait_decl(p)?)))
+        .collect();
+    let paths: std::collections::BTreeSet<&String> = model
+        .defs
+        .keys()
+        .chain(of_trait.iter().map(|(_, decl)| decl))
+        .collect();
     let index: BTreeMap<&String, usize> = paths.iter().enumerate().map(|(i, p)| (*p, i)).collect();
     let mut parent: Vec<usize> = (0..paths.len()).collect();
     fn root(parent: &mut [usize], mut i: usize) -> usize {
@@ -810,8 +821,10 @@ fn usable_proofs(
         }
         i
     }
-    for e in model.edges.iter().filter(|e| e.kind == "calls") {
-        if let (Some(&a), Some(&b)) = (index.get(&e.from), index.get(&e.to)) {
+    let calls = model.edges.iter().filter(|e| e.kind == "calls");
+    let joined = calls.map(|e| (&e.from, &e.to));
+    for (from, to) in joined.chain(of_trait.iter().map(|(p, decl)| (*p, decl))) {
+        if let (Some(&a), Some(&b)) = (index.get(from), index.get(to)) {
             let (ra, rb) = (root(&mut parent, a), root(&mut parent, b));
             parent[ra] = rb;
         }
@@ -824,8 +837,10 @@ fn usable_proofs(
     }
     let mut broken_spans: Vec<(u32, u32, u32)> = Vec::new();
     for (i, p) in paths.iter().enumerate() {
-        if broken.contains(&root(&mut parent, i)) {
-            let sp = model.def(p).expect("indexed definition").f.span;
+        if broken.contains(&root(&mut parent, i))
+            && let Some(d) = model.def(p)
+        {
+            let sp = d.f.span;
             broken_spans.push((sp.file, sp.lo, sp.hi));
         }
     }

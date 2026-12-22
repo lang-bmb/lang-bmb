@@ -181,7 +181,7 @@
         "selfhost/escape.bmb"
       ],
       "pin": {
-        "stage0": "ae2e284f0f5793dde4d63c49aeae6cb295cb300dfcc811ab6473741b70fca16b",
+        "stage0": "7c14be655c940e727019ef127d168517bc677351003dc8abe8b708d5a74e9018",
         "port": "f51e43ccc2d0dc8a7aa73e66189a2266365703e2c3bf5b5b8e226b2e106d464e"
       },
       "ledger": {
@@ -229,7 +229,16 @@
           "`moves` (`selfhost/moves.bmb`): 1,164 lines of stage0 `moves.rs` became 1,491 lines, 66 definitions. 9 first diagnostics from `bmb check` (two E0103: the reserved word `spec` used as a field name, six E0414: values put into a table only inside a condition, one E0303). 2 failures on the first run of `bmb verify`: `moves::jump` (the index range of a loop, solved by looping over a copy of the state), and the untouched `body::Body::expr_inner` went over the solver limit (when `Body` gained one field, the type invariant obligation at the end of the thirty-five-arm `match` went from 73% to 102% of the 5 million limit). Holding the drop places inside `Needs` instead of a new field of `Body` still went over, so `expr_inner` was split into two methods by expression kind (`expr_early`·`expr_late`) (42% and 50% of the limit). Forms the surface changed: the struct `Mv<'a>` holding references is split into `Mv`, which holds values, and the read-only `Env`, and the table of expression types and the table of data types are lent out with `std::mem::replace` and taken back (not copied). `BTreeMap<String, St>` is two `Vec`s kept in name order (`State`): keys must be removable, so `table::Table` could not be used. `enum St` and `Option<St>` are `u8` 0·1·2. A guarded arm (`Field { .. } if a local field`) is a `match` on the `Option` returned by `local_field`. 0 differences in the first comparison with stage0",
           "`check::methodize` (`selfhost/methodize.bmb`): about 190 lines of stage0 became 16 definitions. What the closure `&mut |e| {..}` captured (the unit's path, the position of the definition, the calls to keep, the table of rewritten calls) are fields of the visitor struct `Rewrite`: the checker's tables cannot be held by reference either, so a copy is held on every iteration. `loop` is a `while` with a step limit (`fuel`) (it runs only while the kept set grows, but that could not be used as the measure). The arguments that were moved with `std::mem::take(args)` are copies. The two guarded arms (`Ref { expr, .. } if by_ref`, `k if own(k)`) are `match`es of thirty-five·seventeen arms and an `Option`. 5 first diagnostics from `bmb check` (E0303, E0410: `self.conv.insert(.., self.fk.clone())`, two E0414, E0413: taking out of a box with `*x.clone()`); `bmb verify` passed entirely on the first run (1,501). 0 differences in the first comparison with stage0"
         ]
-      }
+      },
+      "stage0_only": [
+        {
+          "stage0_before": "ae2e284f0f5793dde4d63c49aeae6cb295cb300dfcc811ab6473741b70fca16b",
+          "stage0_after": "7c14be655c940e727019ef127d168517bc677351003dc8abe8b708d5a74e9018",
+          "port_before": "f51e43ccc2d0dc8a7aa73e66189a2266365703e2c3bf5b5b8e226b2e106d464e",
+          "port_after": "f51e43ccc2d0dc8a7aa73e66189a2266365703e2c3bf5b5b8e226b2e106d464e",
+          "reason": "check.rs only names a step it already did (the trait's method an impl's function is for, trait_decl) so that the prover and the code generator share it; the port has that function (body::trait_decl_of)"
+        }
+      ]
     },
     {
       "id": "C5",
@@ -300,8 +309,8 @@
         "selfhost/examples.bmb"
       ],
       "pin": {
-        "stage0": "2356ca35b8d5479d4a3649a7a4e84298d263374ffd9cf98e1a4f745fb562b010",
-        "port": "891b4b3f7268d64c25eecd90ffcb1d8b3ba49523f0f1685b3a1ad1978d722600"
+        "stage0": "6280d2a0c140850e85b37cf8e3857afa122332d5eda10bc264114748bd9a3859",
+        "port": "e053bf9ef6d6d12f3f516b4ffb898286e16e5363d2668182ac563b11d5dfd504"
       },
       "ledger": {
         "session_tokens": null,
@@ -593,8 +602,8 @@
         "selfhost/lib.bmb"
       ],
       "pin": {
-        "stage0": "3631534d8f8b083fee6cf58ccf81fc73d0902698f68d2d61709dacbdda2740cd",
-        "port": "074b38d8062a5a311941308e5a0515b4d81730efd51eaf5d3b9092cfa1bffdf8"
+        "stage0": "43896e88039f3e96216cb99b6d382537e907e3014be7662018e36f2ffd388592",
+        "port": "ff52a2e9c5dd227116915e9c9a75e1e56c8f85b016c5492e1979a104c757a0f0"
       },
       "ledger": {
         "session_tokens": null,

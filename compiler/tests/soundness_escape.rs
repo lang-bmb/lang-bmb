@@ -9,7 +9,9 @@
 //! - `c*`: callers of a plain `f*` or an external `e*` on their own inputs,
 //!   with the callee's precondition assumed, so the call's obligation and the
 //!   callee's checks rest on a fact that may be false (§4, downward
-//!   propagation).
+//!   propagation). Half of them pass the callee to `app`, which calls it
+//!   through its bound: what a checked definition reaches includes the
+//!   function of every impl a bound may choose.
 //!
 //! Properties, against an interpreter that ignores `assume` and runs every
 //! body as written:
@@ -64,9 +66,21 @@ enum Kind {
     /// `#[external_body]`.
     External,
     /// `assume(callee_pre(x, y)); let v: i64 = callee(x, y);` then `body`
-    /// over `x`, `y`, `v` (`Func::body`); the index is into the batch.
-    Caller(usize),
+    /// over `x`, `y`, `v` (`Func::body`); the index is into the batch. With
+    /// `true` the call is `app::<_>(callee, x, y)`.
+    Caller(usize, bool),
 }
+
+/// Calls the function it is given: the call names a trait's method.
+const APP: &str = "    #[effects(panic)]
+    fn app<F: Fn(i64, i64) -> i64>(f: F, x: i64, y: i64) -> (r: i64)
+        requires f.requires(x, y),
+        ensures f.ensures(x, y, r),
+    {
+        f(x, y)
+    }
+
+";
 
 struct Def {
     f: Func,
@@ -111,13 +125,18 @@ impl Def {
                     "    #[rationale(kind = boundary, hash = \"0000000000000000\", \"fuzz\")]\n    #[external_body]\n    #[effects(panic)]",
                 );
             }
-            Kind::Caller(j) => {
+            Kind::Caller(j, through) => {
                 let g = &defs[*j].f.name;
                 let mut body = String::new();
                 if assumes {
                     let _ = writeln!(body, "{RATIONALE}        assume({g}_pre(x, y));");
                 }
-                let _ = writeln!(body, "        let v: i64 = {g}(x, y);");
+                let call = if *through {
+                    format!("app::<_>({g}, x, y)")
+                } else {
+                    format!("{g}(x, y)")
+                };
+                let _ = writeln!(body, "        let v: i64 = {call};");
                 t.insert_str(at, &body);
                 t = t.replace(
                     &format!("#[uses({n}_pre, {n}_post)]"),
@@ -131,7 +150,7 @@ impl Def {
     /// The interpreter: `assume` is not run, a callee runs on any input.
     fn run(&self, defs: &[Def], x: i64, y: i64) -> Result<i64, Fault> {
         match self.kind {
-            Kind::Caller(j) => {
+            Kind::Caller(j, _) => {
                 let v = defs[j].run(defs, x, y)?;
                 let env: Env = vec![("x".into(), x), ("y".into(), y), ("v".into(), v)];
                 e_eval(&self.f.body, &env)
@@ -189,7 +208,7 @@ fn gen_def(rng: &mut Rng, k: usize, defs: &[Def]) -> Def {
             if rng.chance(60) {
                 f.post = P::Cmp(Cmp::Le, S::Var("r"), S::Var("r"));
             }
-            Kind::Caller(j)
+            Kind::Caller(j, rng.chance(50))
         }
     };
     Def { f, kind }
@@ -232,6 +251,7 @@ fn batch(seed: u64, stats: &mut Stats, dir: &std::path::Path) {
     }
     let module = |assumes: bool| {
         let mut m = String::from("#[summary(\"escape hatch soundness fuzzing\")]\nmod m {\n");
+        m.push_str(APP);
         for d in &defs {
             m.push_str(&d.text(&defs, assumes));
         }
@@ -338,7 +358,7 @@ fn batch(seed: u64, stats: &mut Stats, dir: &std::path::Path) {
         .filter(|&i| of(&defs[i].f.name) != "proved")
         .collect();
     for i in checked.clone() {
-        if let Kind::Caller(j) = defs[i].kind {
+        if let Kind::Caller(j, _) = defs[i].kind {
             checked.insert(j);
         }
     }

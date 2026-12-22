@@ -8,7 +8,7 @@
   gate_power.py table FILE.jsonl       Markdown table and the catch rate
 
 Each mutant is one plausible defect in `compiler/src/verify.rs`,
-`compiler/src/codegen.rs`, `compiler/src/check.rs`, `compiler/src/subproof.rs`, `compiler/src/weaken.rs`, `compiler/src/map.rs` or `compiler/src/incremental.rs`: an encoding with the wrong sign or bound, an
+`compiler/src/codegen.rs`, `compiler/src/check.rs`, `compiler/src/subproof.rs`, `compiler/src/weaken.rs`, `compiler/src/map.rs`, `compiler/src/lib.rs` or `compiler/src/incremental.rs`: an encoding with the wrong sign or bound, an
 obligation that is never sent, a havoc that forgets a variable, a code
 generator that emits the wrong instruction or drops a check it may not drop,
 a checker that lets ghost code run executable code.
@@ -42,6 +42,7 @@ VI = "compiler/src/verify/invariants.rs"
 W = "compiler/src/weaken.rs"
 VT, CT = "compiler/src/verify/text.rs", "compiler/src/codegen/text.rs"
 M = "compiler/src/map.rs"
+L = "compiler/src/lib.rs"
 I = "compiler/src/incremental.rs"
 
 # (id, class, file, old, new, what)
@@ -597,6 +598,14 @@ MUTANTS = [
      '''    while let Some(f) = todo.pop() {''',
      '''    while let Some(f) = todo.pop().filter(|_| false) {''',
      "the callees of an assumed definition keep dropping checks: its false fact reaches them as a broken precondition"),
+    ("v-escape-no-impls", "miscompile", V,
+     '''        for c in t.calls.get(&f).into_iter().flatten().chain(through) {''',
+     '''        for c in t.calls.get(&f).into_iter().flatten().chain(through.take(0)) {''',
+     "what an assumed definition reaches through a bound (a function value, a trait's method) drops its checks: its false fact reads out of bounds there"),
+    ("l-broken-no-impls", "miscompile", L,
+     '''    for (from, to) in joined.chain(of_trait.iter().map(|(p, decl)| (*p, decl))) {''',
+     '''    for (from, to) in joined.chain(of_trait.iter().map(|(p, decl)| (*p, decl)).take(0)) {''',
+     "a definition that is not proved breaks only what it calls by name: what it reaches through a bound drops its checks"),
     ("v-escape-assumed-unchecked", "miscompile", V,
      '''        .filter(|(_, r)| r.status.trust != Trust::Proved || r.status.failed > 0)''',
      '''        .filter(|(_, r)| r.status.failed > 0)''',

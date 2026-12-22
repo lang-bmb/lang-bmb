@@ -9898,16 +9898,8 @@ fn split_pass(
 /// the definitions that are not `proved` and of every definition they
 /// reach: `proven` holds only the obligations of the others.
 fn close(set: &BTreeSet<String>) -> BTreeSet<String> {
-    let mut out = set.clone();
-    for p in set {
-        if let Some(rest) = p.strip_prefix('<')
-            && let Some((head, m)) = rest.rsplit_once(">::")
-            && let Some((_, tr)) = head.rsplit_once(" as ")
-        {
-            out.insert(format!("{tr}::{m}"));
-        }
-    }
-    out
+    let decls = set.iter().filter_map(|p| crate::check::trait_decl(p));
+    set.iter().cloned().chain(decls).collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -10037,7 +10029,14 @@ fn verify_trusting(
         }
     }
     // Code generation keeps the checks below every definition that is not
-    // `proved` (ADR-0029 §4, downward).
+    // `proved` (ADR-0029 §4, downward). A call through a bound names the
+    // trait's method: it may run the function of any impl.
+    let mut impls: BTreeMap<String, Vec<&String>> = BTreeMap::new();
+    for p in t.fns.keys() {
+        if let Some(decl) = crate::check::trait_decl(p) {
+            impls.entry(decl).or_default().push(p);
+        }
+    }
     let mut checked: BTreeSet<String> = result
         .iter()
         .filter(|(_, r)| r.status.trust != Trust::Proved || r.status.failed > 0)
@@ -10045,7 +10044,8 @@ fn verify_trusting(
         .collect();
     let mut todo: Vec<String> = checked.iter().cloned().collect();
     while let Some(f) = todo.pop() {
-        for c in t.calls.get(&f).into_iter().flatten() {
+        let through = impls.get(&f).into_iter().flatten().copied();
+        for c in t.calls.get(&f).into_iter().flatten().chain(through) {
             if checked.insert(c.clone()) {
                 todo.push(c.clone());
             }

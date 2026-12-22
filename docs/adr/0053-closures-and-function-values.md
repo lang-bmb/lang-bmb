@@ -81,7 +81,7 @@ As a precedent on the verification side, Verus attaches `requires`/`ensures` to 
   - New codes E0245 (capture without `move`, machine fix), E0246 (closure type annotation omitted, machine fix), E0247 (closure return and function pointer type), E0248 (argument-position `impl Fn`, machine fix), E0249 (function value passed inside the same cycle), E0608 (function value whose effect exceeds the callee's declaration).
   - The closure message of E0207 goes away.
   - At acceptance the numbers are checked again to be unused in `diag.rs` and in the provisional numbers of the proposed ADRs.
-- Sorting and searching in the standard library (4B) are written like `sort_by<F: Fn(&T, &T) -> Ordering>` (`Ordering` is a built-in enum).
+- Sorting and searching in the standard library (4B) do not take a comparison function yet. The types in an `Fn` bound are concrete: a bound that names a type parameter of its own function, as `sort_by<T, F: Fn(&T, &T) -> Ordering>` would, is refused (E0305), and a function value that was received cannot be passed on to another generic function. This sentence once said that they are written like that `sort_by`; opening the form is a decision of its own.
 - Fuzzer: put higher-order functions with captures and bounds into the data fuzzer. The encoding is checked differentially by replaying counterexamples of closure contracts.
 - Implementation phase: after generics (2T). Its position on the self-hosting critical path is decided at acceptance.
 

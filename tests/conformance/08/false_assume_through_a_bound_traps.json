@@ -1,0 +1,22 @@
+{
+  "sections": [
+    "Escape hatch: `assume`",
+    "Escape hatches and trust levels"
+  ],
+  "note": "The checks below a false `assume` stay when the call goes through a type parameter's bound: the function passed keeps its bounds check, so the run ends in a trap and does not read outside the array.",
+  "check": [],
+  "verify": {
+    "defs": {
+      "m::app": "verified",
+      "m::at": "verified",
+      "m::main": {
+        "status": "verified",
+        "trust": "assumed"
+      }
+    },
+    "diags": []
+  },
+  "run": {
+    "exit": "trap"
+  }
+}

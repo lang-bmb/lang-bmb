@@ -212,6 +212,8 @@ tests/conformance/08/assume_gives_a_fact.bmb
 tests/conformance/08/drop_is_not_an_effect.bmb
 tests/conformance/08/external_body_contract_accepted.bmb
 tests/conformance/08/false_assume_ends_in_trap.bmb
+tests/conformance/08/false_assume_through_a_bound_traps.bmb
+tests/conformance/08/false_assume_through_a_trait_traps.bmb
 tests/conformance/08/false_assume_traps_at_index.bmb
 tests/conformance/08/fn_value_effects_declared.bmb
 tests/conformance/08/main_with_more_effects.bmb
@@ -321,6 +323,8 @@ tests/port/gen/g37.txt
 tests/port/gen/g38.txt
 tests/port/gen/g39.txt
 tests/port/json_roundtrip.bmb
+tests/port/prove/bound_checks.bmb
+tests/port/prove/bound_checks_failed.bmb
 tests/port/prove/ieee.bmb
 tests/port/prove/nb.bmb
 tests/port/prove/series.bmb

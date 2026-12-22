@@ -1,0 +1,74 @@
+#[summary("Checks below a caller whose fact is assumed: `at` is reached through a function value, `up` through a trait's impl. Each keeps its checks. `alone` is reached by neither and drops its own")]
+mod assumed {
+    spec fn small(k: usize) -> bool { k < 2 }
+
+    trait Step {
+        #[effects(pure)]
+        fn step(self: &Self, x: i32) -> (y: i32)
+            requires x < 10;
+    }
+
+    struct Inc { by: i32 }
+
+    impl Step for Inc {
+        #[effects(pure)]
+        fn step(self: &Inc, x: i32) -> (y: i32)
+            requires x < 10,
+        {
+            up(x)
+        }
+    }
+
+    #[effects(pure)]
+    fn up(x: i32) -> i32
+        requires x < 10,
+    {
+        x + 1
+    }
+
+    #[effects(pure)]
+    fn go<T: Step>(t: &T, x: i32) -> (r: i32)
+        requires x < 10,
+    {
+        t.step(x)
+    }
+
+    #[effects(pure)]
+    fn app<F: Fn(&[i64], usize) -> i64>(f: F, v: &[i64], i: usize) -> (r: i64)
+        requires f.requires(v, i),
+        ensures f.ensures(v, i, r),
+    {
+        f(v, i)
+    }
+
+    #[effects(pure)]
+    fn at(v: &[i64], i: usize) -> (r: i64)
+        requires i < v.len(),
+        ensures r == v[i],
+    {
+        v[i]
+    }
+
+    #[effects(pure)]
+    fn alone(v: &[i64]) -> i64
+        requires v.len() == 3,
+    {
+        v[2]
+    }
+
+    #[effects(panic)]
+    fn values(k: usize) -> i64 {
+        let a: [i64; 2] = [1, 2];
+        #[rationale(kind = boundary, "a wrong assumption")]
+        assume(small(k));
+        app::<_>(at, &a, k)
+    }
+
+    #[effects(panic)]
+    fn methods(k: usize) -> i32 {
+        let s: Inc = Inc { by: 1 };
+        #[rationale(kind = boundary, "a wrong assumption")]
+        assume(small(k));
+        go::<Inc>(&s, k as i32)
+    }
+}

@@ -138,9 +138,9 @@ mod prove {
         a.kind == 3 && !solver::out_of_memory(a.text.as_str()) && encode_query::has(a.text.as_str(), "canceled")
     }
 
-    #[summary("The definitions of from and every definition they call, directly or not, through calls (the downward closure of stage0 verify_trusting), as a sorted set")]
+    #[summary("The definitions of from and every definition they call, directly or not, through calls (the downward closure of stage0 verify_trusting), as a sorted set. A trait's method leads to the functions of its impls (impls)")]
     #[effects(alloc)]
-    fn calls_closed(calls: &table::Table<Vec<String>>, from: &[String]) -> Vec<String> {
+    fn calls_closed(calls: &table::Table<Vec<String>>, impls: &table::Table<Vec<String>>, from: &[String]) -> Vec<String> {
         let mut out: table::Table<bool> = table::new::<bool>();
         let mut todo: Vec<String> = Vec::new();
         for i in 0..from.len()
@@ -163,6 +163,10 @@ mod prove {
             match calls.find(f.as_str()) {
                 None => {},
                 Some(at) => { for c in 0..calls.items[at].len() invariant 0 <= c && c <= calls.items[at].len(), { if !out.has(calls.items[at][c].as_str()) { out.insert(calls.items[at][c].as_str(), true); todo.push(calls.items[at][c].clone()); } } },
+            }
+            match impls.find(f.as_str()) {
+                None => {},
+                Some(at2) => { for c2 in 0..impls.items[at2].len() invariant 0 <= c2 && c2 <= impls.items[at2].len(), { if !out.has(impls.items[at2][c2].as_str()) { out.insert(impls.items[at2][c2].as_str(), true); todo.push(impls.items[at2][c2].clone()); } } },
             }
         }
         let mut sorted: Vec<String> = Vec::new();
@@ -612,6 +616,21 @@ mod prove {
             None => true,
             Some(s) => false,
         }
+    }
+
+    #[summary("The functions of the impls by the trait's method each is for: a call through a bound names the method and may run any of them")]
+    #[effects(alloc)]
+    fn impls_by_method(fns: &table::Table<types::FnSig>) -> table::Table<Vec<String>> {
+        let mut out: table::Table<Vec<String>> = table::new::<Vec<String>>();
+        for n in 0..fns.len()
+            invariant 0 <= n,
+        {
+            match body::trait_decl_of(fns.key(n).as_str()) {
+                None => {},
+                Some(decl) => { let mut of: Vec<String> = match out.find(decl.as_str()) { None => Vec::new(), Some(at) => out.items[at].clone(), }; of.push(fns.key(n)); out.insert(decl.as_str(), of); },
+            }
+        }
+        out
     }
 
     #[summary("Whether e is a constant factor (stage0's constant of has_nonlinear_product): a numeral, or the negation of one")]
@@ -1334,7 +1353,7 @@ mod prove {
                 Some(at7) => { if result.items[at7].status.trust != 0 || result.items[at7].status.failed > 0 { checked.push(result.key(n7)); } },
             }
         }
-        out.checked = calls_closed(&ck.b.calls, checked.as_slice());
+        out.checked = calls_closed(&ck.b.calls, &impls_by_method(&ck.b.c.fns), checked.as_slice());
         out.assumed = assumed;
         for i2 in 0..rest.len()
             invariant 0 <= i2 && i2 <= rest.len(),

@@ -1,0 +1,22 @@
+{
+  "sections": [
+    "Escape hatch: `assume`",
+    "Escape hatches and trust levels"
+  ],
+  "note": "The checks below a false `assume` stay when a trait's method is called through a bound: the impl's function and what it calls keep their overflow checks, so the run ends in a trap.",
+  "check": [],
+  "verify": {
+    "defs": {
+      "m::go": "verified",
+      "m::up": "verified",
+      "m::main": {
+        "status": "verified",
+        "trust": "assumed"
+      }
+    },
+    "diags": []
+  },
+  "run": {
+    "exit": "trap"
+  }
+}

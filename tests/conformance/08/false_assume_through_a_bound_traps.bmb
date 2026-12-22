@@ -1,0 +1,36 @@
+#[summary("a false assume above a call through a bound traps")]
+mod m {
+    spec fn small(k: usize) -> bool { k < 2 }
+
+    #[effects(pure)]
+    fn app<F: Fn(&[i64], usize) -> i64>(f: F, v: &[i64], i: usize) -> (r: i64)
+        requires f.requires(v, i),
+        ensures f.ensures(v, i, r),
+    {
+        f(v, i)
+    }
+
+    #[effects(pure)]
+    fn at(v: &[i64], i: usize) -> (r: i64)
+        requires i < v.len(),
+        ensures r == v[i],
+    {
+        v[i]
+    }
+
+    #[effects(pure)]
+    fn five(n: usize) -> usize
+        requires n < 10,
+    {
+        n + 5
+    }
+
+    #[effects(io, panic)]
+    fn main() -> () {
+        let a: [i64; 2] = [1, 2];
+        let k: usize = five(0);
+        #[rationale(kind = boundary, "a wrong assumption")]
+        assume(small(k));
+        print_i64(app::<_>(at, &a, k));
+    }
+}

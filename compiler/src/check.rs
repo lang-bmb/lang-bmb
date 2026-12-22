@@ -1069,6 +1069,14 @@ pub struct TraitImplInfo {
     pub span: Span,
 }
 
+/// The trait's method that an impl's function is for:
+/// `geo::Shape::area` of `<geo::Sq as geo::Shape>::area`.
+pub fn trait_decl(path: &str) -> Option<String> {
+    let (head, m) = path.strip_prefix('<')?.rsplit_once(">::")?;
+    let (_, tr) = head.rsplit_once(" as ")?;
+    Some(format!("{tr}::{m}"))
+}
+
 impl TraitImplInfo {
     /// The path of the impl's function `name`: `<geo::Sq as geo::Shape>::area`.
     pub fn fn_path(&self, name: &str) -> String {
@@ -2352,15 +2360,7 @@ impl<'a> Checker<'a> {
             }
             for p in &out {
                 // `<T as unit::Trait>::m` makes `unit::Trait::m` untrusted.
-                if let Some(rest) = p.strip_prefix('<')
-                    && let Some((head, m)) = rest.rsplit_once(">::")
-                    && let Some((_, tr)) = head.rsplit_once(" as ")
-                {
-                    let decl = format!("{tr}::{m}");
-                    if !out.contains(&decl) {
-                        add.push(decl);
-                    }
-                }
+                add.extend(trait_decl(p).filter(|decl| !out.contains(decl)));
             }
             if add.is_empty() {
                 break out;

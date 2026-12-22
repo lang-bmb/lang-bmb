@@ -1075,7 +1075,7 @@ mod lib {
         None
     }
 
-    #[summary("The proved obligations whose runtime checks may be dropped (stage0 usable_proofs). A proof assumes the function's `requires` (established by its callers), its callees' `ensures` (proved by them, under their own callees), and earlier facts in the same function, so a proof is usable only when every definition connected to its own by calls, in either direction, is fully proved: the calls of executable code to functions that are no lemmas (stage0's `calls` edges of the map, a trait call with a known `Self` naming its impl's function) join defs into components, and every obligation inside the text of a definition whose component holds a definition with a failure keeps its check")]
+    #[summary("The proved obligations whose runtime checks may be dropped (stage0 usable_proofs). A proof assumes the function's `requires` (established by its callers), its callees' `ensures` (proved by them, under their own callees), and earlier facts in the same function, so a proof is usable only when every definition connected to its own by calls, in either direction, is fully proved: the calls of executable code to functions that are no lemmas (stage0's `calls` edges of the map, a trait call with a known `Self` naming its impl's function) and each impl's function with the trait's method it is for (a call through a bound names the method, which need not be a definition, and may run any of them) join defs into components, and every obligation inside the text of a definition whose component holds a definition with a failure keeps its check")]
     #[effects(alloc)]
     fn usable_proofs(ck: &body::Checked, defs: &[codegen::Def], out: &prove::Outcome) -> Vec<encode_spec::Trivial> {
         let mut index: table::Table<usize> = table::new::<usize>();
@@ -1085,6 +1085,14 @@ mod lib {
         {
             index.insert(defs[i].path.as_str(), i);
             adj.push(Vec::new());
+        }
+        for i in 0..defs.len()
+            invariant 0 <= i && i <= defs.len(),
+        {
+            match body::trait_decl_of(defs[i].path.as_str()) {
+                None => {},
+                Some(decl) => { let k: usize = match index.find(decl.as_str()) { None => adj.len(), Some(j) => index.items[j], }; if k == adj.len() { index.insert(decl.as_str(), k); adj.push(Vec::new()); } if k < adj.len() && i < adj.len() { adj[i].push(k); adj[k].push(i); } },
+            }
         }
         for i in 0..defs.len()
             invariant 0 <= i && i <= defs.len(),
@@ -1110,8 +1118,8 @@ mod lib {
             }
         }
         let mut broken: Vec<bool> = Vec::new();
-        for b in 0..defs.len()
-            invariant 0 <= b && b <= defs.len(),
+        for b in 0..adj.len()
+            invariant 0 <= b && b <= adj.len(),
         {
             broken.push(false);
         }

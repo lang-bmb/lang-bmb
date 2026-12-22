@@ -1349,6 +1349,36 @@ mod escapes {
         );
     }
 
+    /// A call through a bound names the trait's method: what the caller
+    /// reaches is the function of every impl, and it keeps its checks below
+    /// a caller that is `assumed` or not proved.
+    #[test]
+    fn checks_stay_below_a_call_through_a_bound() {
+        // Apart: in a program with an escape the checks below a definition
+        // that is not proved are kept as those below an `assumed` one are.
+        for (unit, file) in [
+            ("assumed", "bound_checks"),
+            ("failed", "bound_checks_failed"),
+        ] {
+            let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join(format!("../tests/port/prove/{file}.bmb"));
+            let ir = emit(&src(&std::fs::read_to_string(path).unwrap()))
+                .ir
+                .unwrap();
+            let proved = |name: &str| {
+                let head = format!("@\"{unit}::{name}\"(");
+                ir.lines()
+                    .skip_while(|l| !(l.starts_with("define") && l.contains(&head)))
+                    .take_while(|l| *l != "}")
+                    .any(|l| l.contains("; proved"))
+            };
+            assert!(proved("alone"), "{ir}");
+            for f in ["at", "up"] {
+                assert!(!proved(f), "{unit}::{f}: {ir}");
+            }
+        }
+    }
+
     /// A false `assume` ends in a trap, not in a wrong result (ADR-0029 §4).
     #[test]
     fn a_false_assumption_traps() {
