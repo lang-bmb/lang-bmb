@@ -518,7 +518,9 @@ mod encode_exec {
                     let grows: bool = grows_decl || (match body::ref_inner(&param_tys[i]) { None => false, Some(inner) => body::is_ref(&inner), });
                     let nv: encode_terms::Val = self.behind_mut_after(root.as_str(), &argv[i], &param_tys[i], grows, pg);
                     old_env.insert(def.d.params[i].name.name.as_str(), argv[i].clone());
-                    self.assume_valid(&nv, &param_tys[i], pg);
+                    if self.trusts_callee(target) {
+                        self.assume_valid(&nv, &param_tys[i], pg);
+                    }
                     if text_at(pg, target, i) {
                         self.assume_text(&nv);
                     }
@@ -533,7 +535,9 @@ mod encode_exec {
             let mut post_env: table::Table<encode_terms::Val> = encode_spec::bind_params(&def.d, post_args.as_slice());
             let ret_ty: ast::TypeKind = types::subst(&ret_of(pg, target), csub);
             let result: encode_terms::Val = self.enc.fresh_val(types::cat2(target, ".result").as_str(), &ret_ty, pg, 100000);
-            self.assume_valid(&result, &ret_ty, pg);
+            if self.trusts_callee(target) {
+                self.assume_valid(&result, &ret_ty, pg);
+            }
             if text_ret(pg, target) {
                 self.assume_text(&result);
             }
@@ -2722,7 +2726,7 @@ mod encode_exec {
             }
         }
 
-        #[summary("Whether the current pass assumes the ensures of callee path (stage0 trusts_callee)")]
+        #[summary("Whether the current pass assumes the ensures of callee path and the validity of what it gives back (stage0 trusts_callee)")]
         #[effects(pure)]
         fn trusts_callee(self: &Exec, path: &str) -> bool {
             match &self.trust {

@@ -13,6 +13,10 @@
 //!   through its bound: what a checked definition reaches includes the
 //!   function of every impl a bound may choose.
 //!
+//! - `h*`: the caller of an `#[external_body]` function that returns a struct
+//!   with a type invariant, or leaves one behind `&mut`, which may break it:
+//!   what the caller concludes from the invariant may be false.
+//!
 //! Properties, against an interpreter that ignores `assume` and runs every
 //! body as written:
 //!
@@ -69,6 +73,10 @@ enum Kind {
     /// over `x`, `y`, `v` (`Func::body`); the index is into the batch. With
     /// `true` the call is `app::<_>(callee, x, y)`.
     Caller(usize, bool),
+    /// `v` is the field of a struct whose invariant is `lo <= v && v <= hi`,
+    /// made from `x` as it is by an external function: returned, or with
+    /// `true` written behind `&mut`. Then `body` over `x`, `y`, `v`.
+    Holder(i64, i64, bool),
 }
 
 /// Calls the function it is given: the call names a trait's method.
@@ -143,6 +151,34 @@ impl Def {
                     &format!("#[uses({n}_pre, {n}_post, {g}_pre, {g}_post)]"),
                 );
             }
+            Kind::Holder(lo, hi, behind) => {
+                let (lo, hi) = (lit(*lo), lit(*hi));
+                let ext = format!(
+                    "    #[rationale(kind = boundary, hash = \"0000000000000000\", \"fuzz\")]\n    #[external_body]\n    #[effects(panic)]\n    #[uses({n}_ok)]\n"
+                );
+                let made = if *behind {
+                    t.insert_str(
+                        at,
+                        &format!("        let mut w: S{n} = S{n} {{ v: {lo} }};\n        {n}_mk(&mut w, x);\n        let v: i64 = w.v;\n"),
+                    );
+                    format!(
+                        "{ext}    fn {n}_mk(w: &mut S{n}, x: i64) -> () {{\n        w.v = x;\n    }}\n\n"
+                    )
+                } else {
+                    t.insert_str(
+                        at,
+                        &format!("        let w: S{n} = {n}_mk(x);\n        let v: i64 = w.v;\n"),
+                    );
+                    format!(
+                        "{ext}    fn {n}_mk(x: i64) -> S{n} {{\n        S{n} {{ v: x }}\n    }}\n\n"
+                    )
+                };
+                t = t.replace(
+                    &format!("#[uses({n}_pre, {n}_post)]"),
+                    &format!("#[uses({n}_pre, {n}_post, {n}_ok)]"),
+                );
+                t.insert_str(0, &format!("    #[invariant({n}_ok)]\n    struct S{n} {{ v: i64 }}\n\n    spec fn {n}_ok(w: &S{n}) -> bool {{ {lo} <= w.v && w.v <= {hi} }}\n\n{made}"));
+            }
         }
         t
     }
@@ -155,6 +191,10 @@ impl Def {
                 let env: Env = vec![("x".into(), x), ("y".into(), y), ("v".into(), v)];
                 e_eval(&self.f.body, &env)
             }
+            Kind::Holder(..) => {
+                let env: Env = vec![("x".into(), x), ("y".into(), y), ("v".into(), x)];
+                e_eval(&self.f.body, &env)
+            }
             _ => self.f.run(x, y),
         }
     }
@@ -162,7 +202,7 @@ impl Def {
 
 fn gen_def(rng: &mut Rng, k: usize, defs: &[Def]) -> Def {
     let mut f = gen_func(rng, k);
-    let kind = match k % 4 {
+    let kind = match k % 5 {
         0 => Kind::Plain,
         1 => Kind::Assume(if rng.chance(60) {
             let (lx, hx) = bounds(rng);
@@ -183,6 +223,24 @@ fn gen_def(rng: &mut Rng, k: usize, defs: &[Def]) -> Def {
             gen_p(rng, &["x", "y"], 1)
         }),
         2 => Kind::External,
+        3 => {
+            let (lo, hi) = bounds(rng);
+            f.lets.clear();
+            f.arr.clear();
+            // Mostly a body that is safe inside the invariant alone, at the
+            // edge: the sum overflows for the first value above `hi`.
+            f.body = if rng.chance(70) {
+                E::Bin(
+                    Op::Add,
+                    Box::new(E::Var("v".into())),
+                    Box::new(E::Lit(i64::MAX - hi.max(0))),
+                )
+            } else {
+                gen_e(rng, &["x", "y", "v"].map(String::from), 2)
+            };
+            f.post = P::Cmp(Cmp::Le, S::Var("r"), S::Var("r"));
+            Kind::Holder(lo, hi, rng.chance(50))
+        }
         _ => {
             // A caller of an earlier plain or external definition.
             let targets: Vec<usize> = (0..defs.len())

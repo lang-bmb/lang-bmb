@@ -1,0 +1,30 @@
+#[summary("a value an assumed function returns may break its type invariant")]
+mod m {
+    #[invariant(ok)]
+    struct Ix { i: usize }
+    spec fn ok(e: &Ix) -> bool { e.i < 2 }
+    spec fn small(k: usize) -> bool { k < 2 }
+
+    #[effects(panic)]
+    #[uses(ok, small)]
+    fn make(k: usize) -> Ix {
+        #[rationale(kind = boundary, "a wrong assumption")]
+        assume(small(k));
+        Ix { i: k }
+    }
+
+    #[effects(pure)]
+    #[uses(ok)]
+    fn read(a: &[i64], e: &Ix) -> i64
+        requires a.len() == 2,
+    {
+        a[e.i]
+    }
+
+    #[effects(io, panic)]
+    fn main() -> () {
+        let a: [i64; 2] = [1, 2];
+        let e: Ix = make(5);
+        print_i64(read(&a, &e));
+    }
+}

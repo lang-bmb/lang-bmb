@@ -97,6 +97,7 @@ The specification states nothing about what `key` computes. What a proof knows o
 
 - `#[invariant(p)]` before a struct or enum. `p` is a `spec fn` that takes the type as `x: &T` and returns `bool`, and its body is not `true` (E0254). There is one per type (E0255, `tests/check/err/invariants.bmb`). ADR-0060.
 - An executable function assumes the invariant for its parameters, the results of calls, `&mut` arguments after a call, and locals at a loop head. At the positions where a value leaves the hands of the function (call arguments, return, `&mut` parameters at exit, loop heads) the invariant is an obligation (chapter 07, E0823). Inside the function it may be broken for a while.
+- The result and the `&mut` arguments of a call to a function that is `assumed` or `external` have the invariant as a trusted fact only, as its `ensures` is (chapter 08): the caller that needs it is `assumed`.
 - The predicate `p` is opaque like any other `spec fn`. A proof that needs the definition writes `#[uses(p)]` (`tests/verify/pass/invariants.bmb`, `tests/run/ring.bmb`).
 - In a `spec fn`, in values inside a specification, in a `proof fn` and in a `proof` block there is neither assumption nor obligation. For a lemma to use the invariant, write it as `requires p(x)`.
 

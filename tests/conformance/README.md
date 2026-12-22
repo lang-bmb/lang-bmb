@@ -139,8 +139,8 @@ A section that has no rule to check (the index of a chapter, and the like) is re
 | 08 | Escape hatch: `assume` | 9 | `assume_gives_a_fact`, `assume_needs_rationale`, `assume_not_in_ghost_code`, `assume_takes_a_predicate_call`, `false_assume_ends_in_trap`, `false_assume_through_a_bound_traps`, `false_assume_through_a_trait_traps`, `panic_source_is_an_escape`, `true_assume_runs_to_the_end` |
 | 08 | Escape hatch: `#[external_body]` | 7 | `external_body_contract_accepted`, `external_body_effects_checked`, `external_body_is_a_panic_source`, `external_body_needs_rationale`, `external_body_places`, `external_body_still_checked`, `rust_and_verus_escapes` |
 | 08 | Rationale: `#[rationale(..)]` | 8 | `assume_needs_rationale`, `external_body_needs_rationale`, `rationale_hash_not_an_error`, `rationale_kinds`, `rationale_malformed`, `rationale_several_faults`, `statement_attributes`, `unconfirmed_rationale_builds` |
-| 08 | Escape hatches and trust levels | 12 | `false_assume_ends_in_trap`, `false_assume_through_a_bound_traps`, `false_assume_through_a_trait_traps`, `false_assume_traps_at_index`, `needless_assume_has_no_trust`, `no_escape_no_trust`, `no_escape_no_trust_key`, `true_assume_runs_to_the_end`, `trust_does_not_spread`, `trust_field_of_status_lines`, `trusted_definitions_are_verified`, `unconfirmed_rationale_builds` |
+| 08 | Escape hatches and trust levels | 15 | `assumed_mut_invariant_not_trusted`, `assumed_result_invariant_not_trusted`, `external_result_invariant_not_trusted`, `false_assume_ends_in_trap`, `false_assume_through_a_bound_traps`, `false_assume_through_a_trait_traps`, `false_assume_traps_at_index`, `needless_assume_has_no_trust`, `no_escape_no_trust`, `no_escape_no_trust_key`, `true_assume_runs_to_the_end`, `trust_does_not_spread`, `trust_field_of_status_lines`, `trusted_definitions_are_verified`, `unconfirmed_rationale_builds` |
 
-86 sections, 453 cases, 0 sections with neither a case nor an exemption.
+86 sections, 456 cases, 0 sections with neither a case nor an exemption.
 
 <!-- conformance:table end -->

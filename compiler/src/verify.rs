@@ -1269,7 +1269,8 @@ impl Trust {
 }
 
 /// One pass of `verify_trusting`: whether trusted facts enter the proof
-/// (`assume`, the `ensures` of the `untrusted` callees), and which callees
+/// (`assume`, the `ensures` of the `untrusted` callees and the validity of
+/// what they give back), and which callees
 /// are not `proved`.
 struct TrustPass {
     trusted: bool,
@@ -7557,8 +7558,10 @@ impl<'p, 'q> Enc<'p, 'q> {
                     || matches!(&param_tys[i], TypeKind::Ref { inner, .. } if matches!(inner.kind, TypeKind::Ref { .. }));
                 let nv = self.behind_mut_after(&root, &argv[i], &param_tys[i], grows);
                 old_env.insert(p.name.name.clone(), argv[i].clone());
-                // The callee left it valid.
-                self.assume_valid(&nv, &param_tys[i]);
+                // The callee left it valid, if it is proved to.
+                if trusts_callee(&target) {
+                    self.assume_valid(&nv, &param_tys[i]);
+                }
                 if self.text_at(&target, Some(i)) {
                     self.assume_text(&nv);
                 }
@@ -7571,14 +7574,17 @@ impl<'p, 'q> Enc<'p, 'q> {
         let mut post_env = bind_params(f, &post_args);
         let ret_ty = crate::check::subst(&self.prog.t.fns[&target].ret, &csub);
         let result = self.fresh_val(&format!("{target}.result"), &ret_ty);
-        self.assume_valid(&result, &ret_ty);
+        if trusts_callee(&target) {
+            self.assume_valid(&result, &ret_ty);
+        }
         if self.text_at(&target, None) {
             self.assume_text(&result);
         }
         if let Some(n) = &f.ret.name {
             post_env.insert(n.name.clone(), result.clone());
         }
-        // The `ensures` of a callee that is not `proved` is a trusted fact
+        // The `ensures` of a callee that is not `proved`, and the validity of
+        // what it returns or leaves behind `&mut`, are trusted facts
         // (ADR-0029 §2): assumed only in a pass that trusts.
         if trusts_callee(&target) {
             for en in &f.ensures {

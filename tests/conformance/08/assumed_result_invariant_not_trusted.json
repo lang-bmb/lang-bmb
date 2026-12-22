@@ -1,0 +1,24 @@
+{
+  "sections": [
+    "Escape hatches and trust levels"
+  ],
+  "note": "A value an assumed function returns may break its type invariant: the caller that rests on the invariant is `assumed`, its checks and those of what it calls stay, and the run ends in a trap.",
+  "check": [],
+  "verify": {
+    "defs": {
+      "m::make": {
+        "status": "verified",
+        "trust": "assumed"
+      },
+      "m::read": "verified",
+      "m::main": {
+        "status": "verified",
+        "trust": "assumed"
+      }
+    },
+    "diags": []
+  },
+  "run": {
+    "exit": "trap"
+  }
+}

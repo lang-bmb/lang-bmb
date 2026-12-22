@@ -209,8 +209,11 @@ tests/conformance/07/uses_names_another_unit.bmb
 tests/conformance/07/vec_capacity_maximum.bmb
 tests/conformance/07/verdict_independent_of_names.bmb
 tests/conformance/08/assume_gives_a_fact.bmb
+tests/conformance/08/assumed_mut_invariant_not_trusted.bmb
+tests/conformance/08/assumed_result_invariant_not_trusted.bmb
 tests/conformance/08/drop_is_not_an_effect.bmb
 tests/conformance/08/external_body_contract_accepted.bmb
+tests/conformance/08/external_result_invariant_not_trusted.bmb
 tests/conformance/08/false_assume_ends_in_trap.bmb
 tests/conformance/08/false_assume_through_a_bound_traps.bmb
 tests/conformance/08/false_assume_through_a_trait_traps.bmb
@@ -330,6 +333,7 @@ tests/port/prove/nb.bmb
 tests/port/prove/series.bmb
 tests/port/prove/shapes.bmb
 tests/port/prove/trust.bmb
+tests/port/prove/untrusted_invariants.bmb
 tests/port/sat/examples.bmb
 tests/port/sat/lint.bmb
 tests/port/sha256_files.bmb

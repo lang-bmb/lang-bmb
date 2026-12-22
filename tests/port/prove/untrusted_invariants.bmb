@@ -1,0 +1,77 @@
+#[summary("A struct an assumed function returns: its invariant is a trusted fact, so `use_it` is assumed and `read` keeps its check")]
+mod returned {
+    #[invariant(ok)]
+    struct Ix { i: usize }
+    spec fn ok(e: &Ix) -> bool { e.i < 2 }
+    spec fn small(k: usize) -> bool { k < 2 }
+
+    #[effects(panic)]
+    #[uses(ok, small)]
+    fn make(k: usize) -> Ix {
+        #[rationale(kind = boundary, "a wrong assumption")]
+        assume(small(k));
+        Ix { i: k }
+    }
+
+    #[effects(pure)]
+    #[uses(ok)]
+    fn read(a: &[i64], e: &Ix) -> i64
+        requires a.len() == 2,
+    {
+        a[e.i]
+    }
+
+    #[effects(io, panic)]
+    fn use_it() -> () {
+        let a: [i64; 2] = [1, 2];
+        let e: Ix = make(5);
+        print_i64(read(&a, &e));
+    }
+}
+
+#[summary("The same behind a `&mut` argument")]
+mod behind {
+    #[invariant(ok)]
+    struct Ix { i: usize }
+    spec fn ok(e: &Ix) -> bool { e.i < 2 }
+    spec fn small(k: usize) -> bool { k < 2 }
+
+    #[effects(panic)]
+    #[uses(ok, small)]
+    fn set(e: &mut Ix, k: usize) -> () {
+        #[rationale(kind = boundary, "a wrong assumption")]
+        assume(small(k));
+        e.i = k;
+    }
+
+    #[effects(io, panic)]
+    #[uses(ok)]
+    fn use_it() -> () {
+        let a: [i64; 2] = [1, 2];
+        let mut e: Ix = Ix { i: 0 };
+        set(&mut e, 5);
+        print_i64(a[e.i]);
+    }
+}
+
+#[summary("The same from an external function")]
+mod outside {
+    #[invariant(ok)]
+    struct Ix { i: usize }
+    spec fn ok(e: &Ix) -> bool { e.i < 2 }
+
+    #[effects(panic)]
+    #[external_body]
+    #[rationale(kind = boundary, "a wrong assumption")]
+    fn make(k: usize) -> Ix {
+        Ix { i: k }
+    }
+
+    #[effects(io, panic)]
+    #[uses(ok)]
+    fn use_it() -> () {
+        let a: [i64; 2] = [1, 2];
+        let e: Ix = make(5);
+        print_i64(a[e.i]);
+    }
+}

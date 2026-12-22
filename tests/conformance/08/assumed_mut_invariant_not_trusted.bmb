@@ -1,0 +1,24 @@
+#[summary("a value an assumed function leaves behind `&mut` may break its type invariant")]
+mod m {
+    #[invariant(ok)]
+    struct Ix { i: usize }
+    spec fn ok(e: &Ix) -> bool { e.i < 2 }
+    spec fn small(k: usize) -> bool { k < 2 }
+
+    #[effects(panic)]
+    #[uses(ok, small)]
+    fn set(e: &mut Ix, k: usize) -> () {
+        #[rationale(kind = boundary, "a wrong assumption")]
+        assume(small(k));
+        e.i = k;
+    }
+
+    #[effects(io, panic)]
+    #[uses(ok)]
+    fn main() -> () {
+        let a: [i64; 2] = [1, 2];
+        let mut e: Ix = Ix { i: 0 };
+        set(&mut e, 5);
+        print_i64(a[e.i]);
+    }
+}

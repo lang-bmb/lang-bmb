@@ -95,11 +95,12 @@ The encoder builds the deep validity `valid_T(x)` of type `T`.
 | --- | --- | --- |
 | Function entry: parameters (value, `&`, `&mut`) | `valid_T(p)` | — |
 | Call: arguments (value, `&`, `&mut`) | — | `valid_T(arg)` (E0823) |
-| After a call: the result, the new value of `&mut` argument places | `valid_T` | — |
+| After a call: the result, the new value of `&mut` argument places | `valid_T`, a trusted fact when the callee is not `proved` (below) | — |
 | Every exit of a function (tail, `return`, `?`): the result and the current value of `&mut` parameters | — | `valid_T` (E0823, the same place as the postcondition check `post_check`) |
 | Locals havocked at a loop head | `valid_T` at the head | `valid_T` on entry and at the end of every iteration (E0823, implied invariant) |
 
 - This widens what integer ranges do (assume at a fresh symbol) to user predicates. The difference is that the obligation is put not on operations but on **the points where a value is forgotten**.
+- The assumption after a call stands on the callee's own obligation at its exits. A callee that is `assumed` or `external` has not proved that obligation without a fact that may be false, so the assumption is treated as its `ensures` is (ADR-0029 §2): the first pass does not have it, and a caller that needs it is `assumed` and keeps its checks.
 - Inside a function body the invariant may be broken temporarily.
   - Example: `self.len = self.len + 1` followed by `self.items[..] = x`.
   - Locals and `&mut` parameters are visible only to that function, so this is sound (ADR-0015).

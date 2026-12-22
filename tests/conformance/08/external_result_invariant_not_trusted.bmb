@@ -1,0 +1,21 @@
+#[summary("a value an external function returns may break its type invariant")]
+mod m {
+    #[invariant(ok)]
+    struct Ix { i: usize }
+    spec fn ok(e: &Ix) -> bool { e.i < 2 }
+
+    #[effects(panic)]
+    #[external_body]
+    #[rationale(kind = boundary, "a wrong assumption")]
+    fn make(k: usize) -> Ix {
+        Ix { i: k }
+    }
+
+    #[effects(io, panic)]
+    #[uses(ok)]
+    fn main() -> () {
+        let a: [i64; 2] = [1, 2];
+        let e: Ix = make(5);
+        print_i64(a[e.i]);
+    }
+}

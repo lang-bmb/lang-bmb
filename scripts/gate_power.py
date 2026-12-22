@@ -598,6 +598,18 @@ MUTANTS = [
      '''    while let Some(f) = todo.pop() {''',
      '''    while let Some(f) = todo.pop().filter(|_| false) {''',
      "the callees of an assumed definition keep dropping checks: its false fact reaches them as a broken precondition"),
+    ("v-escape-result-valid", "unsound", V,
+     '''        if trusts_callee(&target) {
+            self.assume_valid(&result, &ret_ty);
+        }''',
+     '''        self.assume_valid(&result, &ret_ty);''',
+     "the type invariant of what an assumed or external function returns is a proved fact for its caller"),
+    ("v-escape-mut-valid", "unsound", V,
+     '''                if trusts_callee(&target) {
+                    self.assume_valid(&nv, &param_tys[i]);
+                }''',
+     '''                self.assume_valid(&nv, &param_tys[i]);''',
+     "the type invariant of what an assumed or external function leaves behind `&mut` is a proved fact for its caller"),
     ("v-escape-no-impls", "miscompile", V,
      '''        for c in t.calls.get(&f).into_iter().flatten().chain(through) {''',
      '''        for c in t.calls.get(&f).into_iter().flatten().chain(through.take(0)) {''',
