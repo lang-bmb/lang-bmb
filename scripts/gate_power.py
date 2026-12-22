@@ -617,7 +617,7 @@ MUTANTS = [
      "an FnMut closure knows what its captures held when it was made, which its calls change"),
     ("k-closure-not-untrusted", "incomplete", K,
      '''                add.extend(closures.cloned());''',
-     '''                add.extend(closures.cloned().take(0));''',
+     '''                add.extend(closures.take(0).cloned());''',
      "a closure whose proof needs an `assume` of its function is not proved again with it"),
     ("i-closure-key-without-owner", "unsound", I,
      '''        let paths: Vec<&str> = std::iter::once(path).chain(owners).collect();''',
