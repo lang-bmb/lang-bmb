@@ -422,7 +422,7 @@ mod mcp {
         let mut none: diag::Diags = diag::Diags { items: Vec::new(), aliases: Vec::new() };
         let blank: body::Checked = body::check_resolved(ast::Program { mods: Vec::new() }, &mut none);
         let mut idn: map::Idents = map::idents(&blank);
-        let mut pr: fmt::Printer = fmt::identity(blank.b.c.fns.clone(), blank.b.c.adts.clone(), blank.b.types.clone(), idn.traits.clone());
+        let mut pr: fmt::Printer = fmt::identity(blank.b.c.fns.clone(), blank.b.c.adts.clone(), blank.b.types.clone(), blank.b.const_uses.clone(), idn.traits.clone());
         let mut ix: map::Index = map::build(&blank, &source::SourceMap { files: Vec::new() }, &mut idn, &mut pr);
         let mut lines: u64 = 0;
         while lines < 18446744073709551615
@@ -977,7 +977,7 @@ mod mcp {
         }
         match &front.fe {
             None => { return Err(String::new()); },
-            Some(l) => { if l.diags.has_errors() { return Err(l.diags.to_jsonl(&l.sm)); } *idn = map::idents(&l.ck); *pr = fmt::identity(l.ck.b.c.fns.clone(), l.ck.b.c.adts.clone(), l.ck.b.types.clone(), idn.traits.clone()); *ix = map::build(&l.ck, &l.sm, idn, pr); },
+            Some(l) => { if l.diags.has_errors() { return Err(l.diags.to_jsonl(&l.sm)); } *idn = map::idents(&l.ck); *pr = fmt::identity(l.ck.b.c.fns.clone(), l.ck.b.c.adts.clone(), l.ck.b.types.clone(), l.ck.b.const_uses.clone(), idn.traits.clone()); *ix = map::build(&l.ck, &l.sm, idn, pr); },
         }
         front.indexed = true;
         front.indexes = front.indexes.saturating_add(1);

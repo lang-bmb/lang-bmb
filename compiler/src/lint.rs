@@ -1262,7 +1262,7 @@ fn w0905(path: &str, span: Span, what: &str) -> Diag {
 /// With `all` false, only rationales that carry no hash: `bmb fix` writes
 /// those (the tools fill the hash in, §1), and `--confirm` the others too.
 pub fn unconfirmed_rationales(p: &Program, t: &crate::verify::Tables, all: bool) -> Vec<Diag> {
-    let hashes = crate::escape::Hashes::new(p, &t.fns);
+    let hashes = crate::escape::Hashes::new(p, t);
     let mut out = Vec::new();
     for (path, _, f) in crate::check::defs_of(p, &t.fns) {
         // The library is not written (ADR-0092 §1).

@@ -1,0 +1,50 @@
+#[summary("What is proved of a const depends on its type: sums that fit u64 and not i64, a sum that wraps in u8, and consts whose values do not show their type (an empty variant, an array)")]
+mod kc {
+    const BIG: u64 = 9000000000000000000;
+    const FEW: [u64; 2] = [200, 100];
+    const NONE: Option<u64> = None;
+    const STEP: u64 = 200;
+
+    #[effects(pure)]
+    fn apart(k: u64) -> (r: u64)
+        requires k < 100,
+        ensures r == k + 1,
+    {
+        k + 1
+    }
+
+    #[effects(pure)]
+    fn first(a: &[i64]) -> (r: i64)
+        requires a.len() == 4,
+    {
+        if BIG + BIG < 5 {
+            a[9]
+        } else {
+            a[0]
+        }
+    }
+
+    #[effects(pure)]
+    fn none() -> (r: i64)
+        ensures r == 0,
+    {
+        match NONE {
+            None => 0,
+            Some(k) => if k > 0 { 1 } else { 2 },
+        }
+    }
+
+    #[effects(pure)]
+    fn sum() -> (r: i64)
+        ensures r == 400,
+    {
+        (FEW[0] + FEW[0]) as i64
+    }
+
+    #[effects(pure)]
+    fn wraps() -> (r: i64)
+        ensures r >= 0,
+    {
+        STEP.wrapping_add(STEP) as i64
+    }
+}

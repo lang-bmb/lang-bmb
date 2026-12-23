@@ -283,7 +283,7 @@ fn defs<'p>(p: &'p Program, t: &'p crate::verify::Tables, ids: &Ids) -> BTreeMap
             let id = ids.def(&path)?.id;
             let mut g = f.clone();
             g.name.name = String::new();
-            let contract = crate::fmt::caller_text(&g, &unit, &t.fns);
+            let contract = crate::fmt::caller_text(&g, &unit, t);
             Some((
                 path.clone(),
                 Def {

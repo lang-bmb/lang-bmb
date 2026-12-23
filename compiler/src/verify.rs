@@ -47,6 +47,9 @@ pub struct Tables {
     pub locals: BTreeMap<String, BTreeMap<String, TypeKind>>,
     /// Where each executable function frees its `Vec` values (ADR-0031 §2).
     pub moves: BTreeMap<String, crate::moves::MoveInfo>,
+    /// The type of the `const` at each reference to one, which the program
+    /// holds as its value (`consts::literal_tree`), by the reference's span.
+    pub const_types: BTreeMap<(u32, u32, u32), TypeKind>,
     /// The type arguments of every generic call, by the call's span.
     pub targs: BTreeMap<(u32, u32, u32), Vec<TypeKind>>,
     /// The `impl Trait for T` blocks (ADR-0046 §2), for `check::dispatch`.
@@ -260,6 +263,7 @@ impl Tables {
             names: self.names.clone(),
             passes: self.passes.clone(),
             at: self.at.clone(),
+            const_types: self.const_types.clone(),
             owners: self.owners.clone(),
             calls: self.calls.clone(),
             result_names: self.result_names.clone(),
@@ -337,6 +341,7 @@ impl Tables {
             names: self.names.clone(),
             passes: self.passes.clone(),
             at: self.at.clone(),
+            const_types: self.const_types.clone(),
             owners: self.owners.clone(),
             calls: self.calls.clone(),
             result_names: self.result_names.clone(),

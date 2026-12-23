@@ -1726,7 +1726,7 @@ mod lint_syntax {
     #[summary("W0911 for each call by path of a method that the normal form writes as a method call (stage0 method_calls, ADR-0051). The fix splices the receiver's and the arguments' own text, so their comments stay. source is the program as parsed")]
     #[effects(alloc)]
     fn method_calls(source: &ast::Program, ck: &body::Checked, files: &[lib::Input]) -> Vec<diag::Diag> {
-        let m: methodize::Methodized = methodize::methodize_spans(source, &ck.program, &ck.b.c.fns, &ck.b.c.adts, &ck.b.types);
+        let m: methodize::Methodized = methodize::methodize_spans(source, &ck.program, &ck.b.c.fns, &ck.b.c.adts, &ck.b.types, &ck.b.const_uses);
         let mut spans: table::Table<bool> = table::new::<bool>();
         for i in 0..m.spans.len()
             invariant 0 <= i && i <= m.spans.len(),
@@ -2163,9 +2163,9 @@ mod lint_syntax {
 
     #[summary("W1001 for each `#[rationale(..)]` of the program whose hash is not the one it is bound to (stage0 unconfirmed_rationales with all, ADR-0029 §3): what it speaks for changed since it was confirmed, or it never was. The fix writes the current hash. defs are the definitions with a body in walk order")]
     #[effects(alloc)]
-    fn unconfirmed_rationales(defs: &[codegen::Def], fns: &table::Table<types::FnSig>) -> Vec<diag::Diag> {
+    fn unconfirmed_rationales(defs: &[codegen::Def], fns: &table::Table<types::FnSig>, consts: &table::Table<body::ConstUse>) -> Vec<diag::Diag> {
         let hashes: escape::Hashes = escape::hashes(defs, fns);
-        let mut qp: fmt::Printer = fmt::qualifying(fns.clone(), "");
+        let mut qp: fmt::Printer = fmt::qualifying(fns.clone(), consts.clone(), "");
         let mut out: Vec<diag::Diag> = Vec::new();
         for i in 0..defs.len()
             invariant 0 <= i && i <= defs.len(),

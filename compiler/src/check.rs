@@ -360,6 +360,7 @@ pub fn check_resolved(mut p: Program, diags: &mut Diags) -> (Program, crate::ver
             tables.names = lowered.names.clone();
             tables.passes = lowered.passes.clone();
             tables.at = lowered.at.clone();
+            tables.const_types = uses.into_iter().map(|(at, (_, t))| (at, t)).collect();
             return (p, tables);
         }
         crate::ast::exprs_mut(&mut p, &mut |e| {
@@ -2342,6 +2343,7 @@ impl<'a> Checker<'a> {
             names: BTreeMap::new(),
             passes: Vec::new(),
             at: BTreeMap::new(),
+            const_types: BTreeMap::new(),
         }
     }
 

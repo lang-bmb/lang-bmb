@@ -20,7 +20,7 @@
 //! error. The checker gives a reference its type and the resolved program
 //! the value as a literal tree at the reference (`Checker::const_uses`,
 //! `literal_tree`), so later stages see literals of the `const`'s type,
-//! and a changed value changes the identity of every definition that reads
+//! and a changed value or type changes the identity of every definition that reads
 //! it.
 
 use std::collections::{BTreeMap, BTreeSet};

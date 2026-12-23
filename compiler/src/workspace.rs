@@ -333,8 +333,8 @@ fn remove_item(mods: &mut [Mod], def: &str, segs: &[&str]) -> Result<(), String>
 /// What a commit compares: each definition's own text, other definitions
 /// by path (`fmt::qualified_hashes`). A body edit reports that definition
 /// alone, though the identities of its referrers change too (ADR-0059).
-fn hashes(p: &Program, fns: &BTreeMap<String, check::FnSig>) -> BTreeMap<String, String> {
-    fmt::qualified_hashes(p, fns)
+fn hashes(p: &Program, t: &crate::verify::Tables) -> BTreeMap<String, String> {
+    fmt::qualified_hashes(p, t)
 }
 
 /// The identity of every definition, type and trait, by path (ADR-0059 §1).
@@ -973,7 +973,7 @@ fn before_state(
     let (full, mut d2) = crate::stdlib::with_std(program);
     let (resolved, t) = check::check_resolved(full.clone(), &mut d2);
     let ids = (!d2.has_errors()).then(|| identities(&resolved, &t));
-    (program_hashes(&full, &t.fns), ids)
+    (program_hashes(&full, &t), ids)
 }
 
 /// Checks the new program and reports what changed against `before`.
@@ -1003,7 +1003,7 @@ fn finish(
     // The normal form writes method calls by path as method calls
     // (ADR-0051); what changed is read from it.
     let normal = check::methodize(&program, &resolved, &tables);
-    let after = program_hashes(&normal, &tables.fns);
+    let after = program_hashes(&normal, &tables);
     let changed = after
         .iter()
         .filter(|(p, h)| before.get(*p) != Some(*h))
@@ -1027,11 +1027,8 @@ fn finish(
 
 /// `hashes` of the program's definitions, the library's left out: what a
 /// commit reports as changed.
-fn program_hashes(
-    p: &Program,
-    fns: &BTreeMap<String, crate::check::FnSig>,
-) -> BTreeMap<String, String> {
-    let mut h = hashes(p, fns);
+fn program_hashes(p: &Program, t: &crate::verify::Tables) -> BTreeMap<String, String> {
+    let mut h = hashes(p, t);
     h.retain(|path, _| !crate::stdlib::in_std(path));
     h
 }

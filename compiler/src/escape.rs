@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::*;
-use crate::check::FnSig;
 use crate::source::Span;
+use crate::verify::Tables;
 
 /// One `#[rationale(..)]`: where it is, its kind, and the hash it carries.
 pub struct Rationale {
@@ -38,28 +38,29 @@ impl DefEscapes {
 /// unconfirmed when the code it speaks for or a predicate it assumes
 /// changes, not when its own wording does. 16 hex digits of a SHA-256.
 pub struct Hashes<'p> {
-    fns: &'p BTreeMap<String, FnSig>,
+    t: &'p Tables,
     defs: BTreeMap<String, (String, &'p FnDef)>,
 }
 
 impl<'p> Hashes<'p> {
-    pub fn new(p: &'p Program, fns: &'p BTreeMap<String, FnSig>) -> Hashes<'p> {
-        let defs = crate::check::defs_of(p, fns)
+    pub fn new(p: &'p Program, t: &'p Tables) -> Hashes<'p> {
+        let defs = crate::check::defs_of(p, &t.fns)
             .into_iter()
             .map(|(path, unit, f)| (path, (unit, f)))
             .collect();
-        Hashes { fns, defs }
+        Hashes { t, defs }
     }
 
     /// The hash of the definition at `path`.
     pub fn of(&self, path: &str) -> Option<String> {
         let (unit, f) = self.defs.get(path)?;
-        let own = crate::fmt::qualified_text(f, unit, self.fns, true);
+        let own = crate::fmt::qualified_text(f, unit, self.t, true);
         let named: BTreeSet<&str> = own
             .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':'))
             .filter(|w| *w != path)
             .filter(|w| {
-                self.fns
+                self.t
+                    .fns
                     .get(*w)
                     .is_some_and(|s| s.kind == FnKind::Spec && !s.builtin)
             })
@@ -68,7 +69,7 @@ impl<'p> Hashes<'p> {
         for n in named {
             if let Some((u, g)) = self.defs.get(n) {
                 text.push_str(&format!("\n{n}\n"));
-                text.push_str(&crate::fmt::qualified_text(g, u, self.fns, true));
+                text.push_str(&crate::fmt::qualified_text(g, u, self.t, true));
             }
         }
         let h = crate::sha256::hex(text.as_bytes());

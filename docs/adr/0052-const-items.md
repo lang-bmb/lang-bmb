@@ -53,7 +53,7 @@ The ledger row "names" (DESIGN v1.2) already forbids immutable `static`, which d
 - Arrays, structs and slices become one `private unnamed_addr constant` global, read at the use sites. Used as a value it is copied; used as a slice the pointer and length are passed.
 
 ### 7. Map and tools
-- Map L0 shows the constant, and L1 shows its type and evaluated value. L2 gets an edge for each use of the constant. When the value changes, the proofs that use the constant are invalidated. This becomes part of the proof cache key.
+- Map L0 shows the constant, and L1 shows its type and evaluated value. L2 gets an edge for each use of the constant. When the value or the type changes, the proofs and the code that use the constant are invalidated: the texts that the identity, the proof key and the code key are made of write the value with its type (`(200: u64)`), because the value alone does not tell `200` of `u64` from `200` of `u8`.
 - The `const`/`static` hint of E0207 changes:
   - `const` is accepted.
   - Immutable `static` is rejected with E0244 and gets the machine replacement `static`→`const` (ledger "names").

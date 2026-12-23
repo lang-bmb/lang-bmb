@@ -1450,6 +1450,40 @@ fn a_spec_fn_made_recursive_elsewhere_reaches_its_readers() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// The type of a `const` that a body names, in one definition each: a sum
+/// stops fitting (`first`, whose index is then past the array, and `sum`),
+/// the type is of a value that does not show it (`none`), a sum wraps at
+/// another width (`wraps`, whose proof holds either way and whose code does
+/// not). With the cache the answer and the code are those without it, and
+/// what does not name the `const` is reused.
+#[test]
+fn the_type_of_a_const_reaches_its_readers() {
+    let base = fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/verify/pass/key_const.bmb"),
+    )
+    .unwrap();
+    let dir = tmp("const-type");
+    for (from, to, def, ok) in [
+        ("BIG: u64", "BIG: i64", "kc::first", false),
+        ("FEW: [u64; 2]", "FEW: [u8; 2]", "kc::sum", false),
+        ("NONE: Option<u64>", "NONE: Option<u8>", "kc::none", true),
+        ("STEP: u64", "STEP: u8", "kc::wraps", true),
+    ] {
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(base.matches(from).count(), 1, "{from}");
+        let edited = files(&base.replace(from, to));
+        let (_, before, _) = emit_cached(&files(&base), &dir, false);
+        assert!(before.is_some());
+        let (_, ir, stats) = emit_cached(&edited, &dir, false);
+        assert_eq!(set(&stats.encoded), set_of(&[def]), "{to}");
+        let (_, cold, _) = emit_cached(&edited, &tmp("const-type-cold"), false);
+        assert_eq!(ir, cold, "{to}");
+        assert_eq!(verify_cached(&edited, &dir).ok, ok, "{to}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(tmp("const-type-cold"));
+}
+
 /// A field added whose type holds an invariant gives every `&mut`
 /// boundary of the struct an obligation (E0823), also in a definition that
 /// does not read the field: its proof is not reused (ADR-0172). Found on

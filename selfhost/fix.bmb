@@ -141,7 +141,7 @@ mod fix {
         let low: lowered::Tables = lowered::tables(&fe.ck);
         let context: table::Table<Vec<String>> = encode_decls::default_contexts(&fe.ck.program, &low);
         ast::append::<diag::Diag>(&mut out, lint_syntax::default_uses(walked.as_slice(), &context, &fe.ck.b.c.fns, texts, trap));
-        let rs: Vec<diag::Diag> = lint_syntax::unconfirmed_rationales(walked.as_slice(), &fe.ck.b.c.fns);
+        let rs: Vec<diag::Diag> = lint_syntax::unconfirmed_rationales(walked.as_slice(), &fe.ck.b.c.fns, &fe.ck.b.const_uses);
         for i in 0..rs.len()
             invariant 0 <= i && i <= rs.len(),
         {

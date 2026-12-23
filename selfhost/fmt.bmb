@@ -13,7 +13,7 @@ mod fmt {
     enum Mode { Plain, Qualify, Collect, Identity, Number, Erase, Path }
 
     #[summary("What the printer uses to resolve names. In a print by path (Mode::Path) asked holds what the printer asked for, each once, in the order asked. Qualified and identity read the checker's tables (fns, adts, expression types types) and unit, the unit of the definition being printed. Identity additionally holds the full paths of traits traits, the reference texts refs (the key is the kind digit 0 definition·1 type·2 trait, a colon, the full path), the collected keys seen, and the slots of bound names (binders: from name to _k, labels: from label to _k). A binding name is unique within a function (E0303), so one table holds the whole definition")]
-    struct Names { mode: Mode, unit: String, fns: table::Table<types::FnSig>, adts: table::Table<types::Adt>, types: table::Table<ast::TypeKind>, traits: Vec<String>, refs: table::Table<RefRow>, seen: Vec<String>, binders: table::Table<String>, labels: table::Table<String>, next: usize, next_label: usize, named: table::Table<Vec<usize>>, unknown: bool, asked: Vec<String> }
+    struct Names { mode: Mode, unit: String, fns: table::Table<types::FnSig>, adts: table::Table<types::Adt>, types: table::Table<ast::TypeKind>, consts: table::Table<body::ConstUse>, traits: Vec<String>, refs: table::Table<RefRow>, seen: Vec<String>, binders: table::Table<String>, labels: table::Table<String>, next: usize, next_label: usize, named: table::Table<Vec<usize>>, unknown: bool, asked: Vec<String> }
 
     struct Printer { out: String, lens: Vec<LenName>, names: Names }
 
@@ -506,7 +506,7 @@ mod fmt {
             }
         }
 
-        #[summary("Prints e. Parenthesized if its precedence is lower than min")]
+        #[summary("Prints e. Parenthesized if its precedence is lower than min. The value of a const goes with its type in the texts keys and hashes are made of (names.consts, empty in the plain printer): the value alone does not tell 200 of u64 from 200 of u8, and what is proved of it does")]
         #[effects(alloc)]
         fn expr(self: &mut Printer, e: &ast::Expr, min: u8, f: usize) -> String
             decreases f,
@@ -515,6 +515,10 @@ mod fmt {
                 return String::new();
             }
             let s: String = self.expr_raw(e, f - 1);
+            match self.names.consts.find(body::span_key(e.span).as_str()) {
+                None => {},
+                Some(at) => { let ty: ast::TypeKind = self.names.consts.items[at].ty.clone(); let of: String = if self.is_id() { self.id_kind(&ty, 100000) } else { types::text(&ty) }; return types::cat5("(", s.as_str(), ": ", of.as_str(), ")"); },
+            }
             let p: u8 = prec(e);
             if p < min || p == 0 && min > 0 {
                 paren(s.as_str())
@@ -2360,8 +2364,8 @@ mod fmt {
 
     #[summary("Identity printer: holds the checker's tables and the full paths of traits. The unit and the reference texts are set at each print (names.unit, names.refs)")]
     #[effects(alloc)]
-    fn identity(fns: table::Table<types::FnSig>, adts: table::Table<types::Adt>, tys: table::Table<ast::TypeKind>, traits: Vec<String>) -> Printer {
-        Printer { out: String::new(), lens: Vec::new(), names: Names { mode: Mode::Identity, unit: String::new(), fns: fns, adts: adts, types: tys, traits: traits, refs: table::new::<RefRow>(), seen: Vec::new(), binders: table::new::<String>(), labels: table::new::<String>(), next: 0, next_label: 0, named: table::new::<Vec<usize>>(), unknown: false, asked: Vec::new() } }
+    fn identity(fns: table::Table<types::FnSig>, adts: table::Table<types::Adt>, tys: table::Table<ast::TypeKind>, consts: table::Table<body::ConstUse>, traits: Vec<String>) -> Printer {
+        Printer { out: String::new(), lens: Vec::new(), names: Names { mode: Mode::Identity, unit: String::new(), fns: fns, adts: adts, types: tys, consts: consts, traits: traits, refs: table::new::<RefRow>(), seen: Vec::new(), binders: table::new::<String>(), labels: table::new::<String>(), next: 0, next_label: 0, named: table::new::<Vec<usize>>(), unknown: false, asked: Vec::new() } }
     }
 
     #[summary("Head of the impl in which the function is checked and proved, empty text if none: the impl's type parameters and their bounds, then what precedes the path's last segment (the trait and type for a trait method or a trait impl function: the contract and refinement obligations hang on them)")]
@@ -2712,7 +2716,7 @@ mod fmt {
     #[summary("Printer that prints as written")]
     #[effects(alloc)]
     fn plain() -> Printer {
-        Printer { out: String::new(), lens: Vec::new(), names: Names { mode: Mode::Plain, unit: String::new(), fns: table::new::<types::FnSig>(), adts: table::new::<types::Adt>(), types: table::new::<ast::TypeKind>(), traits: Vec::new(), refs: table::new::<RefRow>(), seen: Vec::new(), binders: table::new::<String>(), labels: table::new::<String>(), next: 0, next_label: 0, named: table::new::<Vec<usize>>(), unknown: false, asked: Vec::new() } }
+        Printer { out: String::new(), lens: Vec::new(), names: Names { mode: Mode::Plain, unit: String::new(), fns: table::new::<types::FnSig>(), adts: table::new::<types::Adt>(), types: table::new::<ast::TypeKind>(), consts: table::new::<body::ConstUse>(), traits: Vec::new(), refs: table::new::<RefRow>(), seen: Vec::new(), binders: table::new::<String>(), labels: table::new::<String>(), next: 0, next_label: 0, named: table::new::<Vec<usize>>(), unknown: false, asked: Vec::new() } }
     }
 
     #[summary("Precedence of an expression. 0 is a form always parenthesized when nested (ADR-0019 §1)")]
@@ -2808,7 +2812,7 @@ mod fmt {
 
     #[summary("Qualified text of every definition with a body, in the order of body::defs_of (per unit, inner units first, then functions, functions of impl T, functions of trait impls, bodies of default methods)")]
     #[effects(alloc)]
-    fn qual_rows(p: &ast::Program, fns: &table::Table<types::FnSig>) -> Vec<QualRow> {
+    fn qual_rows(p: &ast::Program, fns: &table::Table<types::FnSig>, consts: &table::Table<body::ConstUse>) -> Vec<QualRow> {
         let mut by_span: table::Table<String> = table::new::<String>();
         let total: usize = fns.len();
         let mut n: usize = 0;
@@ -2822,7 +2826,7 @@ mod fmt {
             n = n + 1;
         }
         let heads: table::Table<String> = impl_heads(fns);
-        let mut pr: Printer = qualifying(fns.clone(), "");
+        let mut pr: Printer = qualifying(fns.clone(), consts.clone(), "");
         let mut out: Vec<QualRow> = Vec::new();
         let mut i: usize = 0;
         while i < p.mods.len()
@@ -2975,8 +2979,8 @@ mod fmt {
 
     #[summary("Printer that prints the definitions of unit unit qualified (ADR-0019 §2): other definitions by full path")]
     #[effects(alloc)]
-    fn qualifying(fns: table::Table<types::FnSig>, unit: &str) -> Printer {
-        Printer { out: String::new(), lens: Vec::new(), names: Names { mode: Mode::Qualify, unit: String::from(unit), fns: fns, adts: table::new::<types::Adt>(), types: table::new::<ast::TypeKind>(), traits: Vec::new(), refs: table::new::<RefRow>(), seen: Vec::new(), binders: table::new::<String>(), labels: table::new::<String>(), next: 0, next_label: 0, named: table::new::<Vec<usize>>(), unknown: false, asked: Vec::new() } }
+    fn qualifying(fns: table::Table<types::FnSig>, consts: table::Table<body::ConstUse>, unit: &str) -> Printer {
+        Printer { out: String::new(), lens: Vec::new(), names: Names { mode: Mode::Qualify, unit: String::from(unit), fns: fns, adts: table::new::<types::Adt>(), types: table::new::<ast::TypeKind>(), consts: consts, traits: Vec::new(), refs: table::new::<RefRow>(), seen: Vec::new(), binders: table::new::<String>(), labels: table::new::<String>(), next: 0, next_label: 0, named: table::new::<Vec<usize>>(), unknown: false, asked: Vec::new() } }
     }
 
     #[effects(pure)]

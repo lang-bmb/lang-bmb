@@ -358,7 +358,7 @@ mod lib {
         if diags.has_errors() {
             return Formatted { ok: false, text: diags.to_jsonl(&sm), files: Vec::new() };
         }
-        let normal: ast::Program = methodize::methodize(&fe.source, &fe.ck.program, &fe.ck.b.c.fns, &fe.ck.b.c.adts, &fe.ck.b.types);
+        let normal: ast::Program = methodize::methodize(&fe.source, &fe.ck.program, &fe.ck.b.c.fns, &fe.ck.b.c.adts, &fe.ck.b.types, &fe.ck.b.const_uses);
         let units: Vec<fmt::Unit> = fmt::format_units(&normal);
         let mut each: Vec<String> = Vec::new();
         for k in 0..files.len()
@@ -456,7 +456,7 @@ mod lib {
         let fns: table::Table<types::FnSig> = std::mem::replace(&mut fe.ck.b.c.fns, table::new::<types::FnSig>());
         let adts: table::Table<types::Adt> = std::mem::replace(&mut fe.ck.b.c.adts, table::new::<types::Adt>());
         let tys: table::Table<ast::TypeKind> = std::mem::replace(&mut fe.ck.b.types, table::new::<ast::TypeKind>());
-        let rows: Vec<identity::DefHash> = identity::hashes_of(&fe.ck.program, fns, adts, tys);
+        let rows: Vec<identity::DefHash> = identity::hashes_of(&fe.ck.program, fns, adts, tys, fe.ck.b.const_uses.clone());
         let mut out: String = String::new();
         for i in 0..rows.len()
             invariant 0 <= i && i <= rows.len(),
@@ -950,7 +950,7 @@ mod lib {
     #[summary("Text of dump texts: for each definition the qualified normal form and the surface the caller reads, then for each item the qualified hash")]
     #[effects(alloc)]
     fn push_texts(out: &mut String, ck: &body::Checked) -> () {
-        let rows: Vec<fmt::QualRow> = fmt::qual_rows(&ck.program, &ck.b.c.fns);
+        let rows: Vec<fmt::QualRow> = fmt::qual_rows(&ck.program, &ck.b.c.fns, &ck.b.const_uses);
         for i in 0..rows.len()
             invariant 0 <= i && i <= rows.len(),
         {

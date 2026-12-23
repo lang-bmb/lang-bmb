@@ -338,7 +338,7 @@ mod lint {
         }
         if types::has(select, "W0903") {
             let mut idn: map::Idents = map::idents(&fe.ck);
-            let mut pr: fmt::Printer = fmt::identity(fe.ck.b.c.fns.clone(), fe.ck.b.c.adts.clone(), fe.ck.b.types.clone(), idn.traits.clone());
+            let mut pr: fmt::Printer = fmt::identity(fe.ck.b.c.fns.clone(), fe.ck.b.c.adts.clone(), fe.ck.b.types.clone(), fe.ck.b.const_uses.clone(), idn.traits.clone());
             let ix: map::Index = map::build(&fe.ck, &sm, &mut idn, &mut pr);
             let mut callers: table::Table<Vec<String>> = table::new::<Vec<String>>();
             for e in 0..ix.edges.items.len()
@@ -457,7 +457,7 @@ mod lint {
             push_all(&mut out, lint_syntax::io_loop_cores(&fe.ck, &defs).as_slice());
         }
         if types::has(select, "W1001") {
-            push_all(&mut out, lint_syntax::unconfirmed_rationales(walked.as_slice(), &fe.ck.b.c.fns).as_slice());
+            push_all(&mut out, lint_syntax::unconfirmed_rationales(walked.as_slice(), &fe.ck.b.c.fns, &fe.ck.b.const_uses).as_slice());
         }
         if types::has(select, "W1002") {
             for i in 0..statuses.len()

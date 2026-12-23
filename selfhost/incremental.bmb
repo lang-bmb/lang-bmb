@@ -985,7 +985,7 @@ mod incremental {
             }
         }
         let heads: table::Table<String> = fmt::impl_heads(&ck.b.c.fns);
-        let mut pr: fmt::Printer = fmt::qualifying(ck.b.c.fns.clone(), "");
+        let mut pr: fmt::Printer = fmt::qualifying(ck.b.c.fns.clone(), ck.b.const_uses.clone(), "");
         let mut texts: table::Table<String> = table::new::<String>();
         let mut callers: table::Table<String> = table::new::<String>();
         let mut reads: table::Table<Vec<String>> = table::new::<Vec<String>>();
@@ -1245,7 +1245,7 @@ mod incremental {
         let rows: Vec<body::DefRow> = body::defs_of(&ck.program, &ck.b.c.fns);
         let mut w: identity::Walk = identity::Walk { blocks: Vec::new(), traits: Vec::new() };
         let ids: identity::Ids = identity::new(&ck.program, &ck.b.c.fns, &ck.b.c.adts, &mut w);
-        let mut printer: fmt::Printer = fmt::identity(ck.b.c.fns.clone(), ck.b.c.adts.clone(), ck.b.types.clone(), w.traits.clone());
+        let mut printer: fmt::Printer = fmt::identity(ck.b.c.fns.clone(), ck.b.c.adts.clone(), ck.b.types.clone(), ck.b.const_uses.clone(), w.traits.clone());
         let mut kinds: table::Table<ast::FnKind> = table::new::<ast::FnKind>();
         let mut paths: Vec<String> = Vec::new();
         for i in 0..rows.len()
@@ -2246,7 +2246,7 @@ mod incremental {
             }
         }
         let heads: table::Table<String> = fmt::impl_heads(&ck.b.c.fns);
-        let mut pr: fmt::Printer = fmt::qualifying(ck.b.c.fns.clone(), "");
+        let mut pr: fmt::Printer = fmt::qualifying(ck.b.c.fns.clone(), ck.b.const_uses.clone(), "");
         let mut texts: table::Table<String> = table::new::<String>();
         let mut callers: table::Table<String> = table::new::<String>();
         let mut memo: table::Table<Vec<String>> = table::new::<Vec<String>>();

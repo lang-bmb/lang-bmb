@@ -384,7 +384,7 @@ mod weaken {
         }
         let mut w: identity::Walk = identity::Walk { blocks: Vec::new(), traits: Vec::new() };
         let mut ids: identity::Ids = identity::new(&ck2.program, &ck2.b.c.fns, &ck2.b.c.adts, &mut w);
-        let mut pr: fmt::Printer = fmt::identity(ck2.b.c.fns.clone(), ck2.b.c.adts.clone(), ck2.b.types.clone(), w.traits.clone());
+        let mut pr: fmt::Printer = fmt::identity(ck2.b.c.fns.clone(), ck2.b.c.adts.clone(), ck2.b.types.clone(), ck2.b.const_uses.clone(), w.traits.clone());
         let rows: Vec<body::DefRow> = body::defs_of(&ck2.program, &ck2.b.c.fns);
         for r in 0..rows.len()
             invariant 0 <= r && r <= rows.len(),
@@ -430,10 +430,10 @@ mod weaken {
         }
         let mut ow: identity::Walk = identity::Walk { blocks: Vec::new(), traits: Vec::new() };
         let mut io: identity::Ids = identity::new(&fo.ck.program, &fo.ck.b.c.fns, &fo.ck.b.c.adts, &mut ow);
-        let mut opr: fmt::Printer = fmt::identity(fo.ck.b.c.fns.clone(), fo.ck.b.c.adts.clone(), fo.ck.b.types.clone(), ow.traits.clone());
+        let mut opr: fmt::Printer = fmt::identity(fo.ck.b.c.fns.clone(), fo.ck.b.c.adts.clone(), fo.ck.b.types.clone(), fo.ck.b.const_uses.clone(), ow.traits.clone());
         let mut nw: identity::Walk = identity::Walk { blocks: Vec::new(), traits: Vec::new() };
         let mut inw: identity::Ids = identity::new(&fnw.ck.program, &fnw.ck.b.c.fns, &fnw.ck.b.c.adts, &mut nw);
-        let mut npr: fmt::Printer = fmt::identity(fnw.ck.b.c.fns.clone(), fnw.ck.b.c.adts.clone(), fnw.ck.b.types.clone(), nw.traits.clone());
+        let mut npr: fmt::Printer = fmt::identity(fnw.ck.b.c.fns.clone(), fnw.ck.b.c.adts.clone(), fnw.ck.b.types.clone(), fnw.ck.b.const_uses.clone(), nw.traits.clone());
         let od: table::Table<Def> = defs(&fo.ck, &mut io, &mut opr);
         let nd: table::Table<Def> = defs(&fnw.ck, &mut inw, &mut npr);
         let pairs: Vec<Pair> = match_defs(&od, &nd, &body_ids(&fo.ck), &body_ids(&fnw.ck));
@@ -546,7 +546,7 @@ mod weaken {
         let mut out: table::Table<Def> = table::new::<Def>();
         let listed: Vec<codegen::Def> = lint::defs_of(ck);
         let heads: table::Table<String> = fmt::impl_heads(&ck.b.c.fns);
-        let mut qp: fmt::Printer = fmt::qualifying(ck.b.c.fns.clone(), "");
+        let mut qp: fmt::Printer = fmt::qualifying(ck.b.c.fns.clone(), ck.b.const_uses.clone(), "");
         for i in 0..listed.len()
             invariant 0 <= i && i <= listed.len(),
         {
@@ -1664,7 +1664,7 @@ mod weaken {
         let fc: lib::Front = lib::frontend(al.files.as_slice(), &mut csm, &mut cdg);
         let mut cw: identity::Walk = identity::Walk { blocks: Vec::new(), traits: Vec::new() };
         let mut ic: identity::Ids = identity::new(&fc.ck.program, &fc.ck.b.c.fns, &fc.ck.b.c.adts, &mut cw);
-        let mut cpr: fmt::Printer = fmt::identity(fc.ck.b.c.fns.clone(), fc.ck.b.c.adts.clone(), fc.ck.b.types.clone(), cw.traits.clone());
+        let mut cpr: fmt::Printer = fmt::identity(fc.ck.b.c.fns.clone(), fc.ck.b.c.adts.clone(), fc.ck.b.types.clone(), fc.ck.b.const_uses.clone(), cw.traits.clone());
         let ready: Option<String> = if cdg.has_errors() {
             let first: String = if cdg.items.len() > 0 {
                 types::cat3(cdg.items[0].code.as_str(), ": ", cdg.items[0].message.as_str())

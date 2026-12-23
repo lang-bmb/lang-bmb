@@ -288,7 +288,7 @@ mod query {
         if req.len() == 0 {
             return Answer { kind: 2, text: String::from("missing query name"), cache_error: cache_error, incr_error: incr_error };
         }
-        let mut qp: fmt::Printer = fmt::qualifying(ck.b.c.fns.clone(), "");
+        let mut qp: fmt::Printer = fmt::qualifying(ck.b.c.fns.clone(), ck.b.const_uses.clone(), "");
         match answer(&cx, ck, idn, pr, &mut qp, req[0].as_str(), args.as_slice()) {
             Ok(rows) => Answer { kind: 0, text: types::cat2(map::header().as_str(), rows.as_str()), cache_error: cache_error, incr_error: incr_error },
             Err(usage) => Answer { kind: 2, text: usage, cache_error: cache_error, incr_error: incr_error },
@@ -1025,7 +1025,7 @@ mod query {
             return Answer { kind: 1, text: diags.to_jsonl(&sm), cache_error: None, incr_error: None };
         }
         let mut idn: map::Idents = map::idents(&fe.ck);
-        let mut pr: fmt::Printer = fmt::identity(fe.ck.b.c.fns.clone(), fe.ck.b.c.adts.clone(), fe.ck.b.types.clone(), idn.traits.clone());
+        let mut pr: fmt::Printer = fmt::identity(fe.ck.b.c.fns.clone(), fe.ck.b.c.adts.clone(), fe.ck.b.types.clone(), fe.ck.b.const_uses.clone(), idn.traits.clone());
         let ix: map::Index = map::build(&fe.ck, &sm, &mut idn, &mut pr);
         asked(&fe.ck, &diags, &mut idn, &mut pr, ix, req, cache_dir, false)
     }

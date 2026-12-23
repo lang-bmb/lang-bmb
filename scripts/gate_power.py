@@ -44,6 +44,7 @@ VT, CT = "compiler/src/verify/text.rs", "compiler/src/codegen/text.rs"
 M = "compiler/src/map.rs"
 L = "compiler/src/lib.rs"
 I = "compiler/src/incremental.rs"
+F = "compiler/src/fmt.rs"
 
 # (id, class, file, old, new, what)
 MUTANTS = [
@@ -649,6 +650,14 @@ MUTANTS = [
      '''text += "recursive\\n";''',
      '''text += "";''',
      "a proof is reused after another body made a spec fn it reveals recursive: its query is another one"),
+    ("i-key-without-const-type", "unsound", F,
+     '''(Some(m), _) => m.t.const_types.get(&at).map(|t| m.ty(t)),''',
+     '''(Some(m), _) => m.t.const_types.get(&at).filter(|_| false).map(|t| m.ty(t)),''',
+     "a proof is reused after a const it reads got another type: `proved` with the cache, `failed` without it, and what is built reads past an array"),
+    ("i-code-key-without-const-type", "miscompile", F,
+     '''(_, Some((t, _))) => t.const_types.get(&at).map(crate::check::ty_str),''',
+     '''(_, Some((t, _))) => t.const_types.get(&at).filter(|_| false).map(crate::check::ty_str),''',
+     "code is reused after a const it reads got another type: a wrapping sum has the width of the old one"),
     ("v-escape-no-impls", "miscompile", V,
      '''        for c in t.calls.get(&f).into_iter().flatten().chain(through) {''',
      '''        for c in t.calls.get(&f).into_iter().flatten().chain(through.take(0)) {''',

@@ -253,7 +253,7 @@ mod workspace {
         if !d2.has_errors() {
             ids = Some(identities(&ck));
         }
-        Before { hashes: program_hashes(&full, &ck.b.c.fns), ids: ids }
+        Before { hashes: program_hashes(&full, &ck.b.c.fns, &ck.b.const_uses), ids: ids }
     }
 
     #[summary("Checks a copy of p with the library units it names (ADR-0092 §1): the program with its method calls resolved and its tables, or None when it does not check")]
@@ -384,8 +384,8 @@ mod workspace {
         if diagnostics.len() > 0 {
             return Planned { commit: Commit { ok: false, diagnostics: diagnostics, changed: Vec::new(), removed: Vec::new() }, units: None };
         }
-        let normal: ast::Program = methodize::methodize(&program, &ck.program, &ck.b.c.fns, &ck.b.c.adts, &ck.b.types);
-        let after: table::Table<String> = program_hashes(&normal, &ck.b.c.fns);
+        let normal: ast::Program = methodize::methodize(&program, &ck.program, &ck.b.c.fns, &ck.b.c.adts, &ck.b.types, &ck.b.const_uses);
+        let after: table::Table<String> = program_hashes(&normal, &ck.b.c.fns, &ck.b.const_uses);
         let mut changed: Vec<String> = Vec::new();
         let total: usize = after.len();
         for n in 0..total
@@ -447,7 +447,7 @@ mod workspace {
     fn identities(ck: &body::Checked) -> table::Table<String> {
         let mut w: identity::Walk = identity::Walk { blocks: Vec::new(), traits: Vec::new() };
         let mut ids: identity::Ids = identity::new(&ck.program, &ck.b.c.fns, &ck.b.c.adts, &mut w);
-        let mut pr: fmt::Printer = fmt::identity(ck.b.c.fns.clone(), ck.b.c.adts.clone(), ck.b.types.clone(), w.traits.clone());
+        let mut pr: fmt::Printer = fmt::identity(ck.b.c.fns.clone(), ck.b.c.adts.clone(), ck.b.types.clone(), ck.b.const_uses.clone(), w.traits.clone());
         let mut keys: Vec<String> = Vec::new();
         let total: usize = ids.ents.len();
         for n in 0..total
@@ -813,7 +813,7 @@ mod workspace {
         if diags.has_errors() {
             return Err(diags.to_jsonl(&sm));
         }
-        let normal: ast::Program = methodize::methodize(&fe.source, &fe.ck.program, &fe.ck.b.c.fns, &fe.ck.b.c.adts, &fe.ck.b.types);
+        let normal: ast::Program = methodize::methodize(&fe.source, &fe.ck.program, &fe.ck.b.c.fns, &fe.ck.b.c.adts, &fe.ck.b.types, &fe.ck.b.const_uses);
         let all: Vec<fmt::Unit> = fmt::format_units(&normal);
         let mut units: Vec<fmt::Unit> = Vec::new();
         for u in 0..all.len()
@@ -1120,8 +1120,8 @@ mod workspace {
 
     #[summary("The qualified hashes of the program's definitions, the library's left out: each definition's own text, other definitions by path. A body edit reports that definition alone, though the identities of its referrers change too (ADR-0059)")]
     #[effects(alloc)]
-    fn program_hashes(p: &ast::Program, fns: &table::Table<types::FnSig>) -> table::Table<String> {
-        let rows: Vec<fmt::QualRow> = fmt::qual_rows(p, fns);
+    fn program_hashes(p: &ast::Program, fns: &table::Table<types::FnSig>, consts: &table::Table<body::ConstUse>) -> table::Table<String> {
+        let rows: Vec<fmt::QualRow> = fmt::qual_rows(p, fns, consts);
         let all: table::Table<String> = fmt::qualified_hashes(p, rows.as_slice());
         let mut out: table::Table<String> = table::new::<String>();
         let total: usize = all.len();

@@ -2358,8 +2358,8 @@ impl Session {
                 .or_insert_with(|| {
                     let sig = sigs.get(f);
                     std::rc::Rc::new((
-                        crate::fmt::qualified_text_at(f, unit, &t.fns, sig, true),
-                        crate::fmt::caller_text_at(f, unit, &t.fns, sig),
+                        crate::fmt::qualified_text_at(f, unit, t, sig, true),
+                        crate::fmt::caller_text_at(f, unit, t, sig),
                     ))
                 })
                 .clone()

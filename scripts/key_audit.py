@@ -73,6 +73,10 @@ from, or a text and not the key (ADR-0175 decision 5):
            a spec fn `f` that calls it. A proof that reveals `f` reads
            `g` by its declaration, and the definition of a recursive spec
            fn has no ground instance under a bound variable (ADR-0075)
+  const    a `const` of an integer type, or of an array or `Option` of one,
+           gets another integer type, and an integer `const` the next
+           value: the program holds the value where the `const` is named,
+           and its type nowhere in the text
   impl     a trait gets one more impl: a copy of a struct under another
            name, with a copy of the struct's impl of the trait (a key that
            reads a method of the trait reads the functions that define it,
@@ -80,6 +84,12 @@ from, or a text and not the key (ADR-0175 decision 5):
   shadow   a definition is added that changes what a name means: the type
            of a trait impl gets the same functions as inherent ones, which
            a method call on a value of the type then names
+  enum     an enum's first two variants change places in its declaration,
+           and an integer payload gets another type
+  rule     a type loses its `#[invariant(..)]`: what a `&mut` boundary, a
+           parameter and a result of the type say of its values
+  requires an integer literal of a precondition its successor: a caller
+           proves it, and reads the callee by its caller surface
   defname  a definition gets another name, where it is declared and where
            it is named: the rows of its readers change and no key does, so
            every entry must still be found (the run is repeated without
@@ -96,7 +106,7 @@ programs are the groups of the second-solver check (scripts/cross_solver.py:
 corpus, seeds, lib), each of one file; `--per-file` bounds the edits of one
 file (default 24: up to half of them edits of types and
 contracts, the rest spread over the places inside spec fns), up to 12
-more of the kinds `held`, `shape`, `elem`, `owner` and `trigger`, which are few in a file and
+more of the kinds `held`, `shape`, `elem`, `owner`, `trigger` and `const`, which are few in a file and
 are not to be crowded out, and up to 2 of each kind of the second list.
 `--kinds` keeps the edits of the kinds named. Each group's line counts the
 audited edits by kind, and over its runs the definitions with unchanged rows
@@ -125,6 +135,9 @@ GROUPS = ["corpus", "seeds", "lib"]
 STRUCT = re.compile(r"^(\s*)struct (\w+)(<[^>]*>)? \{ (.*) \}$", re.M)
 INVARIANT = re.compile(r"#\[invariant\(\w+\)\]\s*\n\s*struct (\w+) ", re.M)
 SPEC = re.compile(r"^( +)spec fn \w+(?:<[^>\n]*>)?\(([^\n]*)\) -> [^\n]*\{\n(.*?)^\1\}$", re.M | re.S)
+REQUIRES = re.compile(r"^ +requires [^\n]*(?:\n +(?!ensures|decreases)[^\n{]*)*", re.M)
+ENUM = re.compile(r"^( *)enum (\w+)(<[^>]*>)? \{ (.*) \}$", re.M)
+RULE = re.compile(r"^ *#\[invariant\((\w+)\)\]\n", re.M)
 ENSURES = re.compile(r"^ +ensures [^\n]*(?:\n +[^\n{]*)*", re.M)
 INT = re.compile(r"(?<![\w.])(\d+)(?![\w.])")
 RETYPE = {"i64": "i32", "i32": "i64", "u8": "u16", "u16": "u32", "u32": "u64", "u64": "usize", "usize": "u64"}
@@ -133,9 +146,9 @@ RESHAPE = {"i8": "u64", "i16": "u64", "i32": "u64", "i64": "u64",
            "u8": "i8", "u16": "i8", "u32": "i8", "u64": "i8", "usize": "i8"}
 ARRAY = re.compile(r"^\[(.+); (\d+)\]$")
 # Kept beside the other edits of a file (`chosen`).
-EXTRA = ("held", "shape", "elem", "owner", "trigger")
+EXTRA = ("held", "shape", "elem", "owner", "trigger", "const")
 # The edits of rows (ADR-0175 decision 5): up to ROWS_EACH of each in a file.
-ROWS = ("cycle", "speccycle", "impl", "shadow", "defname", "decl")
+ROWS = ("cycle", "speccycle", "impl", "shadow", "enum", "rule", "requires", "defname", "decl")
 ROWS_EACH = 2
 # A function with its contract lines: indent, name, parameters, result, body.
 FN = re.compile(r"^( +)(?:spec )?fn (\w+)\(([^\n]*)\) -> ([^\n{]*?)(?: \{\n|\n(?:\1 +[^\n]*\n)*?\1\{\n)(.*?)^\1\}$", re.M | re.S)
@@ -144,6 +157,9 @@ SPEC_HEAD = re.compile(r"^( +)spec fn (\w+)(?:<[^>\n]*>)?\(([^\n]*?)\) -> ", re.
 # A spec fn, on one line or more: indent, name, generics, parameters, body.
 SPEC_WHOLE = re.compile(r"^( +)spec fn (\w+)(<[^>\n]*>)?\(([^\n]*?)\) -> [^\n{]*"
                         r"(?:\n[^\n{]*)*?\{( [^\n]* \}\n|\n.*?^\1\}\n)", re.M | re.S)
+# A const on one line: name, type, value.
+CONST = re.compile(r"^ +const (\w+): ([^=\n]+) = ([^;\n]+);$", re.M)
+INT_TYPE = re.compile(r"\b(?:[iu](?:8|16|32|64)|usize)\b")
 TRAIT_IMPL = re.compile(r"^( +)impl (\w+) for (\w+) \{\n(.*?)^\1\}\n", re.M | re.S)
 SCALAR = {"i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "bool"}
 
@@ -213,7 +229,24 @@ def row_edits(text):
             more = (c.start(5), c.start(5), f"{ind}if false {{\n{ind}    {stmt}\n{ind}}}\n")
             edited = applied(base + [more])
             out.append(("cycle", f"{c.group(2)} calls {a.group(2)}", edited, applied(base)))
-    out += spec_cycles(text)
+    out += spec_cycles(text) + const_edits(text)
+    for m in ENUM.finditer(text):
+        vs = fields(m.group(4))
+        if len(vs) >= 2:
+            out.append(("enum", f"{m.group(2)}: {vs[1].split('(')[0]} first",
+                        text[:m.start(4)] + ", ".join([vs[1], vs[0]] + vs[2:]) + text[m.end(4):]))
+        t = INT_TYPE.search(m.group(4))
+        if t:
+            at = m.start(4) + t.start()
+            to = "i64" if t.group(0) != "i64" else "i32"
+            out.append(("enum", f"{m.group(2)}: a payload is {to}", text[:at] + to + text[at + len(t.group(0)):]))
+    for m in RULE.finditer(text):
+        out.append(("rule", f"no {m.group(1)}", text[:m.start()] + text[m.end():]))
+    for m in REQUIRES.finditer(text):
+        for f in INT.finditer(m.group(0)):
+            at = m.start() + f.start(1)
+            out.append(("requires", f"literal {f.group(1)} at {at}",
+                        text[:at] + str(int(f.group(1)) + 1) + text[at + len(f.group(1)):]))
     # One more impl of a trait, and inherent functions of the methods' names.
     structs = {m.group(2): m for m in STRUCT.finditer(text) if not m.group(3)}
     for m in TRAIT_IMPL.finditer(text):
@@ -392,6 +425,22 @@ def edits(text):
             out.append(("owner", f"literal {f.group(1)} of {m.group(2)} at {at}",
                         text[:at] + str(int(f.group(1)) + 1) + text[at + len(f.group(1)):]))
     return out + trigger_edits(text) + row_edits(text)
+
+
+def const_edits(text):
+    """The edits `const`: the types first, each to one it does not name."""
+    types, values = [], []
+    for m in CONST.finditer(text):
+        t = INT_TYPE.search(m.group(2))
+        if t:
+            for to in ("u8", "i64", "u64"):
+                if to != t.group(0):
+                    at = m.start(2) + t.start()
+                    types.append(("const", f"{m.group(1)}: {to}", text[:at] + to + text[at + len(t.group(0)):]))
+        if re.fullmatch(r"\d+", m.group(3)):
+            values.append(("const", f"{m.group(1)} = {int(m.group(3)) + 1}",
+                           text[:m.start(3)] + str(int(m.group(3)) + 1) + text[m.end(3):]))
+    return types + values
 
 
 def spec_cycles(text):

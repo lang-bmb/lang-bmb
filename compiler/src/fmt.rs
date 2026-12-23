@@ -13,8 +13,8 @@ use crate::verify::Tables;
 /// How names are written: as in the source, fully qualified for the
 /// incremental keys, or without names for the identity hash.
 pub(crate) struct Printer<'a> {
-    /// `(known definitions, unit of the definition being printed)`.
-    qualify: Option<(&'a BTreeMap<String, FnSig>, String)>,
+    /// `(the checker's tables, unit of the definition being printed)`.
+    qualify: Option<(&'a Tables, String)>,
     /// The identity printer (ADR-0059 §1).
     id: Option<IdMode<'a>>,
     pub(crate) out: String,
@@ -387,9 +387,9 @@ impl<'a> Printer<'a> {
             // `f`, `T::f` (an `impl` function of the unit's type) and
             // `Trait::f` (a method of the unit's trait) are local, as the
             // checker resolves them.
-            Some((fns, unit)) if path.len() <= 2 => {
+            Some((t, unit)) if path.len() <= 2 => {
                 let local = format!("{unit}::{plain}");
-                match fns.get(&local) {
+                match t.fns.get(&local) {
                     Some(sig) if path.len() == 1 || sig.in_impl || sig.trait_of.is_some() => local,
                     _ => plain,
                 }
@@ -406,8 +406,8 @@ impl<'a> Printer<'a> {
             };
         }
         match &self.qualify {
-            Some((fns, unit)) => {
-                crate::check::uses_target(name, unit, fns).unwrap_or_else(|| name.to_string())
+            Some((t, unit)) => {
+                crate::check::uses_target(name, unit, &t.fns).unwrap_or_else(|| name.to_string())
             }
             _ => name.to_string(),
         }
@@ -1273,9 +1273,24 @@ impl<'a> Printer<'a> {
 
     // ---------- expressions (single line) ----------
 
+    /// The type of the `const` whose value `e` is (`Tables::const_types`), in
+    /// the texts keys and hashes are made of: the value alone does not tell
+    /// `200` of `u64` from `200` of `u8`, and what is proved of it does.
+    fn const_type(&self, e: &Expr) -> Option<String> {
+        let at = (e.span.file, e.span.lo, e.span.hi);
+        match (&self.id, &self.qualify) {
+            (Some(m), _) => m.t.const_types.get(&at).map(|t| m.ty(t)),
+            (_, Some((t, _))) => t.const_types.get(&at).map(crate::check::ty_str),
+            _ => None,
+        }
+    }
+
     /// Prints `e`, parenthesized if its precedence is below `min`.
     fn expr(&mut self, e: &Expr, min: u8) -> String {
         let s = self.expr_raw(e);
+        if let Some(t) = self.const_type(e) {
+            return format!("({s}: {t})");
+        }
         if prec(e) < min || (prec(e) == 0 && min > 0) {
             format!("({s})")
         } else {
@@ -1559,13 +1574,8 @@ pub struct DefHash {
 /// Qualified normal form of one definition: other definitions by full path
 /// (ADR-0019 §2). The incremental keys read it (ADR-0032); the identity
 /// hashes do not (ADR-0059).
-pub fn qualified_text(
-    f: &FnDef,
-    unit: &str,
-    fns: &BTreeMap<String, FnSig>,
-    with_body: bool,
-) -> String {
-    qualified_text_at(f, unit, fns, sig_at(fns, f), with_body)
+pub fn qualified_text(f: &FnDef, unit: &str, t: &Tables, with_body: bool) -> String {
+    qualified_text_at(f, unit, t, sig_at(&t.fns, f), with_body)
 }
 
 /// The signature of `f` among `fns`: the first, in path order, declared at
@@ -1600,12 +1610,12 @@ impl<'a> SigsBySpan<'a> {
 pub fn qualified_text_at(
     f: &FnDef,
     unit: &str,
-    fns: &BTreeMap<String, FnSig>,
+    t: &Tables,
     sig: Option<&FnSig>,
     with_body: bool,
 ) -> String {
     let mut pr = Printer {
-        qualify: Some((fns, unit.to_string())),
+        qualify: Some((t, unit.to_string())),
         id: None,
         out: String::new(),
         lens: BTreeMap::new(),
@@ -1669,11 +1679,11 @@ fn type_paths(p: &Program) -> Vec<String> {
 /// The qualified body hash of every definition and type declaration, by
 /// path: what changed in a definition's own text, other definitions named
 /// by path (ADR-0019 §2). A commit reports these (`workspace::Commit`).
-pub fn qualified_hashes(p: &Program, fns: &BTreeMap<String, FnSig>) -> BTreeMap<String, String> {
-    let mut out: BTreeMap<String, String> = crate::check::defs_of(p, fns)
+pub fn qualified_hashes(p: &Program, t: &Tables) -> BTreeMap<String, String> {
+    let mut out: BTreeMap<String, String> = crate::check::defs_of(p, &t.fns)
         .into_iter()
         .map(|(path, unit, f)| {
-            let body = crate::sha256::hex(qualified_text(f, &unit, fns, true).as_bytes());
+            let body = crate::sha256::hex(qualified_text(f, &unit, t, true).as_bytes());
             (path, body)
         })
         .collect();
@@ -1841,18 +1851,13 @@ fn ret_text(f: &FnDef, ret: &str) -> String {
 /// its qualified surface without `#[uses]`. A definition's `#[uses]` only
 /// reveals spec fn bodies in its own queries (`verify::uses_of`), so the
 /// incremental keys of its callers leave it out.
-pub fn caller_text(f: &FnDef, unit: &str, fns: &BTreeMap<String, FnSig>) -> String {
-    caller_text_at(f, unit, fns, sig_at(fns, f))
+pub fn caller_text(f: &FnDef, unit: &str, t: &Tables) -> String {
+    caller_text_at(f, unit, t, sig_at(&t.fns, f))
 }
 
 /// `caller_text` with the signature of `f` given (`sig_at`).
-pub fn caller_text_at(
-    f: &FnDef,
-    unit: &str,
-    fns: &BTreeMap<String, FnSig>,
-    sig: Option<&FnSig>,
-) -> String {
-    qualified_text_at(&without_uses(f), unit, fns, sig, false)
+pub fn caller_text_at(f: &FnDef, unit: &str, t: &Tables, sig: Option<&FnSig>) -> String {
+    qualified_text_at(&without_uses(f), unit, t, sig, false)
 }
 
 /// A copy of `f` without `#[uses]`, for the text of its surface (the

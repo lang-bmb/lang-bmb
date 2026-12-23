@@ -210,6 +210,31 @@
    "kind": "code added",
    "name": "E0517",
    "reason": "A bug fix: `#[trigger]` on a bound variable alone passed the check, and the solver then rejected the query (E0812 \"invalid function application\"). No program that proved before is rejected: such a quantifier ended in a solver error at its first use."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/consts.bmb",
+   "reason": "The identity of a definition that names a const now holds the const's type beside its value (`(200: u64)`): `bmb hash` alone changes, once; what is accepted, the diagnostics and the normal form are the same. The keys of proofs and code are made of that text, and without the type a proof and code were reused after the type changed."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/consts_data.bmb",
+   "reason": "The identity of a definition that names a const now holds the const's type beside its value (`(200: u64)`): `bmb hash` alone changes, once; what is accepted, the diagnostics and the normal form are the same. The keys of proofs and code are made of that text, and without the type a proof and code were reused after the type changed."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/ref_of_temporary.bmb",
+   "reason": "The identity of a definition that names a const now holds the const's type beside its value (`(200: u64)`): `bmb hash` alone changes, once; what is accepted, the diagnostics and the normal form are the same. The keys of proofs and code are made of that text, and without the type a proof and code were reused after the type changed."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/verify/fail/consts_data.bmb",
+   "reason": "The identity of a definition that names a const now holds the const's type beside its value (`(200: u64)`): `bmb hash` alone changes, once; what is accepted, the diagnostics and the normal form are the same. The keys of proofs and code are made of that text, and without the type a proof and code were reused after the type changed."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/verify/pass/key_const.bmb",
+   "reason": "The identity of a definition that names a const now holds the const's type beside its value (`(200: u64)`): `bmb hash` alone changes, once; what is accepted, the diagnostics and the normal form are the same. The keys of proofs and code are made of that text, and without the type a proof and code were reused after the type changed."
   }
  ],
  "programs": {
@@ -582,11 +607,11 @@
    "src": "17252cae016e42bc"
   },
   "tests/run/consts.bmb": {
-   "out": "1dd39fb0e1b8f9d6",
+   "out": "dfa2937880a498ae",
    "src": "020b6ecef1612fea"
   },
   "tests/run/consts_data.bmb": {
-   "out": "00e162d14040a424",
+   "out": "7c6a532f1cfa25eb",
    "src": "7bf25d520e688a9f"
   },
   "tests/run/conversions.bmb": {
@@ -762,7 +787,7 @@
    "src": "89a9d492a0f1e1ba"
   },
   "tests/run/ref_of_temporary.bmb": {
-   "out": "46d9acdc4e4d34b6",
+   "out": "cfb658e26d22352f",
    "src": "bb3f38fe52bb9ba2"
   },
   "tests/run/ref_result.bmb": {
@@ -954,7 +979,7 @@
    "src": "9c68e44fa074d56d"
   },
   "tests/verify/fail/consts_data.bmb": {
-   "out": "a9150edc600cf26d",
+   "out": "a82763db6e616636",
    "src": "ebcc718f74d12414"
   },
   "tests/verify/fail/contracts.bmb": {
@@ -1284,6 +1309,10 @@
   "tests/verify/pass/invariants.bmb": {
    "out": "434f9a04a805fae7",
    "src": "f186a783dcc0006e"
+  },
+  "tests/verify/pass/key_const.bmb": {
+   "out": "4e2a44562c4203a6",
+   "src": "652401154a329cff"
   },
   "tests/verify/pass/key_element_facts.bmb": {
    "out": "3625890f2b8e521c",

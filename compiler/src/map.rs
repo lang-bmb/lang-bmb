@@ -1308,7 +1308,7 @@ impl<'p> Model<'p> {
             false => {
                 let h = self
                     .rationale_hashes
-                    .get_or_init(|| crate::escape::Hashes::new(self.p, &self.t.fns));
+                    .get_or_init(|| crate::escape::Hashes::new(self.p, self.t));
                 match h.of(&d.path).and_then(|h| crate::escape::confirmed(&e, &h)) {
                     Some(true) => "confirmed",
                     _ => "unconfirmed",

@@ -124,8 +124,8 @@
         "selfhost/identity.bmb"
       ],
       "pin": {
-        "stage0": "344fc94d4b442ceb7b7f89c94c72912902b17ded81e9de1948674def593200d5",
-        "port": "f331c2bf1dbddb3f4d6f16cf0cabfbdb6c5309b9a3bdcc761a91c4c18304f091"
+        "stage0": "b8c3fb0883cdcc458b9b0143179c09a3e709885bc7a0bd6049d5eb9584478d37",
+        "port": "92abd661b7221a125fc943f950344c9aec3f675dd0713860cca54f542e9336cd"
       },
       "ledger": {
         "session_tokens": null,
@@ -181,8 +181,8 @@
         "selfhost/escape.bmb"
       ],
       "pin": {
-        "stage0": "3bab5b917d466d41064ed03825e5bf6099a7d0007962df236268c968464db54a",
-        "port": "6a2e05ad784404b335d11e8dd31f0c3833d287e3b3d9e1cdf16045bdf33293e6"
+        "stage0": "f6bc15df83bc8518a4b64dce203b481bee9d6f5cf7982c83b2b7fe35bd29246d",
+        "port": "e84ef032058cbbf65e369a26b392ea3339d5d07e847019302f952c0f4e354cfb"
       },
       "ledger": {
         "session_tokens": null,
@@ -254,8 +254,8 @@
         "selfhost/view.bmb"
       ],
       "pin": {
-        "stage0": "68e1003fb5484f03c02bf56d692710f42ea0e0c795554e0d959ad0ed0c23e31b",
-        "port": "2fef5f6d1f7ed377e84704d96a98482bbb79c3771d45931e24a61cb431ac3f24"
+        "stage0": "ec9dd2706c1b5317e2aad4d6394ca8fec51cfa66891d2a2408b590c88f1eb503",
+        "port": "3654952cd0b99a264f522198d7a65a1450d65b0f60e2652ac9f46b3910a4a27c"
       },
       "ledger": {
         "session_tokens": null,
@@ -309,7 +309,7 @@
         "selfhost/examples.bmb"
       ],
       "pin": {
-        "stage0": "da6a780a2a54ac0feb012e5954fe71cfa4ecd87344e022af0c5e344ee7fc1421",
+        "stage0": "4edfd6c5e9cc74a247de3aaf77e7abf1f8d6a2a99aa1ad4fe13b95ac959ec11a",
         "port": "aafe762764ef58e2781813cd893022881242974a4e18ae4809506b27bf6cf1c8"
       },
       "ledger": {
@@ -422,6 +422,13 @@
           "port_before": "41da0afe4b17dac8515d650277ca61253df96a4557d5c1178491add58cff71e0",
           "port_after": "41da0afe4b17dac8515d650277ca61253df96a4557d5c1178491add58cff71e0",
           "reason": "the port already ended the path at an operand of ? or an argument of push_str that does not finish; stage0 panicked there"
+        },
+        {
+          "stage0_before": "da6a780a2a54ac0feb012e5954fe71cfa4ecd87344e022af0c5e344ee7fc1421",
+          "stage0_after": "4edfd6c5e9cc74a247de3aaf77e7abf1f8d6a2a99aa1ad4fe13b95ac959ec11a",
+          "port_before": "aafe762764ef58e2781813cd893022881242974a4e18ae4809506b27bf6cf1c8",
+          "port_after": "aafe762764ef58e2781813cd893022881242974a4e18ae4809506b27bf6cf1c8",
+          "reason": "verify::Tables only carries the type of each const reference; the port has it in Body.const_uses, which its printers now take"
         }
       ]
     },
@@ -546,8 +553,8 @@
         "selfhost/incremental.bmb"
       ],
       "pin": {
-        "stage0": "5520ff477de241aa660d64b92a31074ce8bb3e1d9c469dd97bf8dfe39a32e38c",
-        "port": "721667bb9a6b79fe457e97b4eec5a2f140661226e864f771ee4ee9ab28acd112"
+        "stage0": "20b162a1798978361c1b66f5d73734bdc876262387d5df3e6d78392b1e16b9df",
+        "port": "c3b4b0cbedc5dec2e271c4039a8a1f2a1611b5f151fb2f9553ecd21e9194e709"
       },
       "ledger": {
         "session_tokens": null,
@@ -602,8 +609,8 @@
         "selfhost/lib.bmb"
       ],
       "pin": {
-        "stage0": "43896e88039f3e96216cb99b6d382537e907e3014be7662018e36f2ffd388592",
-        "port": "ff52a2e9c5dd227116915e9c9a75e1e56c8f85b016c5492e1979a104c757a0f0"
+        "stage0": "dc359f75394b193473af8f717b7507ce63aeff49fa1b2e4f1e4d6c806e364958",
+        "port": "68ed815fcdba378fa9f0f25d6603b8a518691423b2bbb47585d1c649e72d80f9"
       },
       "ledger": {
         "session_tokens": null,
@@ -657,8 +664,8 @@
         "selfhost/workspace.bmb"
       ],
       "pin": {
-        "stage0": "5a62fe248a38c9e4f09bbe5e34c3b66008ba6a0979554ab31fbb8d97ec7b9aac",
-        "port": "d3902d6a877e64f9791e3d1718e51810435de3c4de36cd8eedd80c5e061215cc"
+        "stage0": "532df320e7dc4adbf676889a5bf0849778aabee7e8f25ec88b050c7eaa5e0e8a",
+        "port": "aed29ff6ab8cd95226a8aaa1598f16b829448bfa8fa25a9aa022bc703c1cb84f"
       },
       "ledger": {
         "session_tokens": null,

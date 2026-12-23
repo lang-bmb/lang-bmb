@@ -1092,11 +1092,11 @@ pub fn dump_stage(stage: &str, files: &[(String, String)]) -> Result<String, Str
                     out.push_str(&format!(
                         "{{\"def\":{},\"text\":{},\"caller\":{}}}\n",
                         q(&path),
-                        q(&fmt::qualified_text(f, &unit, &t.fns, true)),
-                        q(&fmt::caller_text(f, &unit, &t.fns))
+                        q(&fmt::qualified_text(f, &unit, &t, true)),
+                        q(&fmt::caller_text(f, &unit, &t))
                     ));
                 }
-                for (path, h) in fmt::qualified_hashes(&r, &t.fns) {
+                for (path, h) in fmt::qualified_hashes(&r, &t) {
                     out.push_str(&format!("{{\"item\":{},\"hash\":\"{h}\"}}\n", q(&path)));
                 }
             }

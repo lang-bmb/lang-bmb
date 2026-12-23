@@ -95,8 +95,8 @@ mod methodize {
 
     #[summary("Identity hashes of the bodies of all definitions and type declarations, by path")]
     #[effects(alloc)]
-    fn body_hashes(p: &ast::Program, fns: &table::Table<types::FnSig>, adts: &table::Table<types::Adt>, tys: &table::Table<ast::TypeKind>) -> table::Table<String> {
-        let rows: Vec<identity::DefHash> = identity::hashes(p, fns, adts, tys);
+    fn body_hashes(p: &ast::Program, fns: &table::Table<types::FnSig>, adts: &table::Table<types::Adt>, tys: &table::Table<ast::TypeKind>, consts: &table::Table<body::ConstUse>) -> table::Table<String> {
+        let rows: Vec<identity::DefHash> = identity::hashes(p, fns, adts, tys, consts);
         let mut out: table::Table<String> = table::new::<String>();
         for i in 0..rows.len()
             invariant 0 <= i && i <= rows.len(),
@@ -254,17 +254,17 @@ mod methodize {
         }
     }
 
-    #[summary("Puts the method calls of program src into normal form. fns, adts, tys are the tables from checking src and resolved is src as resolved by the checker (body::check_resolved)")]
+    #[summary("Puts the method calls of program src into normal form. fns, adts, tys, consts are the tables from checking src and resolved is src as resolved by the checker (body::check_resolved)")]
     #[effects(alloc)]
-    fn methodize(src: &ast::Program, resolved: &ast::Program, fns: &table::Table<types::FnSig>, adts: &table::Table<types::Adt>, tys: &table::Table<ast::TypeKind>) -> ast::Program {
-        let m: Methodized = methodize_spans(src, resolved, fns, adts, tys);
+    fn methodize(src: &ast::Program, resolved: &ast::Program, fns: &table::Table<types::FnSig>, adts: &table::Table<types::Adt>, tys: &table::Table<ast::TypeKind>, consts: &table::Table<body::ConstUse>) -> ast::Program {
+        let m: Methodized = methodize_spans(src, resolved, fns, adts, tys, consts);
         m.program
     }
 
     #[summary("methodize and the positions of the calls it rewrote, as keys (body::span_key) in key order (stage0 methodize_spans)")]
     #[effects(alloc)]
-    fn methodize_spans(src: &ast::Program, resolved: &ast::Program, fns: &table::Table<types::FnSig>, adts: &table::Table<types::Adt>, tys: &table::Table<ast::TypeKind>) -> Methodized {
-        let want: table::Table<String> = body_hashes(resolved, fns, adts, tys);
+    fn methodize_spans(src: &ast::Program, resolved: &ast::Program, fns: &table::Table<types::FnSig>, adts: &table::Table<types::Adt>, tys: &table::Table<ast::TypeKind>, consts: &table::Table<body::ConstUse>) -> Methodized {
+        let want: table::Table<String> = body_hashes(resolved, fns, adts, tys, consts);
         let mut keep_calls: table::Table<bool> = table::new::<bool>();
         let mut keep_defs: table::Table<bool> = table::new::<bool>();
         let mut p: ast::Program = src.clone();
@@ -328,7 +328,7 @@ mod methodize {
                 }
             }
             if !d.has_errors() && keep_calls.len() == calls_before {
-                let got: table::Table<String> = body_hashes(&ck.program, &ck.b.c.fns, &ck.b.c.adts, &ck.b.types);
+                let got: table::Table<String> = body_hashes(&ck.program, &ck.b.c.fns, &ck.b.c.adts, &ck.b.types, &ck.b.const_uses);
                 let mut changed: table::Table<bool> = table::new::<bool>();
                 for n in 0..v.conv.items.len()
                     invariant 0 <= n && n <= v.conv.items.len(),
