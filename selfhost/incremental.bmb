@@ -28,7 +28,7 @@ mod incremental {
     struct Keyed { key: String, used: Vec<Mask>, marked: bool, rows: String }
 
     #[summary("What a proof key is computed from, for one program (stage0 Keyer, ADR-0164 decision 3): the items, the kind of each definition by path (definitions with a body and trait method declarations), the predicates of type invariants, the generic spec fns, the parameter leaves each spec fn reads, the structs every key reads whole (an enum, a struct with an invariant, a struct that reaches itself, and every type one of those names), the head of every key (solver, memory limit, header), by definition what its key reads of the definitions, and by the first member of each recursive component the order a key numbers its members that nothing reaches in (unreached_orders). The key of a definition is its bucket (every struct read by fields left as a mark), and under it the key with the fields an encoding read")]
-    struct Keyer { ids: identity::Ids, kinds: table::Table<ast::FnKind>, invariants: Vec<String>, generic: table::Table<bool>, leaves: table::Table<Vec<bool>>, whole: table::Table<bool>, valid: table::Table<encode_decls::Reached>, facts: table::Table<String>, shape: table::Table<usize>, fixed: String, ctxs: table::Table<Reads>, orders: table::Table<Vec<String>> }
+    struct Keyer { ids: identity::Ids, kinds: table::Table<ast::FnKind>, invariants: Vec<String>, generic: table::Table<bool>, leaves: table::Table<Vec<bool>>, whole: table::Table<bool>, valid: table::Table<encode_decls::Reached>, facts: table::Table<String>, triggers: table::Table<bool>, shape: table::Table<usize>, fixed: String, ctxs: table::Table<Reads>, orders: table::Table<Vec<String>> }
 
     #[summary("What a key computation is made with (keying): the keyer and the printer its texts are written by")]
     struct Keying { k: Keyer, pr: fmt::Printer }
@@ -1313,7 +1313,7 @@ mod incremental {
         let valid: table::Table<encode_decls::Reached> = valid_types(&pr.t, &whole);
         let facts: table::Table<String> = fact_lines(&pr.t, &whole);
         let shape: table::Table<usize> = shapes(&pr.t);
-        let mut k: Keyer = Keyer { ids: ids, kinds: kinds, invariants: invariants, generic: generic, leaves: leaves.clone(), whole: whole, valid: valid, facts: facts, shape: shape, fixed: fixed, ctxs: ctxs, orders: table::new::<Vec<String>>() };
+        let mut k: Keyer = Keyer { ids: ids, kinds: kinds, invariants: invariants, generic: generic, leaves: leaves.clone(), whole: whole, valid: valid, facts: facts, triggers: ck.b.trigger_fns.clone(), shape: shape, fixed: fixed, ctxs: ctxs, orders: table::new::<Vec<String>>() };
         let orders: table::Table<Vec<String>> = unreached_orders(&k, &mut printer);
         k.orders = orders;
         Keying { k: k, pr: printer }
@@ -3087,7 +3087,7 @@ mod incremental {
         Taken { branch: branch, how: 0, read: read, whole: false, fields: Vec::new(), masked: false }
     }
 
-    #[summary("The text a key reads of reference r read as tk says (stage0 Keyer::text), references written by pr's mode: by the key's numbers in a key, by path in a row. A struct left as a mark is `struct ?`; a struct's fields are struct_fields_text and the line of its validity; a trait method is method_read; any other item is read_text, a spec fn seen by its declaration with the leaves its SMT function takes; `? PATH` and a line feed for what the program does not hold")]
+    #[summary("The text a key reads of reference r read as tk says (stage0 Keyer::text), references written by pr's mode: by the key's numbers in a key, by path in a row. A struct left as a mark is `struct ?`; a struct's fields are struct_fields_text and the line of its validity; a trait method is method_read; any other item is read_text, a spec fn seen by its declaration with the leaves its SMT function takes, one read whole with a mark when a trigger of the program applies it (it then takes every leaf, ADR-0189); `? PATH` and a line feed for what the program does not hold")]
     #[effects(alloc)]
     fn taken_text(k: &Keyer, pr: &mut fmt::Printer, r: &str, tk: &Taken) -> String {
         if tk.how == 1 {
@@ -3121,6 +3121,9 @@ mod incremental {
                 None => {},
                 Some(l) => { return types::cat4(text.as_str(), "reads ", encode_spec::marks(k.leaves.items[l].as_slice()).as_str(), "\n"); },
             }
+        }
+        if tk.read == 0 && encode_terms::starts_at(r, 0, "0:") && k.triggers.has(p.as_str()) {
+            return types::cat2(text.as_str(), "reads all\n");
         }
         text
     }

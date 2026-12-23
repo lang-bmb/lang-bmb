@@ -29,7 +29,7 @@
 | (b) Every parameter keeps at least one leaf | No | needs no look at the rest of the program, but the leaf kept of a struct argument need not be the one that holds the bound variable |
 | **(c) A spec fn applied in a trigger keeps every parameter (this record)** | Yes | the pattern holds every leaf of every argument |
 
-- **What is given up.** The parameters of a spec fn's SMT function were a property of its text and the texts it reaches (ADR-0164). They now depend also on whether any trigger in the program applies it: adding the first trigger over a spec fn that does not read a parameter changes that function's declaration, and so the queries and proof keys of every definition that names it. The key stays right: it holds the declaration's text. Such spec fns are few (below).
+- **What is given up.** The parameters of a spec fn's SMT function were a property of its text and the texts it reaches (ADR-0164). They now depend also on whether any trigger in the program applies it: adding the first trigger over a spec fn that does not read a parameter changes that function's declaration, and so the queries and proof keys of every definition that names it. A key that reads such a spec fn by its declaration holds the declaration's text. One that reads it by its body (a revealed one, and a generic one always) did not say so, and a proof was reused after an edit elsewhere added the first trigger: with the cache a definition was `proved` that fails without it. Corrected on 2026-12-23: the row of a spec fn read by its body ends with a mark when a trigger of the program applies it. Such spec fns are few (below).
 
 ## Measured
 

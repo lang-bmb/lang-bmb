@@ -33,7 +33,9 @@
 //! queries read of it (`nameless_reads`): an executable callee's caller
 //! surface, a revealed `spec fn`'s body (by `#[uses]`, in the recursive
 //! component, or a type's invariant, and of a generic `spec fn` always:
-//! its instances take different leaves), any other `spec fn`'s declaration
+//! its instances take different leaves; with a mark when a `#[trigger]`
+//! anywhere applies it: it then takes every leaf, ADR-0189), any other
+//! `spec fn`'s declaration
 //! with the parameter leaves its SMT function takes (`verify::SpecDecls`:
 //! a query passes those leaves and no others, ADR-0164, so a hidden body
 //! that comes to read another field changes its callers' keys, ADR-0165), a
@@ -1719,6 +1721,9 @@ impl<'p> Keyer<'p> {
                 // passes exactly those.
                 match (read, self.leaf_reads.get(p)) {
                     (Read::Decl, Some(bits)) => format!("{text}reads {bits}\n"),
+                    // Its body tells which leaves it takes, unless a
+                    // trigger anywhere keeps them all (ADR-0189).
+                    (Read::Body, _) if self.t.trigger_fns.contains(p) => text + "reads all\n",
                     _ => text,
                 }
             }

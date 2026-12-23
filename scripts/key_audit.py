@@ -53,6 +53,11 @@ construction):
            `requires` or of its body before the closure becomes its
            successor: the closure's proof starts from what the function
            knows there (ADR-0053 section 4)
+  trigger  a new spec fn applies one of the file's inside a `#[trigger]`,
+           at a bound variable for its first integer parameter: the SMT
+           function of that spec fn then takes every parameter, read by its
+           body or not (ADR-0189), in every query of the program. The spec
+           fns with a parameter their body does not name come first
 
 and the edits that change a row of a key and no text the key was written
 from, or a text and not the key (ADR-0175 decision 5):
@@ -86,7 +91,7 @@ programs are the groups of the second-solver check (scripts/cross_solver.py:
 corpus, seeds, lib), each of one file; `--per-file` bounds the edits of one
 file (default 24: up to half of them edits of types and
 contracts, the rest spread over the places inside spec fns), up to 12
-more of the kinds `held`, `shape`, `elem` and `owner`, which are few in a file and
+more of the kinds `held`, `shape`, `elem`, `owner` and `trigger`, which are few in a file and
 are not to be crowded out, and up to 2 of each kind of the second list.
 `--kinds` keeps the edits of the kinds named. Each group's line counts the
 audited edits by kind, and over its runs the definitions with unchanged rows
@@ -123,7 +128,7 @@ RESHAPE = {"i8": "u64", "i16": "u64", "i32": "u64", "i64": "u64",
            "u8": "i8", "u16": "i8", "u32": "i8", "u64": "i8", "usize": "i8"}
 ARRAY = re.compile(r"^\[(.+); (\d+)\]$")
 # Kept beside the other edits of a file (`chosen`).
-EXTRA = ("held", "shape", "elem", "owner")
+EXTRA = ("held", "shape", "elem", "owner", "trigger")
 # The edits of rows (ADR-0175 decision 5): up to ROWS_EACH of each in a file.
 ROWS = ("cycle", "impl", "shadow", "defname", "decl")
 ROWS_EACH = 2
@@ -131,6 +136,9 @@ ROWS_EACH = 2
 FN = re.compile(r"^( +)(?:spec )?fn (\w+)\(([^\n]*)\) -> ([^\n{]*?)(?: \{\n|\n(?:\1 +[^\n]*\n)*?\1\{\n)(.*?)^\1\}$", re.M | re.S)
 CLOSURE = re.compile(r"\|\w+: [^|\n]*\| -> ")
 SPEC_HEAD = re.compile(r"^( +)spec fn (\w+)(?:<[^>\n]*>)?\(([^\n]*?)\) -> ", re.M)
+# A spec fn, on one line or more: indent, name, generics, parameters, body.
+SPEC_WHOLE = re.compile(r"^( +)spec fn (\w+)(<[^>\n]*>)?\(([^\n]*?)\) -> [^\n{]*"
+                        r"(?:\n[^\n{]*)*?\{( [^\n]* \}\n|\n.*?^\1\}\n)", re.M | re.S)
 TRAIT_IMPL = re.compile(r"^( +)impl (\w+) for (\w+) \{\n(.*?)^\1\}\n", re.M | re.S)
 SCALAR = {"i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "bool"}
 
@@ -377,7 +385,30 @@ def edits(text):
             at = m.end(4) + f.start(1)
             out.append(("owner", f"literal {f.group(1)} of {m.group(2)} at {at}",
                         text[:at] + str(int(f.group(1)) + 1) + text[at + len(f.group(1)):]))
-    return out + row_edits(text)
+    return out + trigger_edits(text) + row_edits(text)
+
+
+def trigger_edits(text):
+    """The edits `trigger`: at most two of a file."""
+    found = []
+    for m in SPEC_WHOLE.finditer(text):
+        ind, name, gen, inside, body = m.groups()
+        if unit_of(text, m.start(), ind) is None:
+            continue
+        ps = [[x.strip() for x in q.split(":", 1)] for q in fields(inside)]
+        at = next((k for k, q in enumerate(ps) if len(q) == 2 and q[1] in RESHAPE), None)
+        if at is None:
+            continue
+        unread = any(not re.search(rf"(?<![\w.]){re.escape(q[0])}(?!\w)", body) for q in ps)
+        generics = [g.split(":")[0].strip() for g in fields(gen[1:-1])] if gen else []
+        call = name + (f"::<{', '.join(generics)}>" if generics else "")
+        args = [q[0] for q in ps]
+        bound = ", ".join(args[:at] + ["zz_j"] + args[at + 1:])
+        more = (f"\n{ind}spec fn zz_trigger{gen or ''}({inside}) -> bool {{ "
+                f"forall|zz_j: {ps[at][1]}| #[trigger] {call}({bound}) == {call}({', '.join(args)}) }}\n")
+        found.append((not unread, ("trigger", name, text[:m.end()] + more + text[m.end():])))
+    found.sort(key=lambda x: x[0])
+    return [e for _, e in found[:2]]
 
 
 def spread(xs, n):

@@ -1344,6 +1344,86 @@ mod fr {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// The first `#[trigger]` over a spec fn, anywhere in the program, gives
+/// its SMT function every parameter (ADR-0189): a proof that took two
+/// applications for one, as they differ in a parameter the body does not
+/// read, is not reused. Each spec fn is read by its body: a revealed one,
+/// and a generic one no proof reveals, where the verdict changes too (what
+/// `hides` claims is true, and provable only while the two applications are
+/// one term: no program for the corpus, scripts/query_equiv.py).
+#[test]
+fn a_trigger_elsewhere_reaches_the_readers_of_a_body() {
+    const BASE: &str = r##"#[summary("Spec fns with a parameter their bodies do not read, read by a proof through their bodies: a trigger over one, anywhere, makes its applications take that parameter (ADR-0189), and the proof key says so")]
+mod kt {
+    struct A { x: i64 }
+
+    spec fn other(k: i64, n: i64) -> bool { k >= 0 }
+
+    spec fn shown(k: i64, n: i64) -> bool { k >= 0 }
+
+    spec fn generic<T>(x: &T, k: i64, n: i64) -> bool { k >= 0 }
+
+    spec fn each_shown(n: i64) -> bool {
+        forall|j: i64| j > n ==> (#[trigger] other(j, n) || shown(j, n))
+    }
+
+    spec fn each_generic(a: &A, n: i64) -> bool {
+        forall|j: i64| j > n ==> (#[trigger] other(n, j) || generic::<A>(a, j, n))
+    }
+
+    spec fn three(a: &A, k: i64) -> bool { generic::<A>(a, k, 3) }
+
+    spec fn four(a: &A, k: i64) -> bool { generic::<A>(a, k, 4) }
+
+    #[effects(pure)]
+    #[uses(shown)]
+    fn reveals(n: i64) -> (r: i64)
+        ensures shown(r, n),
+    {
+        1
+    }
+
+    // `generic` is not revealed: its two applications are one term.
+    #[effects(pure)]
+    fn hides(a: &A, k: i64) -> (r: i64)
+        requires three(a, k),
+        ensures four(a, r),
+    {
+        k
+    }
+}
+"##;
+    let dir = tmp("trigger");
+    let run = |text: &str| verify_cached(&files(text), &dir);
+    for (trigger, on, def, ok) in [
+        (
+            "#[trigger] other(j, n)",
+            "shown(j, n))",
+            "kt::reveals",
+            true,
+        ),
+        (
+            "#[trigger] other(n, j)",
+            "generic::<A>(a, j, n))",
+            "kt::hides",
+            false,
+        ),
+    ] {
+        assert!(BASE.contains(trigger) && BASE.contains(on), "{on}");
+        let edited = BASE
+            .replace(trigger, trigger.trim_start_matches("#[trigger] "))
+            .replace(on, &format!("#[trigger] {on}"));
+        assert!(run(BASE).ok);
+        let (_, stats) = audited(&files(&edited), &dir);
+        assert!(stats.audit_mismatches.is_empty(), "{on}: {stats:?}");
+        assert!(run(BASE).ok);
+        let out = run(&edited);
+        assert_eq!(out.ok, ok, "{on}: {}", out.output);
+        assert!(set(&out.incr.encoded).contains(def), "{on}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// A field added whose type holds an invariant gives every `&mut`
 /// boundary of the struct an obligation (E0823), also in a definition that
 /// does not read the field: its proof is not reused (ADR-0172). Found on

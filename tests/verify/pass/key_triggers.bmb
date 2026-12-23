@@ -1,0 +1,18 @@
+#[summary("A spec fn with a parameter its body does not read, revealed to a proof: a trigger over it, anywhere, makes its applications take that parameter (ADR-0189), and the proof key says so")]
+mod kt {
+    spec fn other(k: i64, n: i64) -> bool { k >= 0 }
+
+    spec fn shown(k: i64, n: i64) -> bool { k >= 0 }
+
+    spec fn each_shown(n: i64) -> bool {
+        forall|j: i64| j > n ==> (#[trigger] other(j, n) || shown(j, n))
+    }
+
+    #[effects(pure)]
+    #[uses(shown)]
+    fn reveals(n: i64) -> (r: i64)
+        ensures shown(r, n),
+    {
+        1
+    }
+}
