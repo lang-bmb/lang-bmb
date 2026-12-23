@@ -68,6 +68,11 @@ from, or a text and not the key (ADR-0175 decision 5):
            reads `c` by its caller surface). A recursive function needs a
            measure to check, so the program edited, and proved into the
            cache, is the file with `decreases 0` on the two functions
+  speccycle
+           the same for spec fns: the body of a spec fn `g` comes to call
+           a spec fn `f` that calls it. A proof that reveals `f` reads
+           `g` by its declaration, and the definition of a recursive spec
+           fn has no ground instance under a bound variable (ADR-0075)
   impl     a trait gets one more impl: a copy of a struct under another
            name, with a copy of the struct's impl of the trait (a key that
            reads a method of the trait reads the functions that define it,
@@ -130,7 +135,7 @@ ARRAY = re.compile(r"^\[(.+); (\d+)\]$")
 # Kept beside the other edits of a file (`chosen`).
 EXTRA = ("held", "shape", "elem", "owner", "trigger")
 # The edits of rows (ADR-0175 decision 5): up to ROWS_EACH of each in a file.
-ROWS = ("cycle", "impl", "shadow", "defname", "decl")
+ROWS = ("cycle", "speccycle", "impl", "shadow", "defname", "decl")
 ROWS_EACH = 2
 # A function with its contract lines: indent, name, parameters, result, body.
 FN = re.compile(r"^( +)(?:spec )?fn (\w+)\(([^\n]*)\) -> ([^\n{]*?)(?: \{\n|\n(?:\1 +[^\n]*\n)*?\1\{\n)(.*?)^\1\}$", re.M | re.S)
@@ -208,6 +213,7 @@ def row_edits(text):
             more = (c.start(5), c.start(5), f"{ind}if false {{\n{ind}    {stmt}\n{ind}}}\n")
             edited = applied(base + [more])
             out.append(("cycle", f"{c.group(2)} calls {a.group(2)}", edited, applied(base)))
+    out += spec_cycles(text)
     # One more impl of a trait, and inherent functions of the methods' names.
     structs = {m.group(2): m for m in STRUCT.finditer(text) if not m.group(3)}
     for m in TRAIT_IMPL.finditer(text):
@@ -386,6 +392,42 @@ def edits(text):
             out.append(("owner", f"literal {f.group(1)} of {m.group(2)} at {at}",
                         text[:at] + str(int(f.group(1)) + 1) + text[at + len(f.group(1)):]))
     return out + trigger_edits(text) + row_edits(text)
+
+
+def spec_cycles(text):
+    """The edits `speccycle`, each with the program its cache is made of."""
+    out = []
+    specs = [m for m in SPEC_WHOLE.finditer(text) if not m.group(3) and unit_of(text, m.start(), m.group(1)) is not None]
+
+    def parts(m):
+        """Its head without a brace, its result type, its measure and its body."""
+        head, body = text[m.start():m.start(5) - 1].rstrip(), m.group(5).strip()[:-1].strip()
+        ret = head[head.rindex(") -> ") + 5:].split("\n")[0].strip()
+        return head, ret, "" if "decreases " in head else f"\n{m.group(1)}    decreases 0,", body
+
+    def written(changes):
+        t = text
+        for m, body in sorted(changes, key=lambda c: -c[0].start()):
+            head, _, measure, _ = parts(m)
+            t = t[:m.start()] + f"{head}{measure}\n{m.group(1)}{{\n{m.group(1)}    {body}\n{m.group(1)}}}\n" + t[m.end():]
+        return t
+
+    def calls(m, name):
+        return re.search(rf"(?<![\w:.]){re.escape(name)}\(", m.group(5))
+
+    for f in specs:
+        params = [q.split(":", 1) for q in fields(f.group(4))]
+        if any(len(q) != 2 or q[1].strip() not in SCALAR for q in params):
+            continue
+        args = ", ".join("false" if q[1].strip() == "bool" else "0" for q in params)
+        for g in specs:
+            if g is f or not calls(f, g.group(2)) or calls(g, f.group(2)) or parts(f)[1] != parts(g)[1]:
+                continue
+            fb, gb = parts(f)[3], parts(g)[3]
+            more = f"if false {{ {f.group(2)}({args}) }} else {{ {gb} }}"
+            out.append(("speccycle", f"{g.group(2)} calls {f.group(2)}",
+                        written([(f, fb), (g, more)]), written([(f, fb), (g, gb)])))
+    return out
 
 
 def trigger_edits(text):

@@ -1297,6 +1297,10 @@
    "out": "b37686a62eb3214f",
    "src": "54ca3550ccafff15"
   },
+  "tests/verify/pass/key_recursion.bmb": {
+   "out": "1e85ab7af9cdf01b",
+   "src": "2b764107cac69df4"
+  },
   "tests/verify/pass/key_triggers.bmb": {
    "out": "30d815165f08f420",
    "src": "e47d3abd5056f6a6"

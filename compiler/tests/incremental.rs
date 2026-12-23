@@ -1424,6 +1424,32 @@ mod kt {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// The body of a spec fn `g` comes to call `f`, which calls `g`: `f` is
+/// recursive by an edit of another body, and its definition has no ground
+/// instance under a bound variable any more (ADR-0075). A proof that reveals
+/// `f` is not reused; one that reads neither is.
+#[test]
+fn a_spec_fn_made_recursive_elsewhere_reaches_its_readers() {
+    let base = fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/verify/pass/key_recursion.bmb"),
+    )
+    .unwrap();
+    let dir = tmp("recursion");
+    let (from, to) = ("{ n + k }", "{ if n <= 0 { n + k } else { f(n - 1, k) } }");
+    assert_eq!(base.matches(from).count(), 1);
+    let edited = base.replace(from, to);
+    let run = |text: &str| verify_cached(&files(text), &dir);
+    assert!(run(&base).ok);
+    let (_, stats) = audited(&files(&edited), &dir);
+    assert!(stats.audit_mismatches.is_empty(), "{stats:?}");
+    assert!(run(&base).ok);
+    let out = run(&edited);
+    assert!(out.ok, "{}", out.output);
+    assert!(set(&out.incr.encoded).contains("kr::reveals"));
+    assert!(!set(&out.incr.encoded).contains("kr::apart"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// A field added whose type holds an invariant gives every `&mut`
 /// boundary of the struct an obligation (E0823), also in a definition that
 /// does not read the field: its proof is not reused (ADR-0172). Found on

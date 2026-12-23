@@ -546,8 +546,8 @@
         "selfhost/incremental.bmb"
       ],
       "pin": {
-        "stage0": "a157d77ab2524ccf10b9ec67aeb1048ac6eb47b069ba763ffd21cd9ed8881a16",
-        "port": "e9ab7c64a6e4757de806e066a48aed5e5bd0b2ac84c83594d1ddcf64aeaae0f8"
+        "stage0": "5520ff477de241aa660d64b92a31074ce8bb3e1d9c469dd97bf8dfe39a32e38c",
+        "port": "721667bb9a6b79fe457e97b4eec5a2f140661226e864f771ee4ee9ab28acd112"
       },
       "ledger": {
         "session_tokens": null,

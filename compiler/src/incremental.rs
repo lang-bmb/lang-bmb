@@ -33,7 +33,8 @@
 //! queries read of it (`nameless_reads`): an executable callee's caller
 //! surface, a revealed `spec fn`'s body (by `#[uses]`, in the recursive
 //! component, or a type's invariant, and of a generic `spec fn` always:
-//! its instances take different leaves; with a mark when a `#[trigger]`
+//! its instances take different leaves; with a mark when it is recursive,
+//! which another body can make it, and one when a `#[trigger]`
 //! anywhere applies it: it then takes every leaf, ADR-0189), any other
 //! `spec fn`'s declaration
 //! with the parameter leaves its SMT function takes (`verify::SpecDecls`:
@@ -1715,7 +1716,12 @@ impl<'p> Keyer<'p> {
         use crate::identity::Read;
         match (r, how) {
             (Ref::Item(Key::Def(p)), How::Def(read)) => {
-                let text = self.def_text(p, res, *read);
+                let mut text = self.def_text(p, res, *read);
+                // Another body can make it recursive: its definition then
+                // has no instance under a bound variable (ADR-0075).
+                if *read == Read::Body && self.t.recursive.contains_key(p) {
+                    text += "recursive\n";
+                }
                 // Seen by name only, its SMT function still takes the
                 // leaves its hidden value reads: a query of the definition
                 // passes exactly those.

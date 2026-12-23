@@ -1,0 +1,32 @@
+#[summary("A revealed spec fn that an edit of another body makes recursive: the query of a proof with a bit operation holds its definition's instance under the bound variable only while it is not (ADR-0075), and the proof key says so")]
+mod kr {
+    spec fn g(n: i64, k: i64) -> i64
+        decreases n,
+    { n + k }
+
+    spec fn f(n: i64, k: i64) -> i64
+        decreases n,
+    { if n <= 0 { 0 } else { g(n - 1, k) } }
+
+    spec fn zeros(n: i64, m: i64) -> bool {
+        forall|k: i64| 0 <= k && k < m ==> #[trigger] f(n, k) == 0
+    }
+
+    spec fn mixed(r: u64, x: u64, y: u64) -> bool { r == (x ^ y) }
+
+    #[effects(pure)]
+    #[uses(f)]
+    fn reveals(n: i64, m: i64, x: u64, y: u64) -> (r: u64)
+        requires n <= 0,
+        ensures mixed(r, x, y), zeros(n, m),
+    {
+        x ^ y
+    }
+
+    #[effects(pure)]
+    fn apart(x: u64, y: u64) -> (r: u64)
+        ensures mixed(r, x, y),
+    {
+        x ^ y
+    }
+}
