@@ -1,0 +1,48 @@
+#[summary("Generic types and functions of two parameters whose instances differ by the order of the arguments alone, so that a change of the declared order changes the code of every use. scripts/key_audit.py edits the orders")]
+mod orders {
+    enum Either<L: Copy, R: Copy> { Left(L), Right(R) }
+
+    struct Slot<K: Copy, V: Copy> { key: K, val: V }
+
+    struct Span<A: Copy, B: Copy> { from: A, len: B }
+
+    enum Step<S: Copy, E: Copy> { Next(S, E), Stop(E) }
+
+    #[effects(pure)]
+    fn left(e: Either<u8, i8>) -> i64 {
+        match e {
+            Either::Left(x) => x as i64,
+            Either::Right(z) => z as i64 - 1000,
+        }
+    }
+
+    #[effects(io)]
+    fn main() -> () {
+        let a: Slot<u16, i16> = Slot { key: 100, val: 7 };
+        print_i64(slot(&a));
+        let b: Span<i32, u8> = Span { from: 90, len: 3 };
+        print_i64(span(&b));
+        print_i64(left(Either::Left(12)));
+        print_i64(left(Either::Right(12)));
+        print_i64(step(Step::Next(9, 4)));
+        print_i64(step(Step::Stop(8)));
+    }
+
+    #[effects(pure)]
+    fn slot(s: &Slot<u16, i16>) -> i64 {
+        s.key as i64 / 2 + s.val as i64
+    }
+
+    #[effects(pure)]
+    fn span(s: &Span<i32, u8>) -> i64 {
+        s.from as i64 / 2 + s.len as i64
+    }
+
+    #[effects(pure)]
+    fn step(s: Step<i16, u32>) -> i64 {
+        match s {
+            Step::Next(a, b) => a as i64 / 3 + b as i64,
+            Step::Stop(b) => b as i64,
+        }
+    }
+}

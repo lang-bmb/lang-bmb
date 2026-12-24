@@ -1,0 +1,52 @@
+#[summary("Closures that capture locals of several integer types, read as a value, through a comparison, as an index and beside a parameter: the closure's code depends on the type of a local its text does not give. scripts/key_audit.py edits the types")]
+mod cap {
+    #[effects(pure)]
+    fn apply<F: Fn(i64) -> i64>(f: F, x: i64) -> i64
+        requires f.requires(x),
+    {
+        f(x)
+    }
+
+    #[effects(pure)]
+    fn at(x: i64) -> i64 {
+        let i: u8 = 2;
+        let xs: [i64; 4] = [10, 20, 30, 40];
+        apply::<_>(move |y: i64| -> i64 requires i < 4, { xs[i as usize] / 2 }, x)
+    }
+
+    #[effects(pure)]
+    fn less(x: i64) -> i64 {
+        let low: i8 = 3;
+        let high: i16 = 90;
+        apply::<_>(move |y: i64| -> i64 { if low > 0 && high > 50 { y } else { 0 } }, x)
+    }
+
+    #[effects(io)]
+    fn main() -> () {
+        print_i64(at(1));
+        print_i64(less(5));
+        print_i64(shifted(1));
+        print_i64(twice(1));
+        print_i64(wide(1));
+    }
+
+    #[effects(pure)]
+    fn shifted(x: i64) -> i64 {
+        let k: u32 = 17;
+        apply::<_>(move |y: i64| -> i64 { k as i64 / 4 }, x)
+    }
+
+    #[effects(pure)]
+    fn twice(x: i64) -> i64 {
+        let a: i32 = 60;
+        let once: i64 = apply::<_>(move |y: i64| -> i64 { a as i64 / 7 }, x);
+        apply::<_>(move |y: i64| -> i64 { a as i64 / 5 }, once)
+    }
+
+    #[effects(pure)]
+    fn wide(x: i64) -> i64 {
+        let w: u16 = 200;
+        let z: usize = 9;
+        apply::<_>(move |y: i64| -> i64 { if z > 8 { w as i64 / 3 } else { y } }, x)
+    }
+}

@@ -1,0 +1,64 @@
+#[summary("Generic functions of two parameters called with type arguments written out, two of them over the same types in the other order, and a generic type held by another. scripts/key_audit.py edits the orders")]
+mod calls {
+    struct Both<A: Copy, B: Copy> { one: A, two: B }
+
+    struct Nest<P: Copy, Q: Copy> { inner: Both<Q, P>, tag: P }
+
+    #[effects(pure)]
+    fn both<A: Copy, B: Copy>(a: A, b: B) -> Both<A, B> {
+        Both { one: a, two: b }
+    }
+
+    #[effects(pure)]
+    fn first<A: Copy, B: Copy>(a: A, b: &[B]) -> A {
+        if b.len() > 1 {
+            a
+        } else {
+            a
+        }
+    }
+
+    #[effects(pure)]
+    fn flip<A: Copy, B: Copy>(p: Both<A, B>) -> Both<B, A> {
+        both::<B, A>(p.two, p.one)
+    }
+
+    #[effects(pure)]
+    fn lens<A: Copy, B: Copy>(a: &[A], b: &[B]) -> bool {
+        a.len() < b.len()
+    }
+
+    #[effects(io)]
+    fn main() -> () {
+        let p: Both<i64, i64> = flip::<i64, i64>(both::<i64, i64>(3, 4));
+        print_i64(p.one);
+        print_i64(p.two);
+        let n: Nest<u8, u8> = nest::<u8, u8>(5, 6);
+        print_i64(n.inner.one as i64);
+        print_i64(n.inner.two as i64);
+        print_i64(n.tag as i64);
+        let xs: [u64; 2] = [1, 2];
+        print_u64(second::<u64, u64>(&xs, 8, 1));
+        print_u64(first::<u64, u64>(9, &xs));
+        let ys: [u64; 3] = [1, 2, 3];
+        if lens::<u64, u64>(&xs, &ys) {
+            print_i64(1);
+        } else {
+            print_i64(0);
+        }
+    }
+
+    #[effects(pure)]
+    fn nest<P: Copy, Q: Copy>(p: P, q: Q) -> Nest<P, Q> {
+        Nest { inner: both::<Q, P>(q, p), tag: p }
+    }
+
+    #[effects(pure)]
+    fn second<A: Copy, B: Copy>(a: &[A], b: B, i: usize) -> B {
+        if i < a.len() {
+            b
+        } else {
+            b
+        }
+    }
+}

@@ -130,6 +130,23 @@ def test_the_key_audit_asks_for_every_table_of_the_checker():
         del key_audit.UNREAD["targs"]
 
 
+def test_the_key_audit_names_a_key_that_stayed():
+    """A definition reused under the key it had, of which a row it reads
+    changed: of the proof not for a rename, of the code for one too."""
+    before = {("I", "m::f"): "a", ("P", "m::f"): "b", ("P", "m::g"): "c", ("I", "m::g"): "d"}
+    after = dict(before) | {("P", "m::g"): "e"}
+    changed = {"types": ["m::f", "m::g"], "unfolds": ["m::f"], "const_reads": ["m::f"], "adts": []}
+    both = {"code of m::f": ["types"], "proof of m::f": ["types", "unfolds"], "code of m::g": ["types"]}
+    assert key_audit.missed("spec", before, after, changed) == both
+    ran = {"reused": ["m::f", "m::g"], "ir_reused": ["m::g"]}
+    del both["code of m::f"]
+    assert key_audit.missed("spec", before, after, changed, ran) == both
+    assert key_audit.missed("rename", before, after, changed, ran) == {"code of m::g": ["types"]}
+    assert key_audit.missed("spec", before, after, {"const_reads": ["m::f"]}) == {}
+    tables = (key_audit.ROOT / "tests" / "tools" / "check_tables.rs").read_text()
+    assert all(f'"{x}"' in tables for x in key_audit.CODE_READS + key_audit.PROOF_READS)
+
+
 def test_the_nightly_workflow_runs_every_nightly_case():
     """.github/workflows/nightly.yml runs tests/port/nightly/cases.json every
     night as one job per part, and the parts hold every case once: the set

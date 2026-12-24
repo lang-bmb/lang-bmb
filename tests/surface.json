@@ -598,6 +598,10 @@
    "out": "8a7c97cd1f0f3789",
    "src": "3ee1240bcb65f090"
   },
+  "tests/run/captures.bmb": {
+   "out": "5faf80ce54202ed6",
+   "src": "8bcfb0ab43d7c9d4"
+  },
   "tests/run/clone_values.bmb": {
    "out": "0f1d7873dfdfd378",
    "src": "7e839be295d722f9"
@@ -670,6 +674,10 @@
    "out": "7f9cf4801b2e2353",
    "src": "ee2b222c6d7fa502"
   },
+  "tests/run/generic_calls.bmb": {
+   "out": "71fcdb4e45347f3a",
+   "src": "9500273bd2925c53"
+  },
   "tests/run/generic_moves.bmb": {
    "out": "f4dfe09ad96f536e",
    "src": "d91ab4d4b808e4d9"
@@ -681,6 +689,10 @@
   "tests/run/generic_mut_vec.bmb": {
    "out": "c6dd86563f8790e6",
    "src": "b0406d119d80f408"
+  },
+  "tests/run/generic_orders.bmb": {
+   "out": "b88e3913be2eb103",
+   "src": "c66f3babd09601c8"
   },
   "tests/run/generic_ref_array.bmb": {
    "out": "f36afe6821e0bb1e",
@@ -893,6 +905,10 @@
   "tests/run/trait_defaults.bmb": {
    "out": "7793a091deec213e",
    "src": "300083d76258d113"
+  },
+  "tests/run/trait_own.bmb": {
+   "out": "14515f9a010f69d4",
+   "src": "5ccdb67ea5e3ec16"
   },
   "tests/run/traits.bmb": {
    "out": "ff57e7b38d195df6",

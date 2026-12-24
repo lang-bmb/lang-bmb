@@ -364,6 +364,7 @@ tests/run/boxes.bmb
 tests/run/branch_drops.bmb
 tests/run/bytes.bmb
 tests/run/calc.bmb
+tests/run/captures.bmb
 tests/run/clone_values.bmb
 tests/run/code_keys.bmb
 tests/run/collatz.bmb
@@ -382,9 +383,11 @@ tests/run/fn_nested.bmb
 tests/run/fn_values.bmb
 tests/run/forest.bmb
 tests/run/generic_array_literal.bmb
+tests/run/generic_calls.bmb
 tests/run/generic_moves.bmb
 tests/run/generic_mut_array.bmb
 tests/run/generic_mut_vec.bmb
+tests/run/generic_orders.bmb
 tests/run/generic_ref_array.bmb
 tests/run/generic_stack.bmb
 tests/run/generic_vecs.bmb
@@ -438,6 +441,7 @@ tests/run/swap.bmb
 tests/run/text_keys.bmb
 tests/run/trait_contracts.bmb
 tests/run/trait_defaults.bmb
+tests/run/trait_own.bmb
 tests/run/traits.bmb
 tests/run/tries.bmb
 tests/run/unit_locals.bmb

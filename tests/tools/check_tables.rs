@@ -2,9 +2,9 @@
 //! text it leaves alone (`scripts/key_audit.py`).
 //!
 //! `check_tables` reads lines `BASE<TAB>EDITED` (paths of one-file
-//! programs) and prints, for each, the names of the fields of
-//! `verify::Tables` with a changed row, separated by spaces. A row belongs
-//! to a definition, or to an item others read:
+//! programs) and prints, for each, a JSON object: the names of the fields of
+//! `verify::Tables` with a changed row, each with the definitions whose row
+//! it is. A row belongs to a definition, or to an item others read:
 //!
 //! - of a definition (its locals, its calls, the types of its expressions
 //!   in the order of their places): compared for every definition both
@@ -12,7 +12,17 @@
 //!   the function around it;
 //! - of an item (a signature, a data type, a `const`, the impls of a
 //!   trait): compared for every item both programs have, whatever its text:
-//!   its readers' texts do not hold it.
+//!   its readers' texts do not hold it. No definition is listed.
+//!
+//! Beside the fields, what a definition reads through others, found from the
+//! tables alone (not from the keys, which are held against it):
+//!
+//! - `callees`: the signatures of the functions it calls, which of their
+//!   parameters are text and whether they are external;
+//! - `unfolds`: the text and the rows of each spec fn of its default context
+//!   and of its recursive component;
+//! - `declared`: the declarations of the data types that the types of its
+//!   expressions, its locals and its callees' signatures reach.
 //!
 //! Places are written from the start of the definition, so that text moved
 //! by an edit above it is no change. The pattern in `rows` names every
@@ -23,7 +33,7 @@
 
 use bmb::source::{SourceMap, Span};
 use bmb::verify::{Tables, closure_of};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 use std::io::BufRead;
 
@@ -69,6 +79,15 @@ fn placed(x: &impl Debug, lo: u32) -> String {
         }
     }
     out + rest
+}
+
+/// The paths of the data types a row names (`path: ["geo", "Point"]`).
+fn type_paths(row: &str) -> Vec<String> {
+    let lists = row.split("path: [").skip(1);
+    lists
+        .filter_map(|x| x.split(']').next())
+        .map(|x| x.replace('"', "").replace(", ", "::"))
+        .collect()
 }
 
 fn rows(path: &str) -> Option<Rows> {
@@ -185,6 +204,50 @@ fn rows(path: &str) -> Option<Rows> {
         let of: Vec<_> = insts.iter().filter(|(_, (g, _))| g == path).collect();
         put("insts", placed(&of, lo));
     }
+    // What a definition reads through others.
+    let mut through: Vec<(&'static str, String, String)> = Vec::new();
+    for path in r.defs.keys() {
+        let row = |field: &str, p: &str| of_defs[field].get(p).cloned().unwrap_or_default();
+        let called: Vec<&String> = calls.get(path).into_iter().flatten().collect();
+        let sigs: Vec<String> = called
+            .iter()
+            .map(|c| {
+                let sig = placed(&(fns.get(*c), text_sigs.get(*c)), 0);
+                format!("{c} {sig} {}", external.contains(*c))
+            })
+            .collect();
+        let mut open: BTreeSet<&String> = context.get(path).into_iter().flatten().collect();
+        if let Some(comp) = recursive.get(path) {
+            open.extend(recursive.iter().filter(|(_, c)| *c == comp).map(|x| x.0));
+        }
+        let mut unfolds = Vec::new();
+        for c in open.into_iter().filter(|c| *c != path) {
+            unfolds.push(r.defs.get(c).map_or(String::new(), |d| d.text.clone()));
+            for field in ["types", "const_types", "targs", "text", "recursive"] {
+                unfolds.push(row(field, c));
+            }
+            unfolds.push(row("trigger_fns", c));
+        }
+        let mut reached: BTreeMap<String, String> = BTreeMap::new();
+        let mut todo = sigs.clone();
+        todo.extend(["types", "locals", "targs"].map(|field| row(field, path)));
+        while let Some(text) = todo.pop() {
+            for name in type_paths(&text) {
+                if let Some(a) = adts.get(&name)
+                    && !reached.contains_key(&name)
+                {
+                    todo.push(placed(a, 0));
+                    reached.insert(name, placed(a, 0));
+                }
+            }
+        }
+        through.push(("callees", path.clone(), sigs.join("\n")));
+        through.push(("unfolds", path.clone(), unfolds.join("\n")));
+        through.push(("declared", path.clone(), placed(&reached, 0)));
+    }
+    for (name, path, row) in through {
+        of_defs.entry(name).or_default().insert(path, row);
+    }
     r.of_defs = of_defs;
     let mut item = |field: &'static str, name: &str, row: String| {
         let rows = r.of_items.entry(field).or_default();
@@ -209,27 +272,38 @@ fn rows(path: &str) -> Option<Rows> {
     Some(r)
 }
 
-fn changed(a: &Rows, b: &Rows) -> Vec<&'static str> {
+fn changed<'a>(a: &'a Rows, b: &Rows) -> BTreeMap<&'static str, Vec<&'a String>> {
     let same = |p: &String| match (a.defs.get(p), b.defs.get(p)) {
         (Some(x), Some(y)) => x.text == y.text,
         _ => false,
     };
-    let mut out = Vec::new();
+    let mut out = BTreeMap::new();
     for (field, rows) in &a.of_defs {
         let other = b.of_defs.get(field);
         let row = |p: &String| other.and_then(|m| m.get(p));
-        if rows.iter().any(|(p, x)| same(p) && row(p) != Some(x)) {
-            out.push(*field);
+        let other = |(p, x): &(&String, &String)| same(p) && row(p) != Some(*x);
+        let defs: Vec<&String> = rows.iter().filter(other).map(|x| x.0).collect();
+        if !defs.is_empty() {
+            out.insert(*field, defs);
         }
     }
     for (field, rows) in &a.of_items {
         let other = b.of_items.get(field);
         let row = |p: &String| other.and_then(|m| m.get(p));
         if rows.iter().any(|(p, x)| row(p).is_some_and(|y| y != x)) {
-            out.push(*field);
+            out.insert(*field, Vec::new());
         }
     }
     out
+}
+
+fn json(rows: &BTreeMap<&'static str, Vec<&String>>) -> String {
+    let quoted = |d: &&String| bmb::diag::json_str(d);
+    let one = |(field, defs): (&&'static str, &Vec<&String>)| {
+        let defs: Vec<String> = defs.iter().map(quoted).collect();
+        format!("\"{field}\":[{}]", defs.join(","))
+    };
+    format!("{{{}}}", rows.iter().map(one).collect::<Vec<_>>().join(","))
 }
 
 fn main() {
@@ -243,8 +317,8 @@ fn main() {
             }
             let base = last.as_ref().and_then(|(_, r)| r.as_ref());
             match (base, rows(edited)) {
-                (Some(a), Some(b)) => println!("{}", changed(a, &b).join(" ")),
-                _ => println!("!"),
+                (Some(a), Some(b)) => println!("{}", json(&changed(a, &b))),
+                _ => println!("null"),
             }
         }
     });

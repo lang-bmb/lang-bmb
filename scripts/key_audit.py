@@ -3,7 +3,7 @@
 code, over edits of what a key reads of others.
 
   scripts/key_audit.py [--jobs N] [--groups a,b,..] [--bmb BMB] [--per-file N] [--rows FILE]
-                       [--kinds a,b,..]
+                       [--kinds a,b,..] [PROGRAM ..]
 
 The per-definition cache reuses a definition's verdict when its proof key is
 the same (DESIGN.md §8.1): the key must hold everything the definition's
@@ -113,8 +113,8 @@ and the edits of what code generation reads and the text does not name:
   capture  a local with a literal value, declared in a function that writes
            a closure, gets another integer type: the closure's own function
            reads the captured value at that type
-  generics a struct's first two type parameters change places, its fields
-           and its uses as they were
+  generics a struct's, an enum's or a function's first two type parameters
+           change places, its fields and its uses as they were
   own      an impl gets a function of its own where the trait has a default
            body: a method call then runs another function
 
@@ -138,17 +138,34 @@ text stays the same. A run of every group and every kind fails when a table
 is changed by none, unless `UNREAD` says who reads it and no proof and no
 code is made from it. A table added to the compiler is asked for by itself.
 
+A difference shows only where the program makes one: a key that misses a
+type the edit changed goes unseen when the code comes out the same. So the
+audit also asks it of the keys: a definition whose code was reused under the
+key it had, though one of its rows that code generation reads changed
+(`CODE_READS`), or whose proof was, though one the prover reads did
+(`PROOF_READS`), is reported (`key_missed`), whatever the audit found.
+`check_tables` finds the rows from the checker's tables, not from the keys.
+What is not asked, with the reason: the proof key holds no name (ADR-0063),
+so an edit that only renames changes rows and no proof key; it holds a
+struct by the fields read (ADR-0170), so `declared` is asked of the code
+alone; and code generation reads no specification, only what was proved.
+
 An edit that does not check is left out (`bmb check`). The check fails when
-an audited run reports a difference (`audit_mismatches` of `--stats`), when
+an audited run reports a difference (`audit_mismatches` of `--stats`), when a
+key stayed though a row its definition reads changed (`key_missed`), when
 a definition with unchanged rows gets another key than its entry's
 (`key_mismatches`), or when a renamed definition's entry is not found. The
 programs are the groups of the second-solver check (scripts/cross_solver.py:
-corpus, seeds, lib), each of one file; `--per-file` bounds the edits of one
+corpus, seeds, lib), each of one file, or, where PROGRAMs are named, those instead: each a file, or
+several joined by `+`, which are edited as the one text they make.
+`--per-file` bounds the edits of one
 file (default 24: up to half of them edits of types and
 contracts, the rest spread over the places inside spec fns), up to 12
 more of the kinds `held`, `shape`, `elem`, `owner`, `trigger` and `const`, which are few in a file and
 are not to be crowded out, up to 2 of each kind of the second list and of
-`trust` and `exec`, and 4 of each of the third and of `text`.
+`trust` and `exec`, and 4 of each of the third and of `text` (8 of
+`capture` and `generics`, which few programs have). With
+`--per-file` k times 24 these bounds are k times as wide.
 `--kinds` keeps the edits of the kinds named. Each group's line counts the
 audited edits by kind, and over its runs the definitions with unchanged rows
 (`keys_clean`) and the others whose entry was found under their own path by
@@ -178,6 +195,7 @@ INVARIANT = re.compile(r"#\[invariant\(\w+\)\]\s*\n\s*struct (\w+) ", re.M)
 SPEC = re.compile(r"^( +)spec fn \w+(?:<[^>\n]*>)?\(([^\n]*)\) -> [^\n]*\{\n(.*?)^\1\}$", re.M | re.S)
 REQUIRES = re.compile(r"^ +requires [^\n]*(?:\n +(?!ensures|decreases)[^\n{]*)*", re.M)
 ENUM = re.compile(r"^( *)enum (\w+)(<[^>]*>)? \{ (.*) \}$", re.M)
+GENERIC = re.compile(r"^( *)(?:spec |proof )?fn (\w+)(<[^\n]*?>)\(", re.M)
 RULE = re.compile(r"^ *#\[invariant\((\w+)\)\]\n", re.M)
 ENSURES = re.compile(r"^ +ensures [^\n]*(?:\n +[^\n{]*)*", re.M)
 INT = re.compile(r"(?<![\w.])(\d+)(?![\w.])")
@@ -191,9 +209,11 @@ EXTRA = ("held", "shape", "elem", "owner", "trigger", "const")
 # The edits of rows (ADR-0175 decision 5): up to ROWS_EACH of each in a file.
 ROWS = ("cycle", "speccycle", "impl", "shadow", "enum", "rule", "requires", "defname", "decl")
 ROWS_EACH = 2
-# The edits of what code generation reads: up to CODE_EACH of each in a file.
+# The edits of what code generation reads: up to CODE_EACH of each in a file,
+# and twice as many of those few programs have (THIN).
 CODE = ("result", "capture", "generics", "own", "text")
 CODE_EACH = 4
+THIN = ("capture", "generics")
 # The edits of what comes from the program around: ROWS_EACH of each too.
 AROUND = ("trust", "exec")
 # The checker's tables the keys, the prover and the code generator do not
@@ -206,6 +226,12 @@ UNREAD = {
     "at": "the program map: where a closure is written",
 }
 UNREAD_BY = {"check.rs", "lib.rs", "lint.rs", "map.rs"}
+# The rows of `check_tables` whose change must change the key of a definition's
+# code, and of its proof; no proof key changes with the names (RENAMES).
+CODE_READS = ("types", "locals", "targs", "text", "calls", "moves", "callees", "declared")
+PROOF_READS = ("types", "const_types", "locals", "targs", "text", "calls", "moves", "recursive", "trigger_fns",
+               "result_names", "context", "may_untrusted", "insts", "callees", "unfolds")
+RENAMES = ("rename", "defname")
 # A function with its contract lines: indent, name, parameters, result, body.
 FN = re.compile(r"^( +)(?:spec )?fn (\w+)\(([^\n]*)\) -> ([^\n{]*?)(?: \{\n|\n(?:\1 +[^\n]*\n)*?\1\{\n)(.*?)^\1\}$", re.M | re.S)
 CLOSURE = re.compile(r"\|\w+: [^|\n]*\| -> ")
@@ -503,10 +529,11 @@ def code_edits(text):
             if f.group(2) in RESHAPE:
                 at = m.start(5)
                 put("capture", f"{f.group(1)}: {to} in {m.group(2)}", at + f.start(2), at + f.end(2), to)
-    for m in STRUCT.finditer(text):
-        gs = fields(m.group(3)[1:-1]) if m.group(3) else []
-        if len(gs) >= 2:
-            put("generics", m.group(2), m.start(3), m.end(3), "<" + ", ".join([gs[1], gs[0]] + gs[2:]) + ">")
+    for decl in (STRUCT, ENUM, GENERIC):
+        for m in decl.finditer(text):
+            gs = fields(m.group(3)[1:-1]) if m.group(3) else []
+            if len(gs) >= 2:
+                put("generics", m.group(2), m.start(3), m.end(3), "<" + ", ".join([gs[1], gs[0]] + gs[2:]) + ">")
     # Each trait function with a body, attributes included, for each impl
     # that has none of its name.
     for t in TRAIT.finditer(text):
@@ -659,10 +686,11 @@ def spread(xs, n):
 def chosen(es, n):
     """At most n edits of a file: half for the edits of types and contracts,
     which are few, and the rest for the edits inside spec fns."""
+    wider = max(1, n // 24)
     few = spread([e for e in es if e[0] != "spec" and e[0] not in EXTRA + ROWS + CODE + AROUND], n // 2)
-    extra = spread([e for e in es if e[0] in EXTRA], 12)
+    extra = spread([e for e in es if e[0] in EXTRA], 12 * wider)
     for kind in ROWS + CODE + AROUND:
-        extra += spread([e for e in es if e[0] == kind], CODE_EACH if kind in CODE else ROWS_EACH)
+        extra += spread([e for e in es if e[0] == kind], (CODE_EACH if kind in CODE else ROWS_EACH) * (2 if kind in THIN else 1) * wider)
     return few + spread([e for e in es if e[0] == "spec"], n - len(few)) + extra
 
 
@@ -682,15 +710,17 @@ def audit_file(bmb, tool, f, per_file, work, kinds=None):
     the definitions with unchanged rows and the dirty ones whose entry was
     found under their own path; and the audited edits by the table they
     change (`check_tables`), with their kinds."""
-    src = ROOT / f
-    text = src.read_text()
+    parts = [ROOT / part for part in f.split("+")]
+    src, text = parts[0], "".join(part.read_text() for part in parts)
     d = Path(tempfile.mkdtemp(dir=work))
     name = src.name
     (d / name).write_text(text)
     base = d / "base"
     r = subprocess.run([bmb, "emit-llvm", "--cache", str(base), "-o", "base.ll", name], cwd=d, capture_output=True, text=True)
     if r.returncode not in (0, 1) or not (base / "defs").exists():
-        return [], {}, (0, 0), {}
+        # A program of the groups may have nothing to store; one named may not.
+        why = {"file": f, "error": f"nothing stored: exit {r.returncode}: {(r.stderr or r.stdout)[:300]}"}
+        return [why] if Path(f.split("+")[0]).is_absolute() else [], {}, (0, 0), {}
     rows, ran, clean, unchanged, pairs = [], {}, 0, 0, []
     # What the unedited program encodes over its own cache: what is never stored.
     never = None
@@ -711,10 +741,12 @@ def audit_file(bmb, tool, f, per_file, work, kinds=None):
                 continue
         else:
             shutil.copytree(base, e / "cache")
+        entries = e / "entries"
+        shutil.copy(e / "cache" / "defs", entries)
         stats, error = stats_of(bmb, e, name, "cache", "--audit", "--recompute-keys")
         ran[kind] = ran.get(kind, 0) + 1
-        pairs.append((kind, (e / "b" if before else d) / name, e / name))
         row = {"file": f, "kind": kind, "edit": what}
+        pairs.append((row, (e / "b" if before else d) / name, e, stats))
         if stats is None:
             rows.append(dict(row, error=error))
             continue
@@ -739,16 +771,54 @@ def audit_file(bmb, tool, f, per_file, work, kinds=None):
             elif sorted(again["encoded"]) != renamed:
                 rows.append(dict(row, not_found=sorted(set(again["encoded"]) - set(renamed))))
     tables = {}
-    said = subprocess.run([tool], input="".join(f"{b}\t{e}\n" for _, b, e in pairs), capture_output=True, text=True)
+    said = subprocess.run([tool], input="".join(f"{b}\t{e / name}\n" for _, b, e, _ in pairs), capture_output=True, text=True)
     lines = said.stdout.splitlines()
-    if said.returncode != 0 or len(lines) != len(pairs) or "!" in lines:
+    if said.returncode != 0 or len(lines) != len(pairs) or "null" in lines:
         rows.append({"file": f, "error": f"check_tables: exit {said.returncode}, {len(lines)} of {len(pairs)} lines"})
-    for (kind, _, _), line in zip(pairs, lines):
-        for table in line.split():
+    for (row, _, e, stats), line in zip(pairs, lines):
+        changed = json.loads(line) or {}
+        for table in changed:
             by = tables.setdefault(table, {})
-            by[kind] = by.get(kind, 0) + 1
+            by[row["kind"]] = by.get(row["kind"], 0) + 1
+        if stats is None or not missed(row["kind"], keys_of(e / "entries"), keys_of(e / "cache" / "defs"), changed):
+            continue
+        # A key stayed. An audited run does not say what it would reuse (an
+        # entry has more to it than its key, ADR-0170): one that audits
+        # nothing, over the same entries, does.
+        (e / "plain").mkdir()
+        shutil.copy(e / "entries", e / "plain" / "defs")
+        if (e / "cache" / "proofs").exists():
+            shutil.copy(e / "cache" / "proofs", e / "plain" / "proofs")
+        plain, error = stats_of(bmb, e, name, "plain")
+        if plain is None:
+            rows.append(dict(row, error=error))
+        elif keys := missed(row["kind"], keys_of(e / "entries"), keys_of(e / "plain" / "defs"), changed, plain):
+            rows.append(dict(row, key_missed=keys))
     shutil.rmtree(d, ignore_errors=True)
     return rows, ran, (clean, unchanged), tables
+
+
+def keys_of(file):
+    """The key of each entry of a cache's file, by kind and definition."""
+    lines = file.read_text().splitlines()[2:]
+    return {(k, p.replace("\\s", " ")): key for k, p, key, *_ in (x.split(" ", 3) for x in lines)}
+
+
+def missed(kind, before, after, changed, stats=None):
+    """The definitions reused under the key they had although a row they
+    read changed, with the rows; without `stats`, those that may be. An entry of another key was written by this
+    run: that of a definition the same up to names, proved a moment before."""
+    out = {}
+    for letter, reads, list_of in (("I", CODE_READS, "ir_reused"), ("P", PROOF_READS, "reused")):
+        if letter == "P" and kind in RENAMES:
+            continue
+        kept = {d for (k, d), key in before.items() if k == letter and after.get((k, d)) == key}
+        if stats:
+            kept &= set(stats[list_of])
+        for table in reads:
+            for d in kept.intersection(changed.get(table, ())):
+                out.setdefault(f"{'code' if letter == 'I' else 'proof'} of {d}", []).append(table)
+    return out
 
 
 def table_gaps(tables):
@@ -778,17 +848,19 @@ def main():
     ap.add_argument("--per-file", type=int, default=24)
     ap.add_argument("--rows", help="write every difference found to FILE as JSONL")
     ap.add_argument("--kinds", help="only the edits of these kinds")
+    ap.add_argument("programs", nargs="*", metavar="PROGRAM", help="these in place of the groups: FILE or FILE+FILE..")
     a = ap.parse_args()
+    a.programs = ["+".join(str(Path(f).resolve()) for f in p.split("+")) for p in a.programs]
     kinds = set(a.kinds.split(",")) if a.kinds else None
     a.bmb = str(Path(a.bmb).resolve())
     subprocess.run(["cargo", "build", "--release", "--quiet", "--example", "check_tables"], cwd=ROOT, check=True)
     tool = ROOT / "target" / "release" / "examples" / "check_tables"
     bad, tables = [], {}
     with tempfile.TemporaryDirectory() as work:
-        for g in a.groups.split(","):
-            if g not in GROUPS:
+        for g in ["given"] if a.programs else a.groups.split(","):
+            if g not in GROUPS and not a.programs:
                 sys.exit(f"key_audit: no group `{g}` (groups: {', '.join(GROUPS)})")
-            files = sorted({f for _, fs in cross_solver.programs(g) if len(fs) == 1 for f in fs})
+            files = a.programs or sorted({f for _, fs in cross_solver.programs(g) if len(fs) == 1 for f in fs})
             with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
                 got = list(ex.map(lambda f: audit_file(a.bmb, tool, f, a.per_file, work, kinds), files))
             rows = [r for rs, _, _, _ in got for r in rs]
@@ -809,7 +881,7 @@ def main():
                         all_of[kind] = all_of.get(kind, 0) + n
     print(json.dumps({"edits_by_table": {t: dict(sorted(by.items())) for t, by in sorted(tables.items())}}))
     # A part of the groups or the kinds says nothing of the tables.
-    if not kinds and set(a.groups.split(",")) == set(GROUPS):
+    if not kinds and not a.programs and set(a.groups.split(",")) == set(GROUPS):
         bad += [{"table": g} for g in table_gaps(tables)]
     for r in bad:
         print(json.dumps(r))
@@ -820,7 +892,8 @@ def main():
     if bad:
         sys.exit(1)
     print("key_audit: every reused proof and every reused code is the one a run without the cache gives, "
-          "and every definition with unchanged rows has the key of its entry")
+          "every definition with unchanged rows has the key of its entry, "
+          "and no key stayed when a row its definition reads changed")
 
 
 if __name__ == "__main__":

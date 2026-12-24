@@ -1,0 +1,73 @@
+#[summary("Three types of one trait, each of which leaves other default bodies as they are, called as methods and through a bound: which function runs is written at no call. scripts/key_audit.py gives a type a function of its own")]
+mod own {
+    trait Meter {
+        #[effects(pure)]
+        fn base(self: &Self) -> i64;
+
+        #[effects(pure)]
+        fn high(self: &Self) -> i64 {
+            100
+        }
+
+        #[effects(pure)]
+        fn low(self: &Self) -> i64 {
+            self.base() / 2
+        }
+    }
+
+    struct Cold { n: i64 }
+
+    impl Meter for Cold {
+        #[effects(pure)]
+        fn base(self: &Cold) -> i64 {
+            self.n
+        }
+    }
+
+    struct Hot { n: i64 }
+
+    impl Meter for Hot {
+        #[effects(pure)]
+        fn base(self: &Hot) -> i64 {
+            self.n / 3
+        }
+
+        #[effects(pure)]
+        fn high(self: &Hot) -> i64 {
+            900
+        }
+    }
+
+    struct Mild { n: i64 }
+
+    impl Meter for Mild {
+        #[effects(pure)]
+        fn base(self: &Mild) -> i64 {
+            7
+        }
+
+        #[effects(pure)]
+        fn low(self: &Mild) -> i64 {
+            self.n
+        }
+    }
+
+    #[effects(io)]
+    fn main() -> () {
+        let c: Cold = Cold { n: 10 };
+        let h: Hot = Hot { n: 30 };
+        let m: Mild = Mild { n: 50 };
+        print_i64(c.low());
+        print_i64(c.high());
+        print_i64(h.low());
+        print_i64(m.high());
+        print_i64(through::<Cold>(&c));
+        print_i64(through::<Hot>(&h));
+        print_i64(through::<Mild>(&m));
+    }
+
+    #[effects(pure)]
+    fn through<T: Meter>(t: &T) -> i64 {
+        t.high() / 2 + t.low() / 2
+    }
+}
