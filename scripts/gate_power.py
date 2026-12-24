@@ -8,7 +8,7 @@
   gate_power.py table FILE.jsonl       Markdown table and the catch rate
 
 Each mutant is one plausible defect in `compiler/src/verify.rs`,
-`compiler/src/codegen.rs`, `compiler/src/check.rs`, `compiler/src/subproof.rs`, `compiler/src/weaken.rs`, `compiler/src/map.rs`, `compiler/src/lib.rs` or `compiler/src/incremental.rs`: an encoding with the wrong sign or bound, an
+`compiler/src/codegen.rs`, `compiler/src/check.rs`, `compiler/src/subproof.rs`, `compiler/src/weaken.rs`, `compiler/src/map.rs`, `compiler/src/lib.rs`, `compiler/src/cache.rs` or `compiler/src/incremental.rs`: an encoding with the wrong sign or bound, an
 obligation that is never sent, a havoc that forgets a variable, a code
 generator that emits the wrong instruction or drops a check it may not drop,
 a checker that lets ghost code run executable code.
@@ -45,6 +45,7 @@ M = "compiler/src/map.rs"
 L = "compiler/src/lib.rs"
 I = "compiler/src/incremental.rs"
 F = "compiler/src/fmt.rs"
+A = "compiler/src/cache.rs"
 
 # (id, class, file, old, new, what)
 MUTANTS = [
@@ -678,6 +679,15 @@ MUTANTS = [
      '''        .filter(|(_, r)| r.status.trust != Trust::Proved || r.status.failed > 0)''',
      '''        .filter(|(_, r)| r.status.failed > 0)''',
      "an assumed or external definition that verifies is compiled as proved: checks resting on a trusted fact are dropped"),
+    # The answers to queries that proved nothing (ADR-0198).
+    ("a-proof-from-the-answers", "unsound", A,
+     '''Some("sat" | MEMORY) => true,''',
+     '''Some("sat" | "unsat" | MEMORY) => true,''',
+     "a file of answers that says `unsat` makes a proof"),
+    ("a-backstop-answer-kept", "incomplete", A,
+     '''Some("unknown") => said.get(3).is_some_and(|why| !why.contains("timeout")),''',
+     '''Some("unknown") => said.get(3).is_some(),''',
+     "a query the wall-clock backstop ended once stays undecided on every later run"),
     # `copy_within` (ADR-0083): the destination bound
     # forgets the copied length, or the new array keeps the old elements.
     ("v-copy-within-dest-bound", "unsound", V,

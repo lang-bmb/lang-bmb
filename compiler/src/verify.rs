@@ -10587,7 +10587,7 @@ fn verify_pass(
                     continue;
                 }
                 if solver.is_none() && !solver_down {
-                    match Solver::start() {
+                    match Solver::start_over(cache.as_deref()) {
                         Ok(s) => solver = Some(s),
                         Err(e) => {
                             diags.push(Diag::new(
@@ -10829,7 +10829,7 @@ fn verify_pass(
                 continue;
             }
             if solver.is_none() && !solver_down {
-                match Solver::start() {
+                match Solver::start_over(cache.as_deref()) {
                     Ok(s) => solver = Some(s),
                     Err(e) => {
                         diags.push(Diag::new(

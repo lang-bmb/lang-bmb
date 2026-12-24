@@ -21,6 +21,10 @@ must hold what code generation reads: `bmb emit-llvm --audit` also lowers
 each definition whose code the cache would reuse and compares the module
 text, the runtime checks and the instances.
 
+What failed is read from the solver's answers to the queries the unedited
+program asked too (ADR-0198): the output of an edited program with a failure
+is compared with that of a run over the same cache without the answers.
+
 Here every program is proved and lowered into a cache (`emit-llvm`), then
 edited one place at a time, and each edit is lowered with `--audit` over a
 copy of that cache. The edits
@@ -703,7 +707,7 @@ def stats_of(bmb, d, name, cache, *flags):
     try:
         rows = [json.loads(x) for x in r.stdout.splitlines() if x.startswith('{"def":')]
         unproved = [x["def"] for x in rows if x["status"] != "verified"]
-        return json.loads((d / "stats.json").read_text()) | {"unproved": unproved}, None
+        return json.loads((d / "stats.json").read_text()) | {"unproved": unproved, "said": r.stdout}, None
     except (OSError, ValueError):
         return None, f"exit {r.returncode}: {r.stderr[:200]}"
 
@@ -712,8 +716,9 @@ def audit_file(bmb, tool, f, per_file, work, kinds=None):
     """The rows of one file: its edits that check, audited over the cache of
     the file as it is; the audited edits by kind; over the audited runs
     the definitions with unchanged rows and the dirty ones whose entry was
-    found under their own path; and the audited edits by the table they
-    change (`check_tables`), with their kinds."""
+    found under their own path, and the runs with a failure whose output
+    was compared with one without the answers; and the audited edits by the
+    table they change (`check_tables`), with their kinds."""
     parts = [ROOT / part for part in f.split("+")]
     src, text = parts[0], "".join(part.read_text() for part in parts)
     d = Path(tempfile.mkdtemp(dir=work))
@@ -724,8 +729,8 @@ def audit_file(bmb, tool, f, per_file, work, kinds=None):
     if r.returncode not in (0, 1) or not (base / "defs").exists():
         # A program of the groups may have nothing to store; one named may not.
         why = {"file": f, "error": f"nothing stored: exit {r.returncode}: {(r.stderr or r.stdout)[:300]}"}
-        return [why] if Path(f.split("+")[0]).is_absolute() else [], {}, (0, 0), {}
-    rows, ran, clean, unchanged, pairs = [], {}, 0, 0, []
+        return [why] if Path(f.split("+")[0]).is_absolute() else [], {}, (0, 0, 0), {}
+    rows, ran, clean, unchanged, failing, pairs = [], {}, 0, 0, 0, []
     # What the unedited program encodes over its own cache: what is never stored.
     never = None
     # The cache of each other program an edit starts from, made once.
@@ -752,6 +757,7 @@ def audit_file(bmb, tool, f, per_file, work, kinds=None):
             shutil.copytree(base, e / "cache")
         entries = e / "entries"
         shutil.copy(e / "cache" / "defs", entries)
+        answered = (e / "cache" / "answers").exists()
         stats, error = stats_of(bmb, e, name, "cache", "--audit", "--recompute-keys")
         ran[kind] = ran.get(kind, 0) + 1
         row = {"file": f, "kind": kind, "edit": what}
@@ -764,6 +770,15 @@ def audit_file(bmb, tool, f, per_file, work, kinds=None):
         if stats["audit_mismatches"] or stats["key_mismatches"]:
             rows.append(dict(row, audit_mismatches=stats["audit_mismatches"],
                              key_mismatches=stats["key_mismatches"], reused=len(stats["reused"])))
+        if stats["unproved"] and answered:
+            # What failed was read from the answers of the unedited program
+            # where its queries are the same (ADR-0198). Without them, over
+            # the proofs this run left, only what failed is decided again.
+            failing += 1
+            shutil.copytree(e / "cache", e / "bare", ignore=shutil.ignore_patterns("answers"))
+            plain, _ = stats_of(bmb, e, name, "bare")
+            if plain is None or plain["said"] != stats["said"]:
+                rows.append(dict(row, output_differs=stats["unproved"]))
         if kind == "defname":
             # A rename changes rows and no key: every entry is still found.
             if never is None:
@@ -793,7 +808,7 @@ def audit_file(bmb, tool, f, per_file, work, kinds=None):
                                                  changed, stats["unproved"])):
             rows.append(dict(row, key_missed=keys))
     shutil.rmtree(d, ignore_errors=True)
-    return rows, ran, (clean, unchanged), tables
+    return rows, ran, (clean, unchanged, failing), tables
 
 
 def keys_of(file):
@@ -883,8 +898,9 @@ def main():
                     by_kind[kind] = by_kind.get(kind, 0) + n
             print(json.dumps({"group": g, "files": len(files), "edits_audited": sum(by_kind.values()),
                               "by_kind": dict(sorted(by_kind.items())),
-                              "keys_clean": sum(c for _, _, (c, _), _ in got),
-                              "keys_dirty_unchanged": sum(u for _, _, (_, u), _ in got),
+                              "keys_clean": sum(c for _, _, (c, _, _), _ in got),
+                              "keys_dirty_unchanged": sum(u for _, _, (_, u, _), _ in got),
+                              "failing_compared": sum(n for _, _, (_, _, n), _ in got),
                               "differences": len(rows)}), flush=True)
             bad += rows
             for _, _, _, ts in got:
@@ -905,6 +921,7 @@ def main():
     if bad:
         sys.exit(1)
     print("key_audit: every reused proof and every reused code is the one a run without the cache gives, "
+          "every failure reads as it does without the answers, "
           "every definition with unchanged rows has the key of its entry, "
           "and no key stayed when a row its definition reads changed")
 

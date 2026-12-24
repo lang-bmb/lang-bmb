@@ -764,6 +764,16 @@ mod prove {
         out
     }
 
+    #[summary("Lends the solver the answers of the cache for one obligation, when there is a cache (stage0 shares them with the solver, Solver::start_over)")]
+    #[effects(alloc)]
+    #[uses(solver::fits, solver::settled)]
+    fn lend(sol: &mut solver::Solver, store: &mut Option<cache::ProofCache>) -> () {
+        match store {
+            None => {},
+            Some(c) => { sol.said = Some(std::mem::replace(&mut c.answers, cache::no_answers())); },
+        }
+    }
+
     #[summary("Closes the solver of a slot, if it holds one, and empties the slot: what stage0 does by dropping the solver")]
     #[effects(alloc, io, nondet)]
     fn let_go(slot: &mut Option<solver::Solver>) -> () {
@@ -868,7 +878,7 @@ mod prove {
         start(slot, z3, at, opts.who, t, diags);
         match std::mem::replace(slot, None) {
             None => { t.failed = t.failed.saturating_add(1); },
-            Some(held) => { let mut sol: solver::Solver = held; let before: u64 = t.total; let ended: u64 = sol.timeouts; let v: Verdict = decide(&mut sol, &e.cx, pg, &e.obls[k], k, &pl, e.inputs.as_slice(), path, unit, names, opts, t, diags); if v.proved { t.proved.push(encode_spec::Trivial { code: e.obls[k].code.clone(), span: e.obls[k].span }); if sol.timeouts == ended && !v.left { remember(store, key.as_str(), &v, t.total.saturating_sub(before), v.ob_max, v.stages); } } else { t.failed = t.failed.saturating_add(1); t.lost.push(encode_spec::Trivial { code: e.obls[k].code.clone(), span: e.obls[k].span }); } if v.broken { let status: Option<i32> = solver::close(&mut sol); t.down = true; } else { *slot = Some(sol); } },
+            Some(held) => { let mut sol: solver::Solver = held; let before: u64 = t.total; let ended: u64 = sol.timeouts; lend(&mut sol, store); let v: Verdict = decide(&mut sol, &e.cx, pg, &e.obls[k], k, &pl, e.inputs.as_slice(), path, unit, names, opts, t, diags); take_back(&mut sol, store); if v.proved { t.proved.push(encode_spec::Trivial { code: e.obls[k].code.clone(), span: e.obls[k].span }); if sol.timeouts == ended && !v.left { remember(store, key.as_str(), &v, t.total.saturating_sub(before), v.ob_max, v.stages); } } else { t.failed = t.failed.saturating_add(1); t.lost.push(encode_spec::Trivial { code: e.obls[k].code.clone(), span: e.obls[k].span }); } if v.broken { let status: Option<i32> = solver::close(&mut sol); t.down = true; } else { *slot = Some(sol); } },
         }
     }
 
@@ -1222,7 +1232,17 @@ mod prove {
         start(slot, z3, at, who, t, diags);
         match std::mem::replace(slot, None) {
             None => { t.failed = t.failed.saturating_add(1); },
-            Some(held) => { let mut sol: solver::Solver = held; let before: u64 = t.total; let v: Verdict = decide_sub(&mut sol, &e.obls[k], q, base.as_str(), neg.as_str(), path, who, t, diags); if v.proved { t.proved.push(encode_spec::Trivial { code: e.obls[k].code.clone(), span: e.obls[k].span }); remember(store, key.as_str(), &v, t.total.saturating_sub(before), t.total.saturating_sub(before), 0); } else { t.failed = t.failed.saturating_add(1); t.lost.push(encode_spec::Trivial { code: e.obls[k].code.clone(), span: e.obls[k].span }); } if v.broken { let status: Option<i32> = solver::close(&mut sol); t.down = true; } else { *slot = Some(sol); } },
+            Some(held) => { let mut sol: solver::Solver = held; let before: u64 = t.total; lend(&mut sol, store); let v: Verdict = decide_sub(&mut sol, &e.obls[k], q, base.as_str(), neg.as_str(), path, who, t, diags); take_back(&mut sol, store); if v.proved { t.proved.push(encode_spec::Trivial { code: e.obls[k].code.clone(), span: e.obls[k].span }); remember(store, key.as_str(), &v, t.total.saturating_sub(before), t.total.saturating_sub(before), 0); } else { t.failed = t.failed.saturating_add(1); t.lost.push(encode_spec::Trivial { code: e.obls[k].code.clone(), span: e.obls[k].span }); } if v.broken { let status: Option<i32> = solver::close(&mut sol); t.down = true; } else { *slot = Some(sol); } },
+        }
+    }
+
+    #[summary("Puts the answers lent to the solver back into the cache (lend)")]
+    #[effects(alloc)]
+    #[uses(solver::fits, solver::settled)]
+    fn take_back(sol: &mut solver::Solver, store: &mut Option<cache::ProofCache>) -> () {
+        match std::mem::replace(&mut sol.said, None) {
+            None => {},
+            Some(a) => { match store { None => {}, Some(c) => { c.answers = a; }, } },
         }
     }
 

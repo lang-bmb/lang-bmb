@@ -271,11 +271,11 @@ fn escape(s: &str) -> String {
 
 /// A path field of a line: escaped, and a space (a trait impl function,
 /// `<unit::Sq as unit::Shape>::area`) as `\s` so fields stay separated.
-fn escape_path(s: &str) -> String {
+pub(crate) fn escape_path(s: &str) -> String {
     escape(s).replace(' ', "\\s")
 }
 
-fn unescape(s: &str) -> Option<String> {
+pub(crate) fn unescape(s: &str) -> Option<String> {
     let mut out = String::with_capacity(s.len());
     let mut it = s.chars();
     while let Some(c) = it.next() {

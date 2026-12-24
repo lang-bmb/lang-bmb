@@ -614,3 +614,65 @@ fn a_trigger_keeps_the_argument_its_function_does_not_read() {
     assert!(patterns > 0);
     let _ = fs::remove_dir_all(&tmp);
 }
+
+/// The answers to queries that proved nothing are kept (ADR-0198): a run
+/// over the cache of the one before sends the queries again and decides
+/// none of them, and prints what a run without a cache prints. A query
+/// that ended at the memory limit is kept too; one the backstop ended is
+/// not, and an answer that would be a proof is never read from the file.
+#[test]
+fn a_query_that_proved_nothing_is_decided_once() {
+    let tmp = std::env::temp_dir().join(format!("bmb-gate-answers-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+    let fail = "tests/verify/fail/proofs.bmb";
+    // The solver, with a line in the log for every `(check-sat)` it is sent.
+    let counted = ending_solver("    \"(check-sat)\") echo asked >> $LOG;;");
+    let (path, log) = fake_solver(&tmp, "/bin/bash", &counted);
+    let over = |cache: &str, env: &[(&str, &str)]| -> (String, usize) {
+        let _ = fs::remove_file(&log);
+        let dir = tmp.join(cache);
+        let mut cmd = Command::new(common::bmb());
+        cmd.current_dir(root()).envs(env.iter().copied());
+        cmd.arg("verify").arg("--cache").arg(&dir).arg(fail);
+        let out = cmd.output().unwrap();
+        assert!(!out.status.success());
+        let sent = fs::read_to_string(&log).unwrap_or_default();
+        (String::from_utf8(out.stdout).unwrap(), sent.lines().count())
+    };
+    let logged = [("PATH", path.as_str())];
+    let plain = verify(fail, &[], None).1;
+    let (cold, first) = over("a", &logged);
+    let (warm, second) = over("a", &logged);
+    assert_eq!((&cold, &warm), (&plain, &plain));
+    assert!(first > 10 && second == 0, "{first} {second}");
+    let file = tmp.join("a/answers");
+    let kept = fs::read_to_string(&file).unwrap();
+    assert!(kept.contains(" sat ") && kept.contains(" unknown "));
+    assert!(!kept.contains(" unsat"), "{kept}");
+
+    // A file that claims proofs proves nothing.
+    fs::write(&file, kept.replace(" sat ", " unsat ")).unwrap();
+    let (claimed, asked) = over("a", &logged);
+    assert_eq!(claimed, plain);
+    assert!(asked > 0);
+
+    // The backstop's verdict is the machine's: asked again without it.
+    let (ended, _) = over("b", &[("BMB_Z3_BACKSTOP_MS", "50")]);
+    assert!(ended.contains("\"backstop\":"), "{ended}");
+    let kept = fs::read_to_string(tmp.join("b/answers")).unwrap();
+    assert!(!kept.contains("timeout"), "{kept}");
+    assert_eq!(over("b", &[]).0, plain);
+
+    // The memory limit's is the query's, under that limit: here every
+    // query ends there, in a working process and then alone.
+    let ends = ending_solver("    \"(check-sat)\") echo asked >> $LOG; exit 101;;");
+    let (path, _) = fake_solver(&tmp, "/bin/bash", &ends);
+    let logged = [("PATH", path.as_str())];
+    let (cold, first) = over("c", &logged);
+    let (warm, second) = over("c", &logged);
+    assert!(cold.contains("memory limit reached"), "{cold}");
+    assert_eq!(cold, warm);
+    assert!(first > 10 && second == 0, "{first} {second}");
+    let _ = fs::remove_dir_all(&tmp);
+}

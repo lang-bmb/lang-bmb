@@ -3,13 +3,15 @@
 //! The solver runs as a child process speaking SMT-LIB on stdin/stdout. Every
 //! answer other than `unsat` is a failure for the proof gate.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::cache::{Answers, MEMORY, ProofCache};
 use crate::toolchain;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,6 +46,13 @@ pub struct Solver {
     /// The backstop ended a `check-sat` of the query since its `(reset)`:
     /// the units it spent by then are the clock's, so none are reported.
     ended: bool,
+    /// The answers of earlier queries (ADR-0198), when a cache is served.
+    said: Option<Rc<RefCell<Answers>>>,
+    /// Where the current query is in them: its key and how many commands
+    /// were asked since its text.
+    at: Option<(String, usize)>,
+    /// The process was not asked those commands: the answers were known.
+    owed: bool,
 }
 
 /// One Z3 process.
@@ -644,7 +653,18 @@ impl Solver {
             canon: Canon::default(),
             timeouts: 0,
             ended: false,
+            said: None,
+            at: None,
+            owed: false,
         })
+    }
+
+    /// As `start`, for the obligations of a run over `cache`: a query it
+    /// has the answers of is not decided again.
+    pub fn start_over(cache: Option<&ProofCache>) -> Result<Solver, String> {
+        let mut s = Solver::start()?;
+        s.said = cache.map(|c| c.answers.clone());
+        Ok(s)
     }
 
     /// Whether this solver may take on another definition (see `REUSE_SECS`).
@@ -695,6 +715,8 @@ impl Solver {
         if reset {
             self.query.clear();
             self.ended = false;
+            self.at = None;
+            self.owed = false;
             // A process that answered a query alone answers no other.
             if self.proc.as_ref().is_some_and(|p| p.alone) {
                 self.proc = None;
@@ -762,7 +784,66 @@ impl Solver {
         answer
     }
 
+    /// Asks `(check-sat)` or a command that reads its answer. The text of
+    /// the query was sent as it always is (an error in it is seen at its
+    /// command); when `said` holds the conversation so far, the answer
+    /// comes from there, and the process is asked nothing. At the first
+    /// command it does not hold, the process is asked all of them.
+    fn tell(&mut self, cmd: &str) -> Result<String, String> {
+        let Some(said) = self.said.clone() else {
+            return self.ask(cmd);
+        };
+        if cmd == "(check-sat)" {
+            self.settle()?;
+            let key = ProofCache::key_under(self.limit, &self.query.join("\n"));
+            self.at = Some((key, 0));
+        }
+        let Some((key, n)) = self.at.clone() else {
+            return self.ask(cmd);
+        };
+        if n == 0 || self.owed {
+            let known = said.borrow_mut().get(&key, n, cmd);
+            if let Some(r) = known {
+                self.at = Some((key, n + 1));
+                self.owed = true;
+                if r == MEMORY {
+                    // As after a query that ended there: nothing follows it.
+                    self.proc = None;
+                    self.down = OUT_OF_MEMORY.into();
+                    return Err(self.down.clone());
+                }
+                return Ok(r);
+            }
+        }
+        self.settle()?;
+        let r = self.ask(cmd);
+        let answer = match &r {
+            Ok(a) => a.as_str(),
+            Err(e) if n == 0 && out_of_memory(e) => MEMORY,
+            Err(_) => return r,
+        };
+        said.borrow_mut().put(&key, n, cmd, answer);
+        self.at = Some((key, n + 1));
+        r
+    }
+
+    /// Asks the process what was answered without it.
+    fn settle(&mut self) -> Result<(), String> {
+        let owed = std::mem::take(&mut self.owed);
+        if let (true, Some((key, n)), Some(said)) = (owed, &self.at, self.said.clone()) {
+            for cmd in said.borrow().commands(key, *n) {
+                self.ask(&cmd)?;
+            }
+        }
+        Ok(())
+    }
+
     fn expect_success(&mut self, sent: &str, cmd: &str) -> Result<(), String> {
+        // A command that adds to a query that was answered.
+        if self.at.is_some() && sent.trim() != "(reset)" {
+            self.settle()?;
+            self.at = None;
+        }
         let r = self.ask(sent)?;
         if r == "success" {
             Ok(())
@@ -805,7 +886,7 @@ impl Solver {
         if self.ended {
             return Ok(0);
         }
-        let r = self.ask("(get-info :rlimit)")?;
+        let r = self.tell("(get-info :rlimit)")?;
         r.trim_matches(|c| c == '(' || c == ')')
             .split_whitespace()
             .nth(1)
@@ -814,12 +895,12 @@ impl Solver {
     }
 
     pub fn check_sat(&mut self) -> Result<Answer, String> {
-        let r = self.ask("(check-sat)")?;
+        let r = self.tell("(check-sat)")?;
         match r.as_str() {
             "unsat" => Ok(Answer::Unsat),
             "sat" => Ok(Answer::Sat),
             "unknown" => {
-                let why = self.ask("(get-info :reason-unknown)")?;
+                let why = self.tell("(get-info :reason-unknown)")?;
                 if reason_text(&why) == "timeout" {
                     self.timeouts += 1;
                     self.ended = true;
@@ -839,7 +920,7 @@ impl Solver {
         let asked = self
             .canon
             .forward(&format!("(get-value ({}))", terms.join(" ")));
-        let raw = self.ask(&asked)?;
+        let raw = self.tell(&asked)?;
         let r = self.canon.back(&raw);
         if r.starts_with("(error") {
             return Err(r);
@@ -866,7 +947,7 @@ impl Solver {
         let asked = self
             .canon
             .forward(&format!("(get-value ({}))", terms.join(" ")));
-        let raw = self.ask(&asked)?;
+        let raw = self.tell(&asked)?;
         let r = self.canon.back(&raw);
         if r.starts_with("(error") {
             return Err(r);
@@ -1092,6 +1173,49 @@ pub fn render_value(v: &Sexp) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The answers of earlier queries (ADR-0198): the conversation is
+    /// repeated without the process as long as it is the same one, and at
+    /// the first command that differs the process answers from where it is.
+    #[test]
+    fn a_known_conversation_goes_on_where_it_stops() {
+        let cache = ProofCache::default();
+        let mut s = Solver::start_over(Some(&cache)).unwrap();
+        let mut plain = Solver::start().unwrap();
+        let q = "(reset)\n(declare-const x Int)\n(declare-const y Int)\n(assert (= x 3))\n(assert (= y 4))";
+        let x = ["x".to_string()];
+        let y = ["y".to_string()];
+        s.run(q).unwrap();
+        assert_eq!(s.check_sat(), Ok(Answer::Sat));
+        assert!(!s.owed);
+        let units = s.rlimit_used().unwrap();
+        plain.run(q).unwrap();
+        assert_eq!(plain.check_sat(), Ok(Answer::Sat));
+        assert_eq!(plain.rlimit_used(), Ok(units));
+        // Known so far, then a value nobody asked for.
+        s.run(q).unwrap();
+        assert_eq!(s.check_sat(), Ok(Answer::Sat));
+        assert_eq!(s.rlimit_used(), Ok(units));
+        assert!(s.owed);
+        assert_eq!(s.get_values(&x), Ok(vec!["3".to_string()]));
+        assert!(!s.owed);
+        // Another one in its place: the old one is not its answer.
+        s.run(q).unwrap();
+        assert_eq!(s.check_sat(), Ok(Answer::Sat));
+        assert_eq!(s.rlimit_used(), Ok(units));
+        assert_eq!(s.get_values(&y), Ok(vec!["4".to_string()]));
+        assert_eq!(s.get_values(&x), Ok(vec!["3".to_string()]));
+        // The query goes on: the process has its text, and decides.
+        s.run(q).unwrap();
+        assert_eq!(s.check_sat(), Ok(Answer::Sat));
+        assert!(s.owed);
+        s.run("(assert (= x y))").unwrap();
+        assert_eq!(s.check_sat(), Ok(Answer::Unsat));
+        // A proof is not kept.
+        s.run(&format!("{q}\n(assert (= x y))")).unwrap();
+        assert_eq!(s.check_sat(), Ok(Answer::Unsat));
+        assert!(!s.owed);
+    }
 
     #[test]
     fn canonical_symbols_number_quoted_symbols_by_first_use() {

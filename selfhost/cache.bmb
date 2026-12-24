@@ -1,10 +1,39 @@
 #[summary("The proof cache (port of stage0 compiler/src/cache.rs). An obligation is cached only once proved, and its key is the SHA-256 of the exact text the solver received (canonical symbols, ADR-0063) with the solver version and the memory limit the query is asked under (ADR-0129). The same text gives the same answer from the pinned solver under the same limits, so a hit is as good as running it. The file `DIR/proofs` is trusted like the source tree. What is proved of it (ADR-0162, decision 1): an entry is given only for a key equal to the key it is stored under (get, held), and the text the key is the digest of is the three things read and nothing else, each of which it gives back (material, framed, one_reading, one_text)")]
 mod cache {
+    #[summary("What the solver said to the queries that proved nothing (stage0 Answers, ADR-0198): the file `DIR/answers`. An entry is a conversation, the commands that followed a query's text from `(check-sat)` on, each with its answer; the solver connection repeats it (solver::tell). It stands for a later query only when it says `sat`, `unknown` within the limits of the query, or the memory limit (stands): never `unsat`, which a proof needs, and never the backstop, which is the machine's (ADR-0152). now counts the commands asked; recent is the slots asked since an obligation was last not found, forgotten when that one is proved (forget)")]
+    struct Answers { known: table::Table<Said>, now: u64, recent: Vec<usize> }
+
     #[summary("What a proved obligation added to its definition's status: to the `rlimit` total, to the largest single run, and the retries that ran (bit 1: the ground-instance retry at the probe's share; bit 2: the one after the full query), so that a hit writes the script of the run that stored it")]
     struct Entry { total: u64, max: u64, stages: u8 }
 
-    #[summary("The cache of one run (stage0 ProofCache): the entries by key, how many this run added, and the lookups that found one and that did not")]
-    struct ProofCache { known: table::Table<Entry>, added: usize, hits: usize, misses: usize }
+    #[summary("The cache of one run (stage0 ProofCache): the entries by key, how many this run added, the lookups that found one and that did not, and the answers to the queries that proved nothing (ADR-0198), which a solver holds while it decides an obligation (prove::lend)")]
+    struct ProofCache { known: table::Table<Entry>, added: usize, hits: usize, misses: usize, answers: Answers }
+
+    #[summary("One conversation of Answers: the query's key, when it was asked last, and each command with its answer after it")]
+    struct Said { key: String, when: u64, words: Vec<String> }
+
+    #[summary("How many queries the file of the answers holds: those asked last (stage0 ANSWERS_KEPT)")]
+    #[effects(pure)]
+    fn answers_kept() -> usize {
+        1024
+    }
+
+    #[summary("The first line of the file of the answers, with its line feed (stage0 ANSWERS_MAGIC)")]
+    #[effects(alloc)]
+    fn answers_magic() -> String {
+        String::from("bmb answers v1\n")
+    }
+
+    #[summary("The first n commands after the text of key (stage0 Answers::commands)")]
+    #[effects(alloc)]
+    fn commands(a: &Answers, key: &str, n: usize) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        match a.known.find(key) {
+            None => {},
+            Some(at) => { if at < a.known.items.len() { let half: usize = a.known.items[at].words.len() / 2; for i in 0..n invariant 0 <= i && i <= n, { if i < half { out.push(a.known.items[at].words[2 * i].clone()); } } } },
+        }
+        out
+    }
 
     #[summary("The stage bit of the ground-instance retry at the probe's share (stage0 EARLY_RETRY)")]
     #[effects(pure)]
@@ -15,7 +44,20 @@ mod cache {
     #[summary("An empty cache")]
     #[effects(alloc)]
     fn empty() -> ProofCache {
-        ProofCache { known: table::new::<Entry>(), added: 0, hits: 0, misses: 0 }
+        ProofCache { known: table::new::<Entry>(), added: 0, hits: 0, misses: 0, answers: no_answers() }
+    }
+
+    #[summary("Drops the conversations asked since an obligation was last not found (stage0's retain in ProofCache::insert): an entry without words stands for nothing and is not written")]
+    #[effects(alloc)]
+    fn forget(a: &mut Answers) -> () {
+        let slots: Vec<usize> = std::mem::replace(&mut a.recent, Vec::new());
+        for i in 0..slots.len()
+            invariant 0 <= i && i <= slots.len(),
+        {
+            if slots[i] < a.known.items.len() {
+                a.known.items[slots[i]].words = Vec::new();
+            }
+        }
     }
 
     #[summary("Whether r is the text of version, the text of memory and asked as the key writes them: version, a line feed, `memory `, memory, a line feed, asked, and no byte more")]
@@ -29,7 +71,7 @@ mod cache {
         ensures held(c, key, r),
     {
         match c.known.find(key) {
-            None => { c.misses = c.misses.saturating_add(1); None },
+            None => { c.misses = c.misses.saturating_add(1); c.answers.recent = Vec::new(); None },
             Some(at) => { c.hits = c.hits.saturating_add(1); if at < c.known.items.len() { Some(c.known.items[at]) } else { None } },
         }
     }
@@ -42,13 +84,14 @@ mod cache {
         }
     }
 
-    #[summary("Stores an entry; a key that was not there counts as added (stage0 ProofCache::insert)")]
+    #[summary("Stores an entry; a key that was not there counts as added (stage0 ProofCache::insert). The obligation last asked for is proved: what its queries were answered on the way is not asked again (forget)")]
     #[effects(alloc)]
     fn insert(c: &mut ProofCache, key: &str, total: u64, max: u64, stages: u8) -> () {
         if !c.known.has(key) {
             c.added = c.added.saturating_add(1);
         }
         c.known.insert(key, Entry { total: total, max: max, stages: stages });
+        forget(&mut c.answers);
     }
 
     #[summary("The key of query as the encoder writes it, asked by who (stage0 ProofCache::key): the SHA-256 of the pinned solver version, the memory limit that decides the query and its canonical text, so a renamed program's query has the same key. This function reads the version and the limit; the key is made of them and the query by key_from, which reads nothing")]
@@ -65,6 +108,31 @@ mod cache {
     {
         let memory: String = memory_text(memory_mb);
         sha256::hex(material(version, memory.as_str(), encode_query::canonical(query).as_str()).as_bytes())
+    }
+
+    #[summary("As key, for a query decided under limit megabytes (stage0 ProofCache::key_under)")]
+    #[effects(alloc, io, nondet)]
+    fn key_under(limit: u64, query: &str) -> String {
+        key_from(toolchain::z3_version().as_str(), limit, query)
+    }
+
+    #[summary("The answer to cmd as command n after the text of key (stage0 Answers::get), when the conversation is the same so far and stands. The answer to command 0, the verdict, is never `unsat`: a file cannot make a proof")]
+    #[effects(alloc)]
+    fn known_answer(a: &mut Answers, key: &str, n: usize, cmd: &str) -> (r: Option<String>)
+        ensures n == 0 ==> no_proof(&r),
+    {
+        let at: usize = a.known.find(key)?;
+        if at >= a.known.items.len() || n > 1000000 || 2 * n >= a.known.items[at].words.len() {
+            return None;
+        }
+        a.now = a.now.saturating_add(1);
+        let now: u64 = a.now;
+        a.known.items[at].when = now;
+        a.recent.push(at);
+        if a.known.items[at].words[2 * n] != cmd || !stands(a.known.items[at].words.as_slice()) || 2 * n + 1 >= a.known.items[at].words.len() {
+            return None;
+        }
+        Some(a.known.items[at].words[2 * n + 1].clone())
     }
 
     #[summary("The stage bit of the ground-instance retry after the full query (stage0 LATE_RETRY)")]
@@ -103,6 +171,7 @@ mod cache {
     #[effects(alloc, io, nondet)]
     fn load(dir: &str) -> ProofCache {
         let mut c: ProofCache = empty();
+        c.answers = load_answers(dir);
         let text: String = match std::fs::read_to_string(path(dir).as_str()) {
             Ok(read) => read,
             Err(e) => { return c; },
@@ -123,6 +192,30 @@ mod cache {
             }
         }
         c
+    }
+
+    #[summary("Loads `dir/answers` (stage0 Answers::load); a file that is missing, is not UTF-8 or starts with another header holds none. A line is a key and then the commands and answers, escaped, between spaces; one that is malformed or does not stand is skipped")]
+    #[effects(alloc, io, nondet)]
+    fn load_answers(dir: &str) -> Answers {
+        let mut a: Answers = no_answers();
+        let text: String = match std::fs::read_to_string(within(dir, "answers").as_str()) {
+            Ok(read) => read,
+            Err(e) => { return a; },
+        };
+        let head: String = answers_magic();
+        if !std::str::starts_with(text.as_str(), head.as_str()) {
+            return a;
+        }
+        let lines: Vec<String> = lines_of(lexer::cut(text.as_str(), head.len(), text.len()).as_str());
+        for i in 0..lines.len()
+            invariant 0 <= i && i <= lines.len(),
+        {
+            match words_of(lines[i].as_str()) {
+                None => {},
+                Some(all) => { if all.len() > 0 { let mut said: Vec<String> = Vec::new(); for j in 1..all.len() invariant 1 <= j && j <= all.len(), { said.push(all[j].clone()); } if stands(said.as_slice()) { a.now = a.now.saturating_add(1); let now: u64 = a.now; a.known.insert(all[0].as_str(), Said { key: all[0].clone(), when: now, words: said.clone() }); } } },
+            }
+        }
+        a
     }
 
     #[summary("The first line of the file (stage0 MAGIC). v6: stage bit 2 says the retry ran, proved or not; a v5 file is not read")]
@@ -158,6 +251,28 @@ mod cache {
             std::num::dec_reads(memory.as_bytes(), 0, memory.len(), memory_mb);
         }
         memory
+    }
+
+    #[summary("The answer that stands for a process ended at the memory limit (stage0 MEMORY)")]
+    #[effects(alloc)]
+    fn memory_word() -> (r: String)
+        ensures r == "memory",
+    {
+        String::from("memory")
+    }
+
+    #[summary("No answers")]
+    #[effects(alloc)]
+    fn no_answers() -> Answers {
+        Answers { known: table::new::<Said>(), now: 0, recent: Vec::new() }
+    }
+
+    #[summary("Whether an answer r, if present, is not the word that makes a proof")]
+    spec fn no_proof(r: &Option<String>) -> bool {
+        match r {
+            None => true,
+            Some(a) => a != "unsat",
+        }
     }
 
     #[summary("The u64 Rust reads from text a: digits after an optional `+`")]
@@ -224,9 +339,24 @@ mod cache {
         within(dir, "proofs")
     }
 
-    #[summary("Writes the cache back when something was added (stage0 ProofCache::save): the header, then one line per entry in key order, so the file is deterministic (write_file). The error is the system's text")]
-    #[effects(alloc, io)]
+    #[summary("Command n after the text of key got answer (stage0 Answers::put); what was known to follow followed another command")]
+    #[effects(alloc)]
+    fn put_answer(a: &mut Answers, key: &str, n: usize, cmd: &str, answer: &str) -> () {
+        a.now = a.now.saturating_add(1);
+        let now: u64 = a.now;
+        if !a.known.has(key) {
+            a.known.insert(key, Said { key: String::from(key), when: now, words: Vec::new() });
+        }
+        match a.known.find(key) {
+            None => {},
+            Some(at) => { if at < a.known.items.len() { a.recent.push(at); a.known.items[at].when = now; let mut words: Vec<String> = std::mem::replace(&mut a.known.items[at].words, Vec::new()); if n <= words.len() / 2 { words.truncate(2 * n); } words.push(String::from(cmd)); words.push(String::from(answer)); a.known.items[at].words = words; } },
+        }
+    }
+
+    #[summary("Writes the answers (save_answers), and the cache back when something was added (stage0 ProofCache::save): the header, then one line per entry in key order, so the file is deterministic (write_file). The error is the system's text")]
+    #[effects(alloc, io, nondet)]
     fn save(c: &ProofCache, dir: &str) -> Result<(), String> {
+        save_answers(&c.answers, dir)?;
         if c.added == 0 {
             return Ok(());
         }
@@ -243,6 +373,61 @@ mod cache {
         write_file(dir, "proofs", out.as_str())
     }
 
+    #[summary("Writes `dir/answers` (stage0 Answers::save): the conversations that stand, the ones asked last, in the order they were asked, one line each. A file that says the same is left alone, and none is made when there is nothing to keep")]
+    #[effects(alloc, io, nondet)]
+    fn save_answers(a: &Answers, dir: &str) -> Result<(), String> {
+        let mut slots: Vec<usize> = Vec::new();
+        let mut whens: Vec<u64> = Vec::new();
+        for i in 0..a.known.items.len()
+            invariant 0 <= i && i <= a.known.items.len(),
+        {
+            if stands(a.known.items[i].words.as_slice()) {
+                slots.push(i);
+                whens.push(a.known.items[i].when);
+            }
+        }
+        let order: Vec<usize> = std::slice::sort_indices::<u64>(whens.as_slice());
+        let from: usize = order.len().saturating_sub(answers_kept());
+        let mut out: String = answers_magic();
+        for n in from..order.len()
+            invariant from <= n && n <= order.len(),
+        {
+            if order[n] < slots.len() && slots[order[n]] < a.known.items.len() {
+                let at: usize = slots[order[n]];
+                out.push_str(a.known.items[at].key.as_str());
+                for j in 0..a.known.items[at].words.len()
+                    invariant 0 <= j && j <= a.known.items[at].words.len(), at < a.known.items.len(),
+                {
+                    out.push_str(" ");
+                    out.push_str(incremental::escape_path(a.known.items[at].words[j].as_str()).as_str());
+                }
+                out.push_str("\n");
+            }
+        }
+        match std::fs::read_to_string(within(dir, "answers").as_str()) {
+            Ok(there) => { if there == out { return Ok(()); } },
+            Err(e) => { if slots.len() == 0 { return Ok(()); } },
+        }
+        write_file(dir, "answers", out.as_str())
+    }
+
+    #[summary("Whether a conversation stands for a later query (stage0 Answers::stands): it says `sat`, the memory limit, or `unknown` with a reason that is not the backstop's. The one that stands never says `unsat`")]
+    #[effects(pure)]
+    fn stands(said: &[String]) -> (r: bool)
+        ensures r ==> said.len() > 1 && said[1] != "unsat",
+    {
+        if said.len() < 2 {
+            return false;
+        }
+        if said[1] == "sat" || said[1] == "memory" {
+            return true;
+        }
+        if said[1] != "unknown" || said.len() < 4 {
+            return false;
+        }
+        !encode_query::has(said[3].as_str(), "timeout")
+    }
+
     #[summary("File name in directory dir (Rust's Path::join of a relative name): the name alone for an empty dir, and no second separator after a dir that ends in one")]
     #[effects(alloc)]
     fn within(dir: &str, name: &str) -> String {
@@ -253,6 +438,19 @@ mod cache {
             return types::cat2(dir, name);
         }
         types::cat3(dir, "/", name)
+    }
+
+    #[summary("The words of a line between spaces with their escapes undone; None when one is malformed")]
+    #[effects(alloc)]
+    fn words_of(line: &str) -> Option<Vec<String>> {
+        let raw: Vec<String> = encode_terms::split(line, 32);
+        let mut out: Vec<String> = Vec::new();
+        for i in 0..raw.len()
+            invariant 0 <= i && i <= raw.len(),
+        {
+            out.push(incremental::unescape(raw[i].as_str())?);
+        }
+        Some(out)
     }
 
     #[summary("Writes text as file name of directory dir, made with its parents when missing: to `name.tmp`, a new file in place of whatever was there (stage0 workspace::write_new), then renamed to name, so a reader never sees half a file. The error is the system's text")]
