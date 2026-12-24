@@ -164,6 +164,17 @@ mod incremental {
         key_with(k, pr, path, 0, &found, none.as_slice(), false, &mut memo)
     }
 
+    #[summary("The functions definition path calls that are definitions of the program, by the checker's call graph, and for a trait method every impl's function of it: the instance of the caller decides which one runs (the callees of stage0 ir_keys_of), sorted")]
+    #[effects(alloc)]
+    fn called_by(ck: &body::Checked, kinds: &table::Table<ast::FnKind>, path: &str) -> Vec<String> {
+        let mut all: Vec<String> = Vec::new();
+        match ck.b.calls.find(path) {
+            None => {},
+            Some(at) => { for i in 0..ck.b.calls.items[at].len() invariant 0 <= i && i <= ck.b.calls.items[at].len(), { let c: String = ck.b.calls.items[at][i].clone(); let more: Vec<String> = impls_of(ck, kinds, c.as_str()); ast::append::<String>(&mut all, more); if kinds.has(c.as_str()) { all.push(c.clone()); } } },
+        }
+        body::sorted_set(all.as_slice())
+    }
+
     #[summary("The digest of the caller text of definition r (stage0 hash_of's caller hash), each computed once into memo")]
     #[effects(alloc)]
     fn caller_hash(pr: &mut fmt::Printer, heads: &table::Table<String>, by_path: &table::Table<encode_decls::Def>, memo: &mut table::Table<String>, r: &str) -> String {
@@ -177,17 +188,6 @@ mod incremental {
         };
         memo.insert(r, h.clone());
         h
-    }
-
-    #[summary("The functions definition path calls that are definitions of the program, by the checker's call graph, and for a trait method every impl's function of it: the instance of the caller decides which one runs (the callees of stage0 ir_keys_of), sorted")]
-    #[effects(alloc)]
-    fn called_by(ck: &body::Checked, kinds: &table::Table<ast::FnKind>, path: &str) -> Vec<String> {
-        let mut all: Vec<String> = Vec::new();
-        match ck.b.calls.find(path) {
-            None => {},
-            Some(at) => { for i in 0..ck.b.calls.items[at].len() invariant 0 <= i && i <= ck.b.calls.items[at].len(), { let c: String = ck.b.calls.items[at][i].clone(); let more: Vec<String> = impls_of(ck, kinds, c.as_str()); ast::append::<String>(&mut all, more); if kinds.has(c.as_str()) { all.push(c.clone()); } } },
-        }
-        body::sorted_set(all.as_slice())
     }
 
     #[summary("Checks one line's digest (stage0 check_line): its key and payload when the payload unescapes and the digest holds. The entry's key is the line's (line_key)")]
