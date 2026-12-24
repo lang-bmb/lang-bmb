@@ -148,7 +148,9 @@ key it had, though one of its rows that code generation reads changed
 What is not asked, with the reason: the proof key holds no name (ADR-0063),
 so an edit that only renames changes rows and no proof key; it holds a
 struct by the fields read (ADR-0170), so `declared` is asked of the code
-alone; and code generation reads no specification, only what was proved.
+alone; the prover looks up no entry of a definition that may rest on an
+escape (`may_untrusted`); and code generation reads no specification, only
+what was proved.
 
 An edit that does not check is left out (`bmb check`). The check fails when
 an audited run reports a difference (`audit_mismatches` of `--stats`), when a
@@ -230,7 +232,7 @@ UNREAD_BY = {"check.rs", "lib.rs", "lint.rs", "map.rs"}
 # code, and of its proof; no proof key changes with the names (RENAMES).
 CODE_READS = ("types", "locals", "targs", "text", "calls", "moves", "callees", "declared")
 PROOF_READS = ("types", "const_types", "locals", "targs", "text", "calls", "moves", "recursive", "trigger_fns",
-               "result_names", "context", "may_untrusted", "insts", "callees", "unfolds")
+               "result_names", "context", "insts", "callees", "unfolds")
 RENAMES = ("rename", "defname")
 # A function with its contract lines: indent, name, parameters, result, body.
 FN = re.compile(r"^( +)(?:spec )?fn (\w+)\(([^\n]*)\) -> ([^\n{]*?)(?: \{\n|\n(?:\1 +[^\n]*\n)*?\1\{\n)(.*?)^\1\}$", re.M | re.S)
@@ -699,7 +701,9 @@ def stats_of(bmb, d, name, cache, *flags):
     r = subprocess.run([bmb, "emit-llvm", *flags, "--cache", cache, "--stats", "stats.json", "-o", "out.ll", name],
                        cwd=d, capture_output=True, text=True)
     try:
-        return json.loads((d / "stats.json").read_text()), None
+        rows = [json.loads(x) for x in r.stdout.splitlines() if x.startswith('{"def":')]
+        unproved = [x["def"] for x in rows if x["status"] != "verified"]
+        return json.loads((d / "stats.json").read_text()) | {"unproved": unproved}, None
     except (OSError, ValueError):
         return None, f"exit {r.returncode}: {r.stderr[:200]}"
 
@@ -724,6 +728,8 @@ def audit_file(bmb, tool, f, per_file, work, kinds=None):
     rows, ran, clean, unchanged, pairs = [], {}, 0, 0, []
     # What the unedited program encodes over its own cache: what is never stored.
     never = None
+    # The cache of each other program an edit starts from, made once.
+    befores = {}
     for k, (kind, what, edited, *before) in enumerate(chosen(edits(text), per_file)):
         if kinds and kind not in kinds:
             continue
@@ -736,9 +742,12 @@ def audit_file(bmb, tool, f, per_file, work, kinds=None):
             # The edit is of another program than the file: that one's cache.
             (e / "b").mkdir()
             (e / "b" / name).write_text(before[0])
-            r = subprocess.run([bmb, "emit-llvm", "--cache", str(e / "cache"), "-o", "b.ll", name], cwd=e / "b", capture_output=True)
-            if r.returncode not in (0, 1) or not (e / "cache" / "defs").exists():
+            if before[0] not in befores:
+                made = befores[before[0]] = e / "made"
+                subprocess.run([bmb, "emit-llvm", "--cache", str(made), "-o", "b.ll", name], cwd=e / "b", capture_output=True)
+            if not (befores[before[0]] / "defs").exists():
                 continue
+            shutil.copytree(befores[before[0]], e / "cache")
         else:
             shutil.copytree(base, e / "cache")
         entries = e / "entries"
@@ -780,41 +789,35 @@ def audit_file(bmb, tool, f, per_file, work, kinds=None):
         for table in changed:
             by = tables.setdefault(table, {})
             by[row["kind"]] = by.get(row["kind"], 0) + 1
-        if stats is None or not missed(row["kind"], keys_of(e / "entries"), keys_of(e / "cache" / "defs"), changed):
-            continue
-        # A key stayed. An audited run does not say what it would reuse (an
-        # entry has more to it than its key, ADR-0170): one that audits
-        # nothing, over the same entries, does.
-        (e / "plain").mkdir()
-        shutil.copy(e / "entries", e / "plain" / "defs")
-        if (e / "cache" / "proofs").exists():
-            shutil.copy(e / "cache" / "proofs", e / "plain" / "proofs")
-        plain, error = stats_of(bmb, e, name, "plain")
-        if plain is None:
-            rows.append(dict(row, error=error))
-        elif keys := missed(row["kind"], keys_of(e / "entries"), keys_of(e / "plain" / "defs"), changed, plain):
+        if stats is not None and (keys := missed(row["kind"], keys_of(e / "entries"), keys_of(e / "cache" / "defs"),
+                                                 changed, stats["unproved"])):
             rows.append(dict(row, key_missed=keys))
     shutil.rmtree(d, ignore_errors=True)
     return rows, ran, (clean, unchanged), tables
 
 
 def keys_of(file):
-    """The key of each entry of a cache's file, by kind and definition."""
+    """The key of each entry of a cache's file, by kind and definition. A
+    proof has two: the one it is stored by, and the full one in its payload,
+    with the fields its queries read (ADR-0170)."""
     lines = file.read_text().splitlines()[2:]
-    return {(k, p.replace("\\s", " ")): key for k, p, key, *_ in (x.split(" ", 3) for x in lines)}
+    return {(k, p.replace("\\s", " ")): (key, rest.split(" ")[6] if k == "P" else "")
+            for k, p, key, rest in (x.split(" ", 3) for x in lines)}
 
 
-def missed(kind, before, after, changed, stats=None):
-    """The definitions reused under the key they had although a row they
-    read changed, with the rows; without `stats`, those that may be. An entry of another key was written by this
-    run: that of a definition the same up to names, proved a moment before."""
+def missed(kind, before, after, changed, unproved=()):
+    """The definitions that have the key they had although a row they read
+    changed, with the rows. The entry of a definition that is no longer
+    proved stays as it was and says nothing: had it been reused, the audit
+    would have reported another status. That of one that now rests on an
+    escape stays too: the prover looks up no entry of it (`may_untrusted`)."""
     out = {}
-    for letter, reads, list_of in (("I", CODE_READS, "ir_reused"), ("P", PROOF_READS, "reused")):
+    for letter, reads in (("I", CODE_READS), ("P", PROOF_READS)):
         if letter == "P" and kind in RENAMES:
             continue
         kept = {d for (k, d), key in before.items() if k == letter and after.get((k, d)) == key}
-        if stats:
-            kept &= set(stats[list_of])
+        if letter == "P":
+            kept -= {*unproved, *changed.get("may_untrusted", ())}
         for table in reads:
             for d in kept.intersection(changed.get(table, ())):
                 out.setdefault(f"{'code' if letter == 'I' else 'proof'} of {d}", []).append(table)
@@ -862,6 +865,8 @@ def main():
                 sys.exit(f"key_audit: no group `{g}` (groups: {', '.join(GROUPS)})")
             files = a.programs or sorted({f for _, fs in cross_solver.programs(g) if len(fs) == 1 for f in fs})
             with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
+                # The largest first: the last to end then holds up least.
+                files.sort(key=lambda f: -sum((ROOT / part).stat().st_size for part in f.split("+")))
                 got = list(ex.map(lambda f: audit_file(a.bmb, tool, f, a.per_file, work, kinds), files))
             rows = [r for rs, _, _, _ in got for r in rs]
             by_kind = {}

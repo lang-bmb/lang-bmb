@@ -138,10 +138,10 @@ def test_the_key_audit_names_a_key_that_stayed():
     changed = {"types": ["m::f", "m::g"], "unfolds": ["m::f"], "const_reads": ["m::f"], "adts": []}
     both = {"code of m::f": ["types"], "proof of m::f": ["types", "unfolds"], "code of m::g": ["types"]}
     assert key_audit.missed("spec", before, after, changed) == both
-    ran = {"reused": ["m::f", "m::g"], "ir_reused": ["m::g"]}
-    del both["code of m::f"]
-    assert key_audit.missed("spec", before, after, changed, ran) == both
-    assert key_audit.missed("rename", before, after, changed, ran) == {"code of m::g": ["types"]}
+    del both["proof of m::f"]
+    assert key_audit.missed("spec", before, after, changed, ["m::f"]) == both
+    assert key_audit.missed("rename", before, after, changed) == both
+    assert key_audit.missed("trust", before, after, changed | {"may_untrusted": ["m::f"]}) == both
     assert key_audit.missed("spec", before, after, {"const_reads": ["m::f"]}) == {}
     tables = (key_audit.ROOT / "tests" / "tools" / "check_tables.rs").read_text()
     assert all(f'"{x}"' in tables for x in key_audit.CODE_READS + key_audit.PROOF_READS)
