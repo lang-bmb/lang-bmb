@@ -882,6 +882,10 @@
    "out": "485d3d47d9dd5866",
    "src": "66e30908e8abe517"
   },
+  "tests/run/text_keys.bmb": {
+   "out": "6216e3e243584e06",
+   "src": "d101ad5e0e6b7e88"
+  },
   "tests/run/trait_contracts.bmb": {
    "out": "2abb5aae4379e0f2",
    "src": "3e75fb3bb0db2674"

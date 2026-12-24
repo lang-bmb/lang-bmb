@@ -181,7 +181,7 @@
         "selfhost/escape.bmb"
       ],
       "pin": {
-        "stage0": "f6bc15df83bc8518a4b64dce203b481bee9d6f5cf7982c83b2b7fe35bd29246d",
+        "stage0": "fb45b6455ce0b21ca9a22ae42b2fd6d4f4da198623d533058062d72021ae4cb0",
         "port": "e84ef032058cbbf65e369a26b392ea3339d5d07e847019302f952c0f4e354cfb"
       },
       "ledger": {
@@ -237,6 +237,13 @@
           "port_before": "f51e43ccc2d0dc8a7aa73e66189a2266365703e2c3bf5b5b8e226b2e106d464e",
           "port_after": "f51e43ccc2d0dc8a7aa73e66189a2266365703e2c3bf5b5b8e226b2e106d464e",
           "reason": "check.rs only names a step it already did (the trait's method an impl's function is for, trait_decl) so that the prover and the code generator share it; the port has that function (body::trait_decl_of)"
+        },
+        {
+          "stage0_before": "f6bc15df83bc8518a4b64dce203b481bee9d6f5cf7982c83b2b7fe35bd29246d",
+          "stage0_after": "fb45b6455ce0b21ca9a22ae42b2fd6d4f4da198623d533058062d72021ae4cb0",
+          "port_before": "e84ef032058cbbf65e369a26b392ea3339d5d07e847019302f952c0f4e354cfb",
+          "port_after": "e84ef032058cbbf65e369a26b392ea3339d5d07e847019302f952c0f4e354cfb",
+          "reason": "check::parse_ty reads `$`, `!` and `{error}`; its port is parse_ty_in in selfhost/incremental.bmb, changed in the same commit"
         }
       ]
     },

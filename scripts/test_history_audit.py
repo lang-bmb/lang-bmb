@@ -23,13 +23,15 @@ def git(repo, *args):
 
 def main() -> int:
     bmb = str(ROOT / "target" / "debug" / "bmb")
-    # Three edits of one program: a rename (the proof is reused), a field's
-    # type (a fact of the key changes), a body.
+    # Four edits of one program: a rename (the proof is reused), a field's
+    # type (a fact of the key changes), a body, and a comment after it all
+    # (the code is reused too).
     versions = [BASE, BASE.replace("fn items(", "fn names("),
                 BASE.replace("fn items(", "fn names(").replace("n: i32", "n: i64"),
                 BASE.replace("fn items(", "fn names(").replace("n: i32", "n: i64")
                     .replace("0 <= i && i <= v.len()", "i <= v.len()")]
-    assert len(set(versions)) == 4
+    versions.append(versions[-1] + "// The end.\n")
+    assert len(set(versions)) == 5
     with tempfile.TemporaryDirectory() as d:
         repo = Path(d) / "repo"
         (repo / "p").mkdir(parents=True)
@@ -38,8 +40,8 @@ def main() -> int:
             (repo / "p" / "a.bmb").write_text(text, encoding="utf-8")
             git(repo, "add", "-A")
             git(repo, "commit", "-q", "-m", f"v{k}")
-        pairs = history_audit.commits(repo, "p", 3)
-        assert len(pairs) == 3
+        pairs = history_audit.commits(repo, "p", 4)
+        assert len(pairs) == 4
 
         def run(**kw):
             lines = []
@@ -47,13 +49,15 @@ def main() -> int:
             return bad, [json.loads(x) for x in lines]
 
         bad, plain = run()
-        assert bad == 0 and len(plain) == 3, plain
+        assert bad == 0 and len(plain) == 4, plain
         assert all(r["definitions"] > 0 and r["differences"] == [] and r["key_mismatches"] == [] for r in plain), plain
+        # The code is compared too, and there is code to compare.
+        assert all(r["code"] > 0 for r in plain) and plain[-1]["code_reused"] > 0, plain
         rows = Path(d) / "rows"
         rows.mkdir()
         bad, carried = run(carry=True, rows=rows)
         assert bad == 0 and carried == plain, (carried, plain)
-        assert len(list(rows.glob("*.json"))) == 3
+        assert len(list(rows.glob("*.json"))) == 4
         # Every line is on disk: nothing runs (this compiler does not exist).
         bad, again = run(rows=rows, bmb=str(Path(d) / "no-such-compiler"))
         assert bad == 0 and again == plain

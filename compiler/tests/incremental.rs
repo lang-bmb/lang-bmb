@@ -1558,6 +1558,27 @@ fn what_code_reads_of_others_reaches_its_key() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// Over the cache of the same program nothing is lowered again: what is
+/// stored beside a piece of code (the instances it calls, the types it
+/// uses) is read back whatever the types are. A closure's struct has a `$`
+/// in its name, and an instance with a loop has places without a type.
+#[test]
+fn an_unchanged_program_lowers_nothing_again() {
+    for name in ["code_keys", "fn_nested", "generics", "std_text_keys"] {
+        let path = format!("../tests/run/{name}.bmb");
+        let text =
+            fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap();
+        let dir = tmp("same-code");
+        let _ = fs::remove_dir_all(&dir);
+        let (_, first, cold) = emit_cached(&files(&text), &dir, false);
+        let (_, second, warm) = emit_cached(&files(&text), &dir, false);
+        assert!(first.is_some() && first == second, "{name}");
+        assert_eq!(warm.lowered, Vec::<String>::new(), "{name}");
+        assert_eq!(set(&warm.ir_reused), set(&cold.lowered), "{name}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
 /// A field added whose type holds an invariant gives every `&mut`
 /// boundary of the struct an obligation (E0823), also in a definition that
 /// does not read the field: its proof is not reused (ADR-0172). Found on

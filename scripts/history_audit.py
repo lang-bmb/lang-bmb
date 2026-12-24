@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The proof keys against the queries, over the compiler's own history.
+"""The proof keys against the queries, and the keys of the code against the
+code, over the compiler's own history.
 
   scripts/history_audit.py [--pairs N] [--jobs N] [--bmb BMB] [--dir selfhost]
                            [--rows DIR] [--carry]
@@ -7,13 +8,18 @@
 `scripts/key_audit.py` makes its own edits of small programs. Here the edits
 are the ones that were made: for each of the last N pairs of consecutive
 commits that changed DIR (first parent), the older version is proved into
-an empty cache, and the newer one is proved with `--audit --recompute-keys`
-over that cache: every definition the cache would reuse is encoded anyway,
-and the script the solver receives, the status and the proved obligations
-are compared (ADR-0164 decision 5, ADR-0170); and for every definition whose
+an empty cache and lowered, and the newer one is proved and lowered with
+`emit-llvm --audit --recompute-keys` over that cache: every definition the
+cache would reuse is encoded anyway, and the script the solver receives,
+the status and the proved obligations are compared (ADR-0164 decision 5,
+ADR-0170); every definition and instance whose code it would reuse is
+lowered anyway, and the module text, the runtime checks and the instances
+are compared; and for every definition whose
 cache entry has unchanged rows, the key written for the newer version is
 compared with the key of the entry (ADR-0175 decision 5). A difference of
-either kind fails the check. Each pair's line counts the definitions with
+any kind fails the check. Each pair's line says how much was compared: the
+proofs and the pieces of code a run over the same cache reuses
+(`proofs_reused` of `definitions`, `code_reused` of `code`). It counts the definitions with
 unchanged rows (`keys_clean`) and the others whose entry was found under
 their own path by the keys written (`keys_dirty_unchanged`: the rows are
 wider than the key by the names). A version the compiler under test does
@@ -52,7 +58,7 @@ import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DONE = ("history_audit: every reused proof is the one a run without the cache gives, "
+DONE = ("history_audit: every reused proof and every reused code is the one a run without the cache gives, "
         "and every definition with unchanged rows has the key of its entry")
 
 
@@ -100,18 +106,24 @@ def pair(root, d, old, new, bmb, work, jobs, answers):
         if answers.exists():
             shutil.copy(answers, cache / "proofs")
     # The single run writes the entries of every definition (after the
-    # processes above, those their parts left out).
-    subprocess.run([bmb, "verify", "--cache", str(cache), *ofiles], cwd=od, capture_output=True)
-    stats = work / "stats.json"
-    r = subprocess.run([bmb, "verify", "--audit", "--recompute-keys", "--cache", str(cache),
-                        "--stats", str(stats), *nfiles], cwd=nd, capture_output=True, text=True)
-    try:
-        s = json.loads(stats.read_text())
-    except (OSError, ValueError):
-        return dict(row, error=f"exit {r.returncode}: {r.stderr[:200]}")
+    # processes above, those their parts left out) and of its code.
+    subprocess.run([bmb, "emit-llvm", "--cache", str(cache), "-o", str(work / "old.ll"), *ofiles],
+                   cwd=od, capture_output=True)
+    shutil.copytree(cache, work / "warm")
+    got = []
+    for over, flags in ((cache, ["--audit", "--recompute-keys"]), (work / "warm", [])):
+        stats = work / f"{over.name}.json"
+        r = subprocess.run([bmb, "emit-llvm", *flags, "--cache", str(over), "--stats", str(stats),
+                            "-o", str(work / "new.ll"), *nfiles], cwd=nd, capture_output=True, text=True)
+        try:
+            got.append(json.loads(stats.read_text()))
+        except (OSError, ValueError):
+            return dict(row, error=f"exit {r.returncode}: {r.stderr[:200]}")
+    s, warm = got
     if answers is not None:
         union([answers, cache / "proofs"], answers)
-    row.update(definitions=len(s["encoded"]), differences=s["audit_mismatches"],
+    row.update(definitions=len(s["encoded"]), proofs_reused=len(warm["reused"]),
+               code=len(s["lowered"]), code_reused=len(warm["ir_reused"]), differences=s["audit_mismatches"],
                keys_clean=s["keys_clean"], keys_dirty_unchanged=s["keys_dirty_unchanged"],
                key_mismatches=s["key_mismatches"])
     return row

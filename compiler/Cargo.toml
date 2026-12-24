@@ -25,4 +25,9 @@ path = "../tests/port/smt_answers_ref.rs"
 name = "edit_ref"
 path = "../tests/port/edit_ref.rs"
 
+# Which of the checker's tables an edit changes (scripts/key_audit.py).
+[[example]]
+name = "check_tables"
+path = "../tests/tools/check_tables.rs"
+
 [dependencies]

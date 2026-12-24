@@ -435,6 +435,7 @@ tests/run/std_str.bmb
 tests/run/std_text_keys.bmb
 tests/run/strings.bmb
 tests/run/swap.bmb
+tests/run/text_keys.bmb
 tests/run/trait_contracts.bmb
 tests/run/trait_defaults.bmb
 tests/run/traits.bmb

@@ -1,0 +1,30 @@
+#[summary("Text one item declares and another reads without naming its type: the texts of width and twin are the same when the field holds bytes. scripts/key_audit.py turns the declaration, and each reader must be proved and lowered again")]
+mod tk {
+    struct Label { name: Option<String>, n: i64 }
+
+    #[effects(alloc, io)]
+    fn main() -> () {
+        let l: Label = Label { name: None, n: 3 };
+        let t: Label = twin(&l);
+        print_i64(t.n);
+        if width(&t) == 0 {
+            print_i64(0);
+        }
+    }
+
+    #[effects(alloc)]
+    fn twin(l: &Label) -> Label {
+        match &l.name {
+            None => Label { name: None, n: l.n },
+            Some(s) => Label { name: Some(s.clone()), n: l.n },
+        }
+    }
+
+    #[effects(pure)]
+    fn width(l: &Label) -> usize {
+        match &l.name {
+            None => 0,
+            Some(s) => s.len(),
+        }
+    }
+}

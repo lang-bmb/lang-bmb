@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import difftest  # noqa: E402
+import key_audit  # noqa: E402
 import tree_state  # noqa: E402
 
 
@@ -111,6 +112,22 @@ def test_a_run_that_leaves_a_file_shows():
         (root / "x.bmb").write_text("fn main() {}\n")
         (root / "kept.txt").write_text("changed by a test\n")
         assert tree_state.left(before, root) == [" M kept.txt", "?? x.bmb"]
+
+
+def test_the_key_audit_asks_for_every_table_of_the_checker():
+    """A table no edit changed is named, unless it is said who reads it; and
+    saying so of a table the prover reads does not pass."""
+    said = [re.search(r"the table `(\w+)`", g).group(1) for g in key_audit.table_gaps({})]
+    assert {"types", "calls", "may_untrusted", "text"} <= set(said) and not set(said) & set(key_audit.UNREAD), said
+    every = {t: {"spec": 1} for t in said}
+    assert key_audit.table_gaps(every) == []
+    del every["targs"]
+    assert len(key_audit.table_gaps(every)) == 1
+    key_audit.UNREAD["targs"] = "a wrong reason"
+    try:
+        assert any("reads it" in g for g in key_audit.table_gaps(every)), key_audit.table_gaps(every)
+    finally:
+        del key_audit.UNREAD["targs"]
 
 
 def test_the_nightly_workflow_runs_every_nightly_case():

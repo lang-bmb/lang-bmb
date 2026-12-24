@@ -2025,7 +2025,7 @@ mod incremental {
         Some(out)
     }
 
-    #[summary("The type that types::text printed (stage0 check::parse_ty): the scalar names, `&mut ` and `&` references, `[T]` slices and `[T; N]` arrays, and names with type arguments in angle brackets, of which `Vec<T>` and `Box<T>` are their own types and a one-segment name other than `Option` and `Result` without arguments a type parameter. Each part is read with white space trimmed; none for text of another form, a segment that is no identifier (nor `Self`) or a length that is no number")]
+    #[summary("The type that types::text printed (stage0 check::parse_ty): the scalar names, `!` and `{error}`, `&mut ` and `&` references, `[T]` slices and `[T; N]` arrays, and names with type arguments in angle brackets, of which `Vec<T>` and `Box<T>` are their own types and a one-segment name other than `Option` and `Result` without arguments a type parameter. Each part is read with white space trimmed; none for text of another form, a segment that is no identifier (nor `Self`; an item the compiler made has a `$` in its name) or a length that is no number")]
     #[effects(alloc)]
     fn parse_ty(s: &str) -> Option<ast::TypeKind> {
         parse_ty_in(s, 10000)
@@ -2062,6 +2062,12 @@ mod incremental {
         if s == "str" {
             return Some(ast::TypeKind::Str);
         }
+        if s == "!" {
+            return Some(ast::TypeKind::Never);
+        }
+        if s == "{error}" {
+            return Some(ast::TypeKind::Error);
+        }
         let none: source::Span = source::Span { file: 0, lo: 0, hi: 0 };
         if encode_terms::starts_at(s.as_str(), 0, "&mut ") {
             let inner: ast::TypeKind = parse_ty_in(lexer::cut(s.as_str(), 5, s.len()).as_str(), f - 1)?;
@@ -2095,7 +2101,7 @@ mod incremental {
         for k in 0..segs.len()
             invariant 0 <= k && k <= segs.len(),
         {
-            if !ident_text(segs[k].as_str()) && segs[k] != "Self" {
+            if !ident_text(encode_terms::replace(segs[k].as_str(), "$", "_").as_str()) && segs[k] != "Self" {
                 return None;
             }
         }

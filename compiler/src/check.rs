@@ -1516,6 +1516,8 @@ pub fn parse_ty(s: &str) -> Option<TypeKind> {
             "char" => TypeKind::Char,
             "String" => TypeKind::String,
             "str" => TypeKind::Str,
+            "!" => TypeKind::Never,
+            "{error}" => TypeKind::Error,
             _ if s.starts_with("&mut ") => TypeKind::Ref {
                 mutable: true,
                 inner: Box::new(t(ty(&s[5..])?)),
@@ -1550,7 +1552,8 @@ pub fn parse_ty(s: &str) -> Option<TypeKind> {
                 let path: Vec<String> = head.split("::").map(String::from).collect();
                 if path
                     .iter()
-                    .any(|p| !crate::parser::is_ident(p) && p != "Self")
+                    // An item the compiler made has a `$` (`closures::lower`).
+                    .any(|p| !crate::parser::is_ident(&p.replace('$', "_")) && p != "Self")
                 {
                     return None;
                 }
@@ -12725,6 +12728,9 @@ mod tests {
             "Box<Option<Box<u8>>>",
             "Option<Result<i64, bool>>",
             "geo::Pair<geo::Cell<[bool; 2]>, usize>",
+            "&geo::__closure$0",
+            "Option<!>",
+            "{error}",
             "T",
         ] {
             let t = parse_ty(s).unwrap_or_else(|| panic!("{s}"));
@@ -12732,5 +12738,6 @@ mod tests {
         }
         assert!(matches!(parse_ty("T"), Some(TypeKind::Param(_))));
         assert!(parse_ty("geo::<").is_none());
+        assert!(parse_ty("geo::a-b").is_none());
     }
 }

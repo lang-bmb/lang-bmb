@@ -118,6 +118,26 @@ and the edits of what code generation reads and the text does not name:
   own      an impl gets a function of its own where the trait has a default
            body: a method call then runs another function
 
+and the edits of what a definition's proof or code takes from the program
+around it, by a table of the checker no kind above changes:
+
+  trust    a function becomes `#[external_body]`, or assumes what is false:
+           what its callers proved from its `ensures` rests on it, and
+           their status with it
+  exec     a spec fn becomes an executable function: a contract that names
+           it names its result symbol, which is not unfolded (ADR-0177)
+  text     `&str` and `String` become `&[u8]` and `Vec<u8>` in the
+           declarations and signatures, or the other way: a reader that
+           asks only the length has the same text, and the prover knows of
+           a text that it is valid UTF-8
+
+Which edits are missing is not left to memory: `check_tables`
+(tests/tools/check_tables.rs) says of each audited edit which of the
+checker's tables (`verify::Tables`) it changes for a definition whose own
+text stays the same. A run of every group and every kind fails when a table
+is changed by none, unless `UNREAD` says who reads it and no proof and no
+code is made from it. A table added to the compiler is asked for by itself.
+
 An edit that does not check is left out (`bmb check`). The check fails when
 an audited run reports a difference (`audit_mismatches` of `--stats`), when
 a definition with unchanged rows gets another key than its entry's
@@ -127,7 +147,8 @@ corpus, seeds, lib), each of one file; `--per-file` bounds the edits of one
 file (default 24: up to half of them edits of types and
 contracts, the rest spread over the places inside spec fns), up to 12
 more of the kinds `held`, `shape`, `elem`, `owner`, `trigger` and `const`, which are few in a file and
-are not to be crowded out, and up to 2 of each kind of the second list and 4 of each of the third.
+are not to be crowded out, up to 2 of each kind of the second list and of
+`trust` and `exec`, and 4 of each of the third and of `text`.
 `--kinds` keeps the edits of the kinds named. Each group's line counts the
 audited edits by kind, and over its runs the definitions with unchanged rows
 (`keys_clean`) and the others whose entry was found under their own path by
@@ -171,8 +192,20 @@ EXTRA = ("held", "shape", "elem", "owner", "trigger", "const")
 ROWS = ("cycle", "speccycle", "impl", "shadow", "enum", "rule", "requires", "defname", "decl")
 ROWS_EACH = 2
 # The edits of what code generation reads: up to CODE_EACH of each in a file.
-CODE = ("result", "capture", "generics", "own")
+CODE = ("result", "capture", "generics", "own", "text")
 CODE_EACH = 4
+# The edits of what comes from the program around: ROWS_EACH of each too.
+AROUND = ("trust", "exec")
+# The checker's tables the keys, the prover and the code generator do not
+# read, each with who does: an edit of one reuses nothing it should not.
+# `table_gaps` looks for a read in the other source files.
+UNREAD = {
+    "effect_needs": "the lints and the program map: how wide a declaration is beside its body",
+    "const_reads": "the program map: its edges to the constants",
+    "passes": "the program map: where a function value is passed",
+    "at": "the program map: where a closure is written",
+}
+UNREAD_BY = {"check.rs", "lib.rs", "lint.rs", "map.rs"}
 # A function with its contract lines: indent, name, parameters, result, body.
 FN = re.compile(r"^( +)(?:spec )?fn (\w+)\(([^\n]*)\) -> ([^\n{]*?)(?: \{\n|\n(?:\1 +[^\n]*\n)*?\1\{\n)(.*?)^\1\}$", re.M | re.S)
 CLOSURE = re.compile(r"\|\w+: [^|\n]*\| -> ")
@@ -483,7 +516,62 @@ def code_edits(text):
                 if m.group(2) == t.group(2) and not re.search(rf"\bfn {f.group(1)}\(", m.group(4)):
                     own = re.sub(r"\bSelf\b", m.group(3), f.group(0))
                     put("own", f"{f.group(1)} of {m.group(3)}", m.start(4), m.start(4), own + "\n")
+    return out + trust_edits(text) + exec_edits(text) + text_edits(text)
+
+
+def trust_edits(text):
+    """The edits `trust`. A caller must declare `panic` when a function it
+    calls does, so the program edited, and proved into the cache, is the
+    file with `panic` among the effects of every function."""
+    def panics(m):
+        es = sorted({x.strip() for x in m.group(1).split(",")} - {"pure"} | {"panic"})
+        return f"#[effects({', '.join(es)})]"
+
+    base = re.sub(r"#\[effects\(([\w, ]*)\)\]", panics, text)
+    external, assumes = [], []
+    for m in FN.finditer(base):
+        ind, name = m.group(1), m.group(2)
+        unit = unit_of(base, m.start(), ind)
+        if unit is None or name == "main" or base[m.start():m.start(2)].lstrip().startswith("spec "):
+            continue
+        why = f'{ind}#[rationale(kind = boundary, "an edit of the audit")]\n'
+        external.append(("trust", f"{name} is external",
+                         base[:m.start()] + f"{why}{ind}#[external_body]\n" + base[m.start():], base))
+        never = f"\n{ind}spec fn zz_never() -> bool {{ false }}\n"
+        assumes.append(("trust", f"{name} assumes",
+                        base[:m.start(5)] + f"    {why}{ind}    assume(zz_never());\n" + base[m.start(5):m.end()]
+                        + "\n" + never + base[m.end():], base))
+    return external + assumes
+
+
+def exec_edits(text):
+    """The edits `exec`."""
+    out = []
+    for m in SPEC_WHOLE.finditer(text):
+        ind, whole = m.group(1), m.group(0)
+        if not m.group(3) and unit_of(text, m.start(), ind) is not None:
+            made = f"{ind}#[effects(pure)]\n{ind}" + whole.lstrip(" ").removeprefix("spec ")
+            out.append(("exec", m.group(2), text[:m.start()] + made + text[m.end():]))
     return out
+
+
+def text_edits(text):
+    """The edits `text`: in every declaration of a type and every signature
+    together, then in one at a time."""
+    whole, one = [], []
+    heads = re.compile(r"^ *(?:struct|enum) \w+[^\n]*$|^ *(?:spec |proof )?fn \w+[^\n]*$", re.M)
+    for a, b, what in ((r"&str\b", "&[u8]", "bytes"), (r"&\[u8\]", "&str", "text")):
+        c, d = (r"\bString\b", "Vec<u8>") if what == "bytes" else (r"\bVec<u8>", "String")
+
+        def turned(m):
+            return re.sub(c, d, re.sub(a, b, m.group(0)))
+
+        lines = [m for m in heads.finditer(text) if turned(m) != m.group(0)]
+        if lines:
+            whole.append(("text", f"every signature: {what}", heads.sub(turned, text)))
+        for m in lines:
+            one.append(("text", f"{what} at {m.start()}", text[:m.start()] + turned(m) + text[m.end():]))
+    return whole + one
 
 
 def const_edits(text):
@@ -571,10 +659,10 @@ def spread(xs, n):
 def chosen(es, n):
     """At most n edits of a file: half for the edits of types and contracts,
     which are few, and the rest for the edits inside spec fns."""
-    few = spread([e for e in es if e[0] != "spec" and e[0] not in EXTRA + ROWS + CODE], n // 2)
+    few = spread([e for e in es if e[0] != "spec" and e[0] not in EXTRA + ROWS + CODE + AROUND], n // 2)
     extra = spread([e for e in es if e[0] in EXTRA], 12)
-    for kind in ROWS + CODE:
-        extra += spread([e for e in es if e[0] == kind], ROWS_EACH if kind in ROWS else CODE_EACH)
+    for kind in ROWS + CODE + AROUND:
+        extra += spread([e for e in es if e[0] == kind], CODE_EACH if kind in CODE else ROWS_EACH)
     return few + spread([e for e in es if e[0] == "spec"], n - len(few)) + extra
 
 
@@ -588,11 +676,12 @@ def stats_of(bmb, d, name, cache, *flags):
         return None, f"exit {r.returncode}: {r.stderr[:200]}"
 
 
-def audit_file(bmb, f, per_file, work, kinds=None):
+def audit_file(bmb, tool, f, per_file, work, kinds=None):
     """The rows of one file: its edits that check, audited over the cache of
-    the file as it is; the audited edits by kind; and over the audited runs
+    the file as it is; the audited edits by kind; over the audited runs
     the definitions with unchanged rows and the dirty ones whose entry was
-    found under their own path."""
+    found under their own path; and the audited edits by the table they
+    change (`check_tables`), with their kinds."""
     src = ROOT / f
     text = src.read_text()
     d = Path(tempfile.mkdtemp(dir=work))
@@ -601,8 +690,8 @@ def audit_file(bmb, f, per_file, work, kinds=None):
     base = d / "base"
     r = subprocess.run([bmb, "emit-llvm", "--cache", str(base), "-o", "base.ll", name], cwd=d, capture_output=True, text=True)
     if r.returncode not in (0, 1) or not (base / "defs").exists():
-        return [], {}, (0, 0)
-    rows, ran, clean, unchanged = [], {}, 0, 0
+        return [], {}, (0, 0), {}
+    rows, ran, clean, unchanged, pairs = [], {}, 0, 0, []
     # What the unedited program encodes over its own cache: what is never stored.
     never = None
     for k, (kind, what, edited, *before) in enumerate(chosen(edits(text), per_file)):
@@ -624,6 +713,7 @@ def audit_file(bmb, f, per_file, work, kinds=None):
             shutil.copytree(base, e / "cache")
         stats, error = stats_of(bmb, e, name, "cache", "--audit", "--recompute-keys")
         ran[kind] = ran.get(kind, 0) + 1
+        pairs.append((kind, (e / "b" if before else d) / name, e / name))
         row = {"file": f, "kind": kind, "edit": what}
         if stats is None:
             rows.append(dict(row, error=error))
@@ -648,8 +738,36 @@ def audit_file(bmb, f, per_file, work, kinds=None):
                 rows.append(dict(row, error=error or "the unedited program did not run"))
             elif sorted(again["encoded"]) != renamed:
                 rows.append(dict(row, not_found=sorted(set(again["encoded"]) - set(renamed))))
+    tables = {}
+    said = subprocess.run([tool], input="".join(f"{b}\t{e}\n" for _, b, e in pairs), capture_output=True, text=True)
+    lines = said.stdout.splitlines()
+    if said.returncode != 0 or len(lines) != len(pairs) or "!" in lines:
+        rows.append({"file": f, "error": f"check_tables: exit {said.returncode}, {len(lines)} of {len(pairs)} lines"})
+    for (kind, _, _), line in zip(pairs, lines):
+        for table in line.split():
+            by = tables.setdefault(table, {})
+            by[kind] = by.get(kind, 0) + 1
     shutil.rmtree(d, ignore_errors=True)
-    return rows, ran, (clean, unchanged)
+    return rows, ran, (clean, unchanged), tables
+
+
+def table_gaps(tables):
+    """What is wrong with `tables` (the audited edits by table and kind) of
+    a whole run: a table no edit changes, and one of UNREAD that is read."""
+    src = ROOT / "compiler" / "src"
+    verify = (src / "verify.rs").read_text()
+    inside = verify[verify.index("pub struct Tables {"):]
+    names = re.findall(r"^    pub (\w+):", inside[:inside.index("\n}\n")], re.M)
+    out = [f"no edit changes the table `{n}` for a definition whose text is the same: add a kind of edit, "
+           "or say in UNREAD who reads it" for n in names if n not in tables and n not in UNREAD]
+    for n in UNREAD:
+        if n not in names:
+            out.append(f"UNREAD names `{n}`, no table of the checker")
+        # `Tables::lowered` and `slice_view` copy it.
+        read = re.compile(rf"\b(?:t|tb|tables|view)\s*\.{n}\b(?!\()")
+        out += [f"`{n}` is in UNREAD, and {p.relative_to(src)} reads it" for p in sorted(src.rglob("*.rs"))
+                if p.name not in UNREAD_BY and read.search(p.read_text())]
+    return out
 
 
 def main():
@@ -663,25 +781,36 @@ def main():
     a = ap.parse_args()
     kinds = set(a.kinds.split(",")) if a.kinds else None
     a.bmb = str(Path(a.bmb).resolve())
-    bad = []
+    subprocess.run(["cargo", "build", "--release", "--quiet", "--example", "check_tables"], cwd=ROOT, check=True)
+    tool = ROOT / "target" / "release" / "examples" / "check_tables"
+    bad, tables = [], {}
     with tempfile.TemporaryDirectory() as work:
         for g in a.groups.split(","):
             if g not in GROUPS:
                 sys.exit(f"key_audit: no group `{g}` (groups: {', '.join(GROUPS)})")
             files = sorted({f for _, fs in cross_solver.programs(g) if len(fs) == 1 for f in fs})
             with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
-                got = list(ex.map(lambda f: audit_file(a.bmb, f, a.per_file, work, kinds), files))
-            rows = [r for rs, _, _ in got for r in rs]
+                got = list(ex.map(lambda f: audit_file(a.bmb, tool, f, a.per_file, work, kinds), files))
+            rows = [r for rs, _, _, _ in got for r in rs]
             by_kind = {}
-            for _, ran, _ in got:
+            for _, ran, _, _ in got:
                 for kind, n in ran.items():
                     by_kind[kind] = by_kind.get(kind, 0) + n
             print(json.dumps({"group": g, "files": len(files), "edits_audited": sum(by_kind.values()),
                               "by_kind": dict(sorted(by_kind.items())),
-                              "keys_clean": sum(c for _, _, (c, _) in got),
-                              "keys_dirty_unchanged": sum(u for _, _, (_, u) in got),
+                              "keys_clean": sum(c for _, _, (c, _), _ in got),
+                              "keys_dirty_unchanged": sum(u for _, _, (_, u), _ in got),
                               "differences": len(rows)}), flush=True)
             bad += rows
+            for _, _, _, ts in got:
+                for table, by in ts.items():
+                    for kind, n in by.items():
+                        all_of = tables.setdefault(table, {})
+                        all_of[kind] = all_of.get(kind, 0) + n
+    print(json.dumps({"edits_by_table": {t: dict(sorted(by.items())) for t, by in sorted(tables.items())}}))
+    # A part of the groups or the kinds says nothing of the tables.
+    if not kinds and set(a.groups.split(",")) == set(GROUPS):
+        bad += [{"table": g} for g in table_gaps(tables)]
     for r in bad:
         print(json.dumps(r))
     if a.rows:
