@@ -1327,7 +1327,7 @@ pub fn reads_sources(files: &[(String, String)]) -> Result<String, String> {
     if fe.diags.has_errors() {
         return Err(fe.diags.to_jsonl(&fe.sm));
     }
-    let (defs, types) = incremental::proof_reads(&fe.program, &fe.tables, &fe.sm);
+    let (defs, types) = incremental::proof_reads(&fe.program, &fe.tables);
     let mut out = String::new();
     for (path, d) in &defs {
         let uses: Vec<String> = d.uses.iter().map(|u| diag::json_str(u)).collect();

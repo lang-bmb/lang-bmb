@@ -602,6 +602,10 @@
    "out": "0f1d7873dfdfd378",
    "src": "7e839be295d722f9"
   },
+  "tests/run/code_keys.bmb": {
+   "out": "a5f9e436f7db0ba0",
+   "src": "af755a2d5ccb657f"
+  },
   "tests/run/collatz.bmb": {
    "out": "d39f1d077a351c9f",
    "src": "17252cae016e42bc"

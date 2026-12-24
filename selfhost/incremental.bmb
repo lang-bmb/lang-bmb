@@ -63,6 +63,22 @@ mod incremental {
     #[summary("The branch a key takes for one item (stage0 Taken and How, ADR-0175 decision 1), by the name a row holds, and how the item is read there: how is 0 for the text read_text gives with read (0 the whole text, 1 the caller surface, 2 the declaration), 1 for a struct left as a mark, 2 for a struct's fields fields, 3 for a trait method; masked says the item is a struct read by fields (whole, or fields), which a key writes down by its number")]
     struct Taken { branch: String, how: u8, read: u8, whole: bool, fields: Vec<usize>, masked: bool }
 
+    #[summary("The types an IR key reads: their texts in the order read, a line each, whether there is one, and the data types they name")]
+    struct TypesRead { texts: String, any: bool, todo: Vec<String> }
+
+    impl TypesRead {
+        #[summary("Reads one more type")]
+        #[effects(alloc)]
+        fn add(self: &mut TypesRead, t: &ast::TypeKind) -> () {
+            if self.any {
+                self.texts.push_str("\n");
+            }
+            self.any = true;
+            self.texts.push_str(types::text(t).as_str());
+            named_in(t, &mut self.todo, 100000);
+        }
+    }
+
     #[summary("Adds to named the fields more holds; whether one was new")]
     #[effects(alloc)]
     fn add_named(named: &mut table::Table<Vec<usize>>, more: &table::Table<Vec<usize>>) -> bool {
@@ -161,6 +177,17 @@ mod incremental {
         };
         memo.insert(r, h.clone());
         h
+    }
+
+    #[summary("The functions definition path calls that are definitions of the program, by the checker's call graph, and for a trait method every impl's function of it: the instance of the caller decides which one runs (the callees of stage0 ir_keys_of), sorted")]
+    #[effects(alloc)]
+    fn called_by(ck: &body::Checked, kinds: &table::Table<ast::FnKind>, path: &str) -> Vec<String> {
+        let mut all: Vec<String> = Vec::new();
+        match ck.b.calls.find(path) {
+            None => {},
+            Some(at) => { for i in 0..ck.b.calls.items[at].len() invariant 0 <= i && i <= ck.b.calls.items[at].len(), { let c: String = ck.b.calls.items[at][i].clone(); let more: Vec<String> = impls_of(ck, kinds, c.as_str()); ast::append::<String>(&mut all, more); if kinds.has(c.as_str()) { all.push(c.clone()); } } },
+        }
+        body::sorted_set(all.as_slice())
     }
 
     #[summary("Checks one line's digest (stage0 check_line): its key and payload when the payload unescapes and the digest holds. The entry's key is the line's (line_key)")]
@@ -951,7 +978,7 @@ mod incremental {
         Some(sha256::hex(text.as_bytes()))
     }
 
-    #[summary("The IR keys of every definition of the checked program (the IR half of stage0 Session::keys): the SHA-256 of `ir`, the sections of the definition's path, unit, qualified text and source text (which places the runtime checks), one section per executable or proof function its qualified text names (and the trait method a trait impl's function refines, and every impl's function of a trait method named) with the digest of that callee's caller text, and one section per data type its text or a text it reaches names (closed over fields and payloads) with its key line. What a text reaches: the definitions it names, and from each the definitions its text names, a spec fn's whole text and any other function's caller text")]
+    #[summary("The IR keys of every definition of the checked program (stage0 Session::ir_keys_of): the SHA-256 of `ir`, the sections of the definition's path, unit, qualified text and source text (which places the runtime checks), one section per function it calls (and every impl's function of a trait method called) with the digest of that callee's caller text, the types of what it reads (each callee's parameters and result, each syntax node with its type arguments, each local), and one section per data type those name (closed over fields and payloads) with its key line. The callees and the types are the checker's tables, as code generation reads them: a call written `x.f()` names its function nowhere in the text")]
     #[effects(alloc)]
     fn ir_keys(ck: &body::Checked, low: &lowered::Tables, sm: &source::SourceMap) -> table::Table<String> {
         let defs: Vec<codegen::Def> = codegen::sorted_defs(&ck.program, low);
@@ -986,9 +1013,7 @@ mod incremental {
         }
         let heads: table::Table<String> = fmt::impl_heads(&ck.b.c.fns);
         let mut pr: fmt::Printer = fmt::qualifying(ck.b.c.fns.clone(), ck.b.const_uses.clone(), "");
-        let mut texts: table::Table<String> = table::new::<String>();
         let mut callers: table::Table<String> = table::new::<String>();
-        let mut reads: table::Table<Vec<String>> = table::new::<Vec<String>>();
         let mut out: table::Table<String> = table::new::<String>();
         for i in 0..defs.len()
             invariant 0 <= i && i <= defs.len(),
@@ -1000,120 +1025,54 @@ mod incremental {
                 None => String::new(),
                 Some(t) => t,
             };
-            let refines: Vec<String> = match encode_decls::refinement_of(low, path.as_str()) {
-                None => Vec::new(),
-                Some(rf) => { let mut one: Vec<String> = Vec::new(); one.push(rf.base.clone()); one },
-            };
-            let mut named: Vec<String> = Vec::new();
-            let ws: Vec<String> = words(qual.as_str());
-            for w in 0..ws.len()
-                invariant 0 <= w && w <= ws.len(),
-            {
-                if encode_query::has(ws[w].as_str(), "::") && ws[w] != path && kinds.has(ws[w].as_str()) {
-                    named.push(ws[w].clone());
-                }
-            }
-            for r0 in 0..refines.len()
-                invariant 0 <= r0 && r0 <= refines.len(),
-            {
-                named.push(refines[r0].clone());
-            }
-            let mut refs: Vec<String> = Vec::new();
-            for k in 0..named.len()
-                invariant 0 <= k && k <= named.len(),
-            {
-                refs.push(named[k].clone());
-                let more: Vec<String> = impls_of(ck, &kinds, named[k].as_str());
-                ast::append::<String>(&mut refs, more);
-            }
-            let mut refs2: Vec<String> = Vec::new();
-            for k2 in 0..refs.len()
-                invariant 0 <= k2 && k2 <= refs.len(),
-            {
-                if refs[k2] != path {
-                    refs2.push(refs[k2].clone());
-                }
-            }
-            let sorted_refs: Vec<String> = body::sorted_set(refs2.as_slice());
             let mut ik: String = String::from("ir\n");
             section(&mut ik, "path", path.as_str());
             section(&mut ik, "unit", unit.as_str());
             section(&mut ik, "qualified", qual.as_str());
             section(&mut ik, "source", slice.as_str());
-            for r in 0..sorted_refs.len()
-                invariant 0 <= r && r <= sorted_refs.len(),
+            let mut read: TypesRead = TypesRead { texts: String::new(), any: false, todo: Vec::new() };
+            let called: Vec<String> = called_by(ck, &kinds, path.as_str());
+            for r in 0..called.len()
+                invariant 0 <= r && r <= called.len(),
             {
-                match kinds.find(sorted_refs[r].as_str()) {
+                match ck.b.c.fns.find(called[r].as_str()) {
                     None => {},
-                    Some(ka) => { if !body::is_spec(kinds.items[ka]) { let h: String = caller_hash(&mut pr, &heads, &by_path, &mut callers, sorted_refs[r].as_str()); section(&mut ik, "callee", types::cat3(sorted_refs[r].as_str(), " ", h.as_str()).as_str()); } },
+                    Some(sa) => { let h: String = caller_hash(&mut pr, &heads, &by_path, &mut callers, called[r].as_str()); section(&mut ik, "callee", types::cat3(called[r].as_str(), " ", h.as_str()).as_str()); for q in 0..ck.b.c.fns.items[sa].params.len() invariant 0 <= q && q <= ck.b.c.fns.items[sa].params.len(), { read.add(&ck.b.c.fns.items[sa].params[q]); } read.add(&ck.b.c.fns.items[sa].ret); },
                 }
             }
-            let mut reach: table::Table<bool> = table::new::<bool>();
-            let mut todo: Vec<String> = Vec::new();
-            let first: Vec<String> = named_defs(ck, &kinds, qual.as_str());
-            for a in 0..first.len()
-                invariant 0 <= a && a <= first.len(),
+            let nodes: Vec<source::Span> = node_spans(&defs[i].d);
+            for a in 0..nodes.len()
+                invariant 0 <= a && a <= nodes.len(),
             {
-                if !reach.has(first[a].as_str()) {
-                    reach.insert(first[a].as_str(), true);
-                    todo.push(first[a].clone());
+                let sk: String = body::span_key(nodes[a]);
+                match ck.b.types.find(sk.as_str()) {
+                    None => {},
+                    Some(ta) => read.add(&ck.b.types.items[ta]),
+                }
+                match ck.b.targs.find(sk.as_str()) {
+                    None => {},
+                    Some(ga) => { for g in 0..ck.b.targs.items[ga].len() invariant 0 <= g && g <= ck.b.targs.items[ga].len(), { read.add(&ck.b.targs.items[ga][g]); } },
                 }
             }
-            if !reach.has(path.as_str()) {
-                reach.insert(path.as_str(), true);
-                todo.push(path.clone());
+            match ck.b.locals.find(path.as_str()) {
+                None => {},
+                Some(la) => { for n3 in 0..ck.b.locals.items[la].len() invariant 0 <= n3, { match ck.b.locals.items[la].nth(n3) { None => {}, Some(lt) => read.add(&ck.b.locals.items[la].items[lt]), } } },
             }
-            for r1 in 0..refines.len()
-                invariant 0 <= r1 && r1 <= refines.len(),
-            {
-                if !reach.has(refines[r1].as_str()) {
-                    reach.insert(refines[r1].as_str(), true);
-                    todo.push(refines[r1].clone());
-                }
-            }
+            section(&mut ik, "types", read.texts.as_str());
+            let mut tys: table::Table<bool> = table::new::<bool>();
+            let mut todo: Vec<String> = read.todo.clone();
             let mut fuel: usize = 1000000000;
             while todo.len() > 0 && fuel > 0
                 decreases fuel,
             {
                 fuel = fuel - 1;
-                let x: String = match todo.pop() {
-                    None => String::new(),
-                    Some(y) => y,
-                };
-                let next: Vec<String> = reads_of(ck, &mut pr, &heads, &by_path, &kinds, &mut texts, &mut reads, x.as_str());
-                for b in 0..next.len()
-                    invariant 0 <= b && b <= next.len(),
-                {
-                    if !reach.has(next[b].as_str()) {
-                        reach.insert(next[b].as_str(), true);
-                        todo.push(next[b].clone());
-                    }
-                }
-            }
-            let mut tys: table::Table<bool> = table::new::<bool>();
-            let mut tytodo: Vec<String> = Vec::new();
-            type_words(ck, qual.as_str(), unit.as_str(), &mut tys, &mut tytodo);
-            for n3 in 0..reach.len()
-                invariant 0 <= n3,
-            {
-                let r3: String = reach.key(n3);
-                match by_path.find(r3.as_str()) {
-                    None => {},
-                    Some(ba) => { let t3: String = text_of(&mut pr, &heads, &by_path, &mut texts, r3.as_str()); let u3: String = by_path.items[ba].unit.clone(); type_words(ck, t3.as_str(), u3.as_str(), &mut tys, &mut tytodo); },
-                }
-            }
-            let mut fuel2: usize = 1000000000;
-            while tytodo.len() > 0 && fuel2 > 0
-                decreases fuel2,
-            {
-                fuel2 = fuel2 - 1;
-                let ty: String = match tytodo.pop() {
+                let ty: String = match todo.pop() {
                     None => String::new(),
                     Some(z) => z,
                 };
                 match ck.b.c.adts.find(ty.as_str()) {
                     None => {},
-                    Some(ta) => { let rs: Vec<String> = adt_refs(&ck.b.c.adts.items[ta]); for c in 0..rs.len() invariant 0 <= c && c <= rs.len(), { if ck.b.c.adts.has(rs[c].as_str()) && !tys.has(rs[c].as_str()) { tys.insert(rs[c].as_str(), true); tytodo.push(rs[c].clone()); } } },
+                    Some(da) => { if !tys.has(ty.as_str()) { tys.insert(ty.as_str(), true); let more: Vec<String> = adt_refs(&ck.b.c.adts.items[da]); ast::append::<String>(&mut todo, more); } },
                 }
             }
             for n4 in 0..tys.len()
@@ -2790,10 +2749,19 @@ mod incremental {
         }
     }
 
-    #[summary("The digest of a definition's script as the solver receives it (stage0 script_digest: canonical symbols, ADR-0063), the same for a renamed definition")]
+    #[summary("The digest of a definition's script as the solver receives it (stage0 script_digest: canonical symbols, ADR-0063), the same for a renamed definition. A comment line is no command, though its text can hold parentheses")]
     #[effects(alloc)]
     fn script_digest(script: &str) -> String {
-        sha256::hex(encode_query::canonical(script).as_bytes())
+        let lines: Vec<String> = encode_query::lines_of(script);
+        let mut commands: Vec<String> = Vec::new();
+        for i in 0..lines.len()
+            invariant 0 <= i && i <= lines.len(),
+        {
+            if !(lines[i].len() > 0 && lines[i].as_bytes()[0] == 59) {
+                commands.push(lines[i].clone());
+            }
+        }
+        sha256::hex(encode_query::canonical(types::join(commands.as_slice(), "\n").as_str()).as_bytes())
     }
 
     #[summary("Appends a section of a key: its tag, the length of its text in bytes, a line feed, the text, a line feed (stage0 section)")]

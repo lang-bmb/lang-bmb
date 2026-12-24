@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The proof keys against the queries, over edits of what a key reads of others.
+"""The proof keys against the queries, and the keys of the code against the
+code, over edits of what a key reads of others.
 
   scripts/key_audit.py [--jobs N] [--groups a,b,..] [--bmb BMB] [--per-file N] [--rows FILE]
                        [--kinds a,b,..]
@@ -15,8 +16,14 @@ definition whose cache entry has unchanged rows (ADR-0175), the key written
 now with the key of the entry: a key taken from such an entry must be the
 key that would be written.
 
-Here every program is proved into a cache, then edited one place at a time,
-and each edit is proved with `--audit` over a copy of that cache. The edits
+The code of a definition is reused by a key of its own (`I` entries), which
+must hold what code generation reads: `bmb emit-llvm --audit` also lowers
+each definition whose code the cache would reuse and compares the module
+text, the runtime checks and the instances.
+
+Here every program is proved and lowered into a cache (`emit-llvm`), then
+edited one place at a time, and each edit is lowered with `--audit` over a
+copy of that cache. The edits
 are of what a definition reads of *other* items, where a key can fall
 behind the encoder (an edit of a definition's own text changes its key by
 construction):
@@ -98,6 +105,19 @@ from, or a text and not the key (ADR-0175 decision 5):
   decl     the declaration of a spec fn: an integer type of a parameter
            becomes another one
 
+and the edits of what code generation reads and the text does not name:
+
+  result   a function whose result is an integer returns another integer
+           type: a caller that calls it as a method (`x.f()`) shows neither
+           the function nor the type
+  capture  a local with a literal value, declared in a function that writes
+           a closure, gets another integer type: the closure's own function
+           reads the captured value at that type
+  generics a struct's first two type parameters change places, its fields
+           and its uses as they were
+  own      an impl gets a function of its own where the trait has a default
+           body: a method call then runs another function
+
 An edit that does not check is left out (`bmb check`). The check fails when
 an audited run reports a difference (`audit_mismatches` of `--stats`), when
 a definition with unchanged rows gets another key than its entry's
@@ -107,7 +127,7 @@ corpus, seeds, lib), each of one file; `--per-file` bounds the edits of one
 file (default 24: up to half of them edits of types and
 contracts, the rest spread over the places inside spec fns), up to 12
 more of the kinds `held`, `shape`, `elem`, `owner`, `trigger` and `const`, which are few in a file and
-are not to be crowded out, and up to 2 of each kind of the second list.
+are not to be crowded out, and up to 2 of each kind of the second list and 4 of each of the third.
 `--kinds` keeps the edits of the kinds named. Each group's line counts the
 audited edits by kind, and over its runs the definitions with unchanged rows
 (`keys_clean`) and the others whose entry was found under their own path by
@@ -150,6 +170,9 @@ EXTRA = ("held", "shape", "elem", "owner", "trigger", "const")
 # The edits of rows (ADR-0175 decision 5): up to ROWS_EACH of each in a file.
 ROWS = ("cycle", "speccycle", "impl", "shadow", "enum", "rule", "requires", "defname", "decl")
 ROWS_EACH = 2
+# The edits of what code generation reads: up to CODE_EACH of each in a file.
+CODE = ("result", "capture", "generics", "own")
+CODE_EACH = 4
 # A function with its contract lines: indent, name, parameters, result, body.
 FN = re.compile(r"^( +)(?:spec )?fn (\w+)\(([^\n]*)\) -> ([^\n{]*?)(?: \{\n|\n(?:\1 +[^\n]*\n)*?\1\{\n)(.*?)^\1\}$", re.M | re.S)
 CLOSURE = re.compile(r"\|\w+: [^|\n]*\| -> ")
@@ -160,6 +183,8 @@ SPEC_WHOLE = re.compile(r"^( +)spec fn (\w+)(<[^>\n]*>)?\(([^\n]*?)\) -> [^\n{]*
 # A const on one line: name, type, value.
 CONST = re.compile(r"^ +const (\w+): ([^=\n]+) = ([^;\n]+);$", re.M)
 INT_TYPE = re.compile(r"\b(?:[iu](?:8|16|32|64)|usize)\b")
+TRAIT = re.compile(r"^( +)trait (\w+) \{\n(.*?)^\1\}\n", re.M | re.S)
+LOCAL = re.compile(r"\blet (?:mut )?(\w+): (\w+) = \d+;")
 TRAIT_IMPL = re.compile(r"^( +)impl (\w+) for (\w+) \{\n(.*?)^\1\}\n", re.M | re.S)
 SCALAR = {"i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "bool"}
 
@@ -424,7 +449,41 @@ def edits(text):
             at = m.end(4) + f.start(1)
             out.append(("owner", f"literal {f.group(1)} of {m.group(2)} at {at}",
                         text[:at] + str(int(f.group(1)) + 1) + text[at + len(f.group(1)):]))
-    return out + trigger_edits(text) + row_edits(text)
+    return out + trigger_edits(text) + row_edits(text) + code_edits(text)
+
+
+def code_edits(text):
+    """The edits of what code generation reads and the text does not name."""
+    out = []
+
+    def put(kind, what, lo, hi, new):
+        out.append((kind, what, text[:lo] + new + text[hi:]))
+
+    for m in FN.finditer(text):
+        if text[m.start():m.start(2)].lstrip().startswith("spec "):
+            continue
+        if m.group(4) in RESHAPE:
+            put("result", f"{m.group(2)} -> {RESHAPE[m.group(4)]}", m.start(4), m.end(4), RESHAPE[m.group(4)])
+        made = CLOSURE.search(m.group(5))
+        for f in LOCAL.finditer(m.group(5), 0, made.start() if made else 0):
+            to = {"u8": "u64", "i8": "i64"}.get(f.group(2), "i8" if f.group(2).startswith("i") else "u8")
+            if f.group(2) in RESHAPE:
+                at = m.start(5)
+                put("capture", f"{f.group(1)}: {to} in {m.group(2)}", at + f.start(2), at + f.end(2), to)
+    for m in STRUCT.finditer(text):
+        gs = fields(m.group(3)[1:-1]) if m.group(3) else []
+        if len(gs) >= 2:
+            put("generics", m.group(2), m.start(3), m.end(3), "<" + ", ".join([gs[1], gs[0]] + gs[2:]) + ">")
+    # Each trait function with a body, attributes included, for each impl
+    # that has none of its name.
+    for t in TRAIT.finditer(text):
+        ind = t.group(1) + "    "
+        for f in re.finditer(rf"(?:^{ind}#\[[^\n]*\n)*^{ind}fn (\w+)\([^\n]*\{{\n.*?^{ind}\}}\n", t.group(3), re.M | re.S):
+            for m in TRAIT_IMPL.finditer(text):
+                if m.group(2) == t.group(2) and not re.search(rf"\bfn {f.group(1)}\(", m.group(4)):
+                    own = re.sub(r"\bSelf\b", m.group(3), f.group(0))
+                    put("own", f"{f.group(1)} of {m.group(3)}", m.start(4), m.start(4), own + "\n")
+    return out
 
 
 def const_edits(text):
@@ -512,16 +571,16 @@ def spread(xs, n):
 def chosen(es, n):
     """At most n edits of a file: half for the edits of types and contracts,
     which are few, and the rest for the edits inside spec fns."""
-    few = spread([e for e in es if e[0] != "spec" and e[0] not in EXTRA + ROWS], n // 2)
+    few = spread([e for e in es if e[0] != "spec" and e[0] not in EXTRA + ROWS + CODE], n // 2)
     extra = spread([e for e in es if e[0] in EXTRA], 12)
-    for kind in ROWS:
-        extra += spread([e for e in es if e[0] == kind], ROWS_EACH)
+    for kind in ROWS + CODE:
+        extra += spread([e for e in es if e[0] == kind], ROWS_EACH if kind in ROWS else CODE_EACH)
     return few + spread([e for e in es if e[0] == "spec"], n - len(few)) + extra
 
 
 def stats_of(bmb, d, name, cache, *flags):
-    """The `--stats` of one `verify` of `name` in `d` over `cache`, and what the run left on standard error when there are none."""
-    r = subprocess.run([bmb, "verify", *flags, "--cache", cache, "--stats", "stats.json", name],
+    """The `--stats` of one `emit-llvm` of `name` in `d` over `cache`, and what the run left on standard error when there are none."""
+    r = subprocess.run([bmb, "emit-llvm", *flags, "--cache", cache, "--stats", "stats.json", "-o", "out.ll", name],
                        cwd=d, capture_output=True, text=True)
     try:
         return json.loads((d / "stats.json").read_text()), None
@@ -540,7 +599,7 @@ def audit_file(bmb, f, per_file, work, kinds=None):
     name = src.name
     (d / name).write_text(text)
     base = d / "base"
-    r = subprocess.run([bmb, "verify", "--cache", str(base), name], cwd=d, capture_output=True, text=True)
+    r = subprocess.run([bmb, "emit-llvm", "--cache", str(base), "-o", "base.ll", name], cwd=d, capture_output=True, text=True)
     if r.returncode not in (0, 1) or not (base / "defs").exists():
         return [], {}, (0, 0)
     rows, ran, clean, unchanged = [], {}, 0, 0
@@ -558,7 +617,7 @@ def audit_file(bmb, f, per_file, work, kinds=None):
             # The edit is of another program than the file: that one's cache.
             (e / "b").mkdir()
             (e / "b" / name).write_text(before[0])
-            r = subprocess.run([bmb, "verify", "--cache", str(e / "cache"), name], cwd=e / "b", capture_output=True)
+            r = subprocess.run([bmb, "emit-llvm", "--cache", str(e / "cache"), "-o", "b.ll", name], cwd=e / "b", capture_output=True)
             if r.returncode not in (0, 1) or not (e / "cache" / "defs").exists():
                 continue
         else:
@@ -631,7 +690,7 @@ def main():
                 f.write(json.dumps(r) + "\n")
     if bad:
         sys.exit(1)
-    print("key_audit: every reused proof is the one a run without the cache gives, "
+    print("key_audit: every reused proof and every reused code is the one a run without the cache gives, "
           "and every definition with unchanged rows has the key of its entry")
 
 

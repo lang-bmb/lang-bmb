@@ -553,8 +553,8 @@
         "selfhost/incremental.bmb"
       ],
       "pin": {
-        "stage0": "20b162a1798978361c1b66f5d73734bdc876262387d5df3e6d78392b1e16b9df",
-        "port": "c3b4b0cbedc5dec2e271c4039a8a1f2a1611b5f151fb2f9553ecd21e9194e709"
+        "stage0": "702bf3dc0ffc63cfaa178c1d7a822f78d193d8020d49f4100972b49aa4bd7f86",
+        "port": "0941becfb43bafe8d2050f7231fc18a3c511e9b4ac3bafc1ecd5dd383b5e420d"
       },
       "ledger": {
         "session_tokens": null,
@@ -609,7 +609,7 @@
         "selfhost/lib.bmb"
       ],
       "pin": {
-        "stage0": "dc359f75394b193473af8f717b7507ce63aeff49fa1b2e4f1e4d6c806e364958",
+        "stage0": "ef130f577e0da0d8461b486f1a4f567431dbb65f7896c2d90ad9fa0906d68ddd",
         "port": "68ed815fcdba378fa9f0f25d6603b8a518691423b2bbb47585d1c649e72d80f9"
       },
       "ledger": {
@@ -650,6 +650,13 @@
           "port_before": "77ce1eb03eff9e4fa98f2aca91c6ef93dd1349b18c5cf1d53bfbd8ba05499365",
           "port_after": "77ce1eb03eff9e4fa98f2aca91c6ef93dd1349b18c5cf1d53bfbd8ba05499365",
           "reason": "a session computes no key when it is made: the proof pass writes a proof key when it looks the definition up, and the IR keys are computed before code generation only (Session::with_ir), as the port's emit_checked does with incremental::with_ir; bmb uses keeps one session over its verifications; keys, proof results and IR byte-identical on selfhost/*.bmb"
+        },
+        {
+          "stage0_before": "dc359f75394b193473af8f717b7507ce63aeff49fa1b2e4f1e4d6c806e364958",
+          "stage0_after": "ef130f577e0da0d8461b486f1a4f567431dbb65f7896c2d90ad9fa0906d68ddd",
+          "port_before": "68ed815fcdba378fa9f0f25d6603b8a518691423b2bbb47585d1c649e72d80f9",
+          "port_after": "68ed815fcdba378fa9f0f25d6603b8a518691423b2bbb47585d1c649e72d80f9",
+          "reason": "a function of the incremental cache lost a parameter it no longer reads (the source map); the port's never had it"
         }
       ]
     },

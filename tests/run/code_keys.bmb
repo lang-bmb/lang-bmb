@@ -1,0 +1,80 @@
+#[summary("What the code of a definition reads of others without naming it in its text: the result type of a method it calls and the function a method call runs (an impl's own or the trait's default), the type of a local a closure captured, and the order of a generic type's parameters. tests/incremental.rs edits each and builds over the cache")]
+mod ck {
+    trait Shown {
+        #[effects(pure)]
+        fn plain(self: &Self) -> i64 {
+            7
+        }
+
+        #[effects(pure)]
+        fn shown(self: &Self) -> i64;
+    }
+
+    struct P<A, B> { x: A, y: B }
+
+    struct S { a: i64 }
+
+    impl S {
+        #[effects(pure)]
+        fn count(self: &S) -> i64 {
+            3
+        }
+    }
+
+    impl Shown for S {
+        #[effects(pure)]
+        fn shown(self: &S) -> i64 {
+            1
+        }
+    }
+
+    #[effects(pure)]
+    fn apply<F: Fn(i64) -> i64>(f: F, x: i64) -> i64
+        requires f.requires(x),
+    {
+        f(x)
+    }
+
+    #[effects(pure)]
+    fn captured(x: i64) -> i64 {
+        let k: u64 = 2;
+        let a: u8 = 77;
+        let t: [i64; 4] = [10, 11, 12, 13];
+        apply::<_>(move |y: i64| -> i64 requires k < 4, { let i: i64 = t[k as usize]; if a > 0 { i } else { 0 } }, x)
+    }
+
+    #[effects(pure)]
+    fn first(p: &P<u8, i8>) -> i64 {
+        p.x as i64
+    }
+
+    #[effects(io)]
+    fn main() -> () {
+        let s: S = S { a: 1 };
+        if many(&s) {
+            print_i64(1);
+        } else {
+            print_i64(0);
+        }
+        print_i64(ran(&s));
+        print_i64(named(&s));
+        print_i64(captured(1));
+        let p: P<u8, i8> = P { x: 100, y: 100 };
+        print_i64(first(&p));
+    }
+
+    #[effects(pure)]
+    fn many(s: &S) -> bool {
+        s.count() / 2 > 5
+    }
+
+    #[effects(pure)]
+    fn named(s: &S) -> i64 {
+        s.shown()
+    }
+
+    #[effects(pure)]
+    fn ran(s: &S) -> i64 {
+        s.plain()
+    }
+}

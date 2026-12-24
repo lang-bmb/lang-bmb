@@ -153,6 +153,15 @@ fn tmp(name: &str) -> PathBuf {
     d
 }
 
+/// A copy of a cache directory.
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for e in fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        fs::copy(e.path(), to.join(e.file_name())).unwrap();
+    }
+}
+
 fn files(text: &str) -> Vec<(String, String)> {
     vec![("g.bmb".to_string(), text.to_string())]
 }
@@ -1482,6 +1491,71 @@ fn the_type_of_a_const_reaches_its_readers() {
     }
     let _ = fs::remove_dir_all(&dir);
     let _ = fs::remove_dir_all(tmp("const-type-cold"));
+}
+
+/// What code generation reads of others and a definition's text does not
+/// name reaches the key of its code: a called method's result type, the
+/// function a method call runs (an impl gets its own where the trait's
+/// default body ran, a type gets an inherent one where the trait's ran), the
+/// type of what a closure captured, a generic type's parameters in order.
+/// Each edit leaves the text of `def` as it was; over the cache its code is
+/// lowered again, and the module is the one of a run without a cache.
+#[test]
+fn what_code_reads_of_others_reaches_its_key() {
+    let base = fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/run/code_keys.bmb"),
+    )
+    .unwrap();
+    let own = "    impl Shown for S {\n";
+    let plain = "        #[effects(pure)]\n        fn plain(self: &S) -> i64 {\n            6\n        }\n\n";
+    let inherent = "    impl S {\n";
+    let shown = "        #[effects(pure)]\n        fn shown(self: &S) -> i64 {\n            5\n        }\n\n";
+    let dir = tmp("code-keys");
+    let _ = fs::remove_dir_all(&dir);
+    let (_, before, _) = emit_cached(&files(&base), &dir, false);
+    assert!(before.is_some());
+    for (from, to, def) in [
+        (
+            "fn count(self: &S) -> i64",
+            "fn count(self: &S) -> u64".to_string(),
+            "ck::many",
+        ),
+        (own, format!("{own}{plain}"), "ck::ran"),
+        (inherent, format!("{inherent}{shown}"), "ck::named"),
+        (
+            "let k: u64",
+            "let k: u8".to_string(),
+            "<ck::__closure$0 as ck::__fn$0_0>::call",
+        ),
+        ("struct P<A, B>", "struct P<B, A>".to_string(), "ck::first"),
+    ] {
+        assert_eq!(base.matches(from).count(), 1, "{from}");
+        let edited = files(&base.replace(from, &to));
+        let warm = tmp("code-keys-warm");
+        let _ = fs::remove_dir_all(&warm);
+        copy_dir(&dir, &warm);
+        let (_, ir, stats) = emit_cached(&edited, &warm, false);
+        assert!(
+            set(&stats.lowered).contains(def),
+            "{to}: {:?}",
+            stats.lowered
+        );
+        assert!(
+            def == "ck::named" || set(&stats.ir_reused).contains("ck::named"),
+            "{to}"
+        );
+        let (_, cold, _) = emit_cached(&edited, &tmp("code-keys-cold"), false);
+        assert!(ir.is_some() && ir == cold, "{to}");
+        let _ = fs::remove_dir_all(tmp("code-keys-cold"));
+        let _ = fs::remove_dir_all(&warm);
+    }
+    // Another name of a closure's parameter changes no key, and no script
+    // but in its comments (`self.requires(y)` in a message): no difference.
+    assert_eq!(base.matches("|y: i64|").count(), 1);
+    let edited = files(&base.replace("|y: i64|", "|y_r: i64|"));
+    let (_, _, stats) = emit_cached(&edited, &dir, true);
+    assert_eq!(stats.audit_mismatches, Vec::<String>::new());
+    let _ = fs::remove_dir_all(&dir);
 }
 
 /// A field added whose type holds an invariant gives every `&mut`

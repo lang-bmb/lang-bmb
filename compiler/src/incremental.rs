@@ -86,8 +86,12 @@
 //!
 //! **IR key.** `D`'s source text and qualified text, the signature and
 //! contract of each executable callee (call types and return types), the
-//! usable proved obligations inside `D` (the compiler as for the proof key:
-//! by the file's header).
+//! types of its syntax nodes, their type arguments and its locals, the
+//! declarations of the data types those name, and the usable proved
+//! obligations inside `D` (the compiler as for the proof key: by the file's
+//! header). The callees and the types are those of the checker's tables,
+//! which code generation reads (`Session::ir_keys_of`): the text of a method
+//! call or of a closure names neither.
 //! An instance of a generic definition is stored under its
 //! own key: the definition's IR key, the instance's text and the data types
 //! its type arguments name. A stored fragment carries the instances it calls
@@ -251,10 +255,8 @@ pub struct DefReads {
 pub fn proof_reads(
     p: &Program,
     t: &Tables,
-    sm: &SourceMap,
 ) -> (BTreeMap<String, DefReads>, BTreeMap<String, String>) {
-    let mut rows = BTreeMap::new();
-    Session::keys(p, t, sm, None, Asked::Rows(&mut rows));
+    let rows = Session::rows(p, t);
     let types = t
         .adts
         .iter()
@@ -896,14 +898,6 @@ pub struct Session {
     pub stats: Stats,
 }
 
-/// What `Session::keys` is asked for.
-enum Asked<'a> {
-    /// The IR key of each definition.
-    IrKeys,
-    /// Each definition's proof key as rows (`proof_reads`).
-    Rows(&'a mut BTreeMap<String, DefReads>),
-}
-
 /// What a lowered fragment needs besides its text: the
 /// instances it calls (key, generic definition, substitution of its type
 /// parameters) and the instance types it uses (their LLVM declarations).
@@ -969,9 +963,12 @@ fn parse_deps(text: &str) -> Option<(IrDeps, &str)> {
 }
 
 /// The digest of a definition's script as the solver receives it
-/// (canonical symbols, ADR-0063): the same for a renamed definition.
+/// (canonical symbols, ADR-0063): the same for a renamed definition. A
+/// comment line is no command, though its text (a message that quotes the
+/// source) can hold parentheses, which `canonical` reads as one.
 fn script_digest(script: &str) -> String {
-    crate::sha256::hex(crate::smt::canonical(script).as_bytes())
+    let lines: Vec<&str> = script.lines().filter(|l| !l.starts_with(';')).collect();
+    crate::sha256::hex(crate::smt::canonical(&lines.join("\n")).as_bytes())
 }
 
 fn section(out: &mut String, tag: &str, text: &str) {
@@ -2264,7 +2261,7 @@ impl Session {
     /// `ir_lookup` and `ir_record` find and store nothing without them. A
     /// run that only proves does not call it.
     pub fn with_ir(&mut self, p: &Program, t: &Tables, sm: &SourceMap) {
-        self.ir_keys = Session::keys(p, t, sm, self.only.as_ref(), Asked::IrKeys);
+        self.ir_keys = Session::ir_keys_of(p, t, sm, self.only.as_ref());
         self.adts = t
             .adts
             .iter()
@@ -2304,22 +2301,93 @@ impl Session {
         keyer.bucket_of(path)
     }
 
-    /// What each definition reads of the others, or each of those in
-    /// `only`, by name, as `asked`: its IR key (see the module comment),
-    /// returned by path, or its proof key as rows (`proof_reads`), with
-    /// nothing returned. One walk gives both, so the rows and the IR key
-    /// follow the same texts; only what is asked for is hashed. What a
-    /// definition reads of others (their
-    /// hashes, the names their texts mention) is computed on first use, so
-    /// the keys of a few definitions cost what those definitions reach.
-    /// The proof key itself is the keyer's (`Keyer::bucket_of`).
-    fn keys(
+    /// The IR key of each definition, or of each of those in `only`, by
+    /// path (see the module comment). What lowering a definition reads of
+    /// others it reads from the checker's tables, and so does its key: the
+    /// functions it calls (`Tables::calls`: a call written `x.f()` names
+    /// its function nowhere in the text), the type of each of its syntax
+    /// nodes and locals, the type arguments of its calls, and the
+    /// declarations of the data types those name, closed over their fields
+    /// and payloads.
+    fn ir_keys_of(
         p: &Program,
         t: &Tables,
         sm: &SourceMap,
         only: Option<&BTreeSet<String>>,
-        mut asked: Asked,
     ) -> BTreeMap<String, String> {
+        use crate::check::ty_str;
+        let defs = crate::check::defs_of(p, &t.fns);
+        let decls = crate::check::trait_decls(p);
+        let all = defs.iter().chain(&decls);
+        let by_path: BTreeMap<&str, (&str, &FnDef)> = all
+            .map(|(p, u, f)| (p.as_str(), (u.as_str(), *f)))
+            .collect();
+        let sigs = crate::fmt::SigsBySpan::new(&t.fns);
+        // Each callee's caller text, digested once.
+        let mut callers: BTreeMap<String, String> = BTreeMap::new();
+        let mut keys = BTreeMap::new();
+        for (path, unit, f) in &defs {
+            if only.is_some_and(|o| !o.contains(path)) {
+                continue;
+            }
+            let src = &sm.file(f.span.file).text;
+            let slice = src.get(f.span.lo as usize..f.span.hi as usize);
+            let qual = crate::fmt::qualified_text_at(f, unit, t, sigs.get(f), true);
+            let mut ik = String::from("ir\n");
+            section(&mut ik, "path", path);
+            section(&mut ik, "unit", unit);
+            section(&mut ik, "qualified", &qual);
+            section(&mut ik, "source", slice.unwrap_or_default());
+            let mut tys: Vec<&TypeKind> = Vec::new();
+            // A trait method stands for each impl's function too: the
+            // instance of the caller decides which one runs.
+            let called = t.calls.get(path).into_iter().flatten();
+            let called: BTreeSet<String> = called
+                .flat_map(|c| std::iter::once(c.clone()).chain(impls_of(t, c)))
+                .collect();
+            for c in &called {
+                let (Some(&(u, g)), Some(sig)) = (by_path.get(c.as_str()), t.fns.get(c)) else {
+                    continue;
+                };
+                let hash = callers.entry(c.clone()).or_insert_with(|| {
+                    let text = crate::fmt::caller_text_at(g, u, t, sigs.get(g));
+                    crate::sha256::hex(text.as_bytes())
+                });
+                section(&mut ik, "callee", &format!("{c} {hash}"));
+                tys.extend(sig.params.iter().chain([&sig.ret]));
+            }
+            for s in node_spans(f) {
+                let at = (s.file, s.lo, s.hi);
+                tys.extend(t.types.get(&at));
+                tys.extend(t.targs.get(&at).into_iter().flatten());
+            }
+            tys.extend(t.locals.get(path).into_iter().flat_map(|m| m.values()));
+            // The types as they are at the uses: another order of a generic
+            // type's parameters shows in them alone.
+            let texts: Vec<String> = tys.iter().map(|x| ty_str(x)).collect();
+            section(&mut ik, "types", &texts.join("\n"));
+            let mut todo: Vec<String> = Vec::new();
+            tys.iter().for_each(|x| named_types(x, &mut todo));
+            let mut named: BTreeSet<String> = BTreeSet::new();
+            while let Some(ty) = todo.pop() {
+                if let Some(a) = t.adts.get(&ty)
+                    && named.insert(ty)
+                {
+                    todo.extend(adt_refs(a));
+                }
+            }
+            for ty in &named {
+                section(&mut ik, "type", &adt_line(&t.adts[ty]));
+            }
+            keys.insert(path.clone(), crate::sha256::hex(ik.as_bytes()));
+        }
+        keys
+    }
+
+    /// The proof key of each definition as rows (`proof_reads`): what it
+    /// reads of the others, by name. The proof key itself is the keyer's
+    /// (`Keyer::bucket_of`).
+    fn rows(p: &Program, t: &Tables) -> BTreeMap<String, DefReads> {
         let mut defs = crate::check::defs_of(p, &t.fns);
         defs.sort_by(|a, b| a.0.cmp(&b.0));
         let decls_of_traits = crate::check::trait_decls(p);
@@ -2334,16 +2402,9 @@ impl Session {
         // A trait method names every impl's function too: a call with a
         // known `Self` reads that impl's contract (ADR-0046 §4).
         let impls_of = |w: &str| -> Vec<String> {
-            let Some(tr) = t.fns.get(w).and_then(|s| s.trait_of.as_ref()) else {
-                return Vec::new();
-            };
-            let m = w.rsplit("::").next().unwrap_or_default();
-            t.trait_impls
-                .iter()
-                .filter(|i| &i.trait_path == tr)
-                .map(|i| i.fn_path(m))
-                .filter(|q| by_path.contains_key(q.as_str()))
-                .collect()
+            let mut fs = impls_of(t, w);
+            fs.retain(|q| by_path.contains_key(q.as_str()));
+            fs
         };
         // (qualified text, caller text) of each definition, written once:
         // every definition that reaches another reads one of them (a spec
@@ -2388,9 +2449,7 @@ impl Session {
             .chain(&decls_of_traits)
             .map(|(p, _, f)| (p.as_str(), f.kind))
             .collect();
-        // The rows read the keyer: the declarations of the spec fns and
-        // the key itself. An IR key reads neither.
-        let keyer = matches!(asked, Asked::Rows(_)).then(|| Keyer::new(p, t));
+        let keyer = Keyer::new(p, t);
         // Definitions a text names (full paths).
         let names = |text: &str| -> BTreeSet<String> {
             text.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':'))
@@ -2415,20 +2474,13 @@ impl Session {
                 })
                 .clone()
         };
-        let mut ir_keys = BTreeMap::new();
+        let mut rows = BTreeMap::new();
         for (path, unit, f) in &defs {
-            if only.is_some_and(|o| !o.contains(path)) {
-                continue;
-            }
             // The rows of a closure's `call` are also those of the functions
             // its proof starts in (`Context`).
             let mut paths = vec![path];
-            paths.extend(keyer.iter().flat_map(|_| t.owners_of(path)));
+            paths.extend(t.owners_of(path));
             let qual: String = paths.iter().map(|p| texts_of(p).0.clone()).collect();
-            let src = &sm.file(f.span.file).text;
-            let slice = src
-                .get(f.span.lo as usize..f.span.hi as usize)
-                .unwrap_or_default();
             // Every definition the qualified text names (full paths).
             // A trait impl's function is proved against the trait method's
             // contract too (its refinement obligations).
@@ -2461,50 +2513,28 @@ impl Session {
                 .filter(|(q, _, _)| t.recursive.get(q).is_some_and(|c| comps.contains(&c)))
                 .map(|(q, _, _)| q.as_str())
                 .collect();
-            // The proof key holds `D`'s qualified text, not its source:
-            // stored obligations are node positions (`to_nodes`), so layout
-            // and comments change no proof key (ADR-0059 §4). The IR key
-            // keeps the source text, which places the run-time checks.
-            let mut own = String::new();
-            section(&mut own, "path", path);
-            section(&mut own, "unit", unit);
-            section(&mut own, "qualified", &qual);
-            // The proof key names nothing (ADR-0063 §4): `Keyer::key`.
-            let mut ik = String::from("ir\n");
-            ik.push_str(&own);
-            section(&mut ik, "source", slice);
             // The rows of the proof key that differ between definitions
             // (`proof_reads`): (kind, what it is about, digest).
-            // A row's digest is computed only when the rows are asked for.
             let mut read: Vec<KeyRead> = Vec::new();
-            let with_rows = keyer.is_some();
-            let mut row = |kind: &'static str, path: &str, digest: &dyn Fn() -> String| {
-                if with_rows {
-                    read.push(KeyRead {
-                        kind,
-                        path: path.to_string(),
-                        digest: digest(),
-                    });
-                }
+            let mut row = |kind: &'static str, path: &str, digest: String| {
+                let path = path.to_string();
+                read.push(KeyRead { kind, path, digest });
             };
             let digest = |text: &str| crate::sha256::hex(text.as_bytes());
-            row("self", path, &|| digest(&qual));
-            row("component", path, &|| digest(&comp.join(" ")));
+            row("self", path, digest(&qual));
+            row("component", path, digest(&comp.join(" ")));
             for r in &refs {
                 let r = r.as_str();
                 match kinds[r] {
                     FnKind::Exec | FnKind::Proof => {
-                        let caller = caller_hash(r);
-                        let line = format!("{r} {caller}");
-                        section(&mut ik, "callee", &line);
-                        row("callee", r, &|| caller.clone());
+                        row("callee", r, caller_hash(r));
                     }
                     FnKind::Spec if uses.contains(r) || comp.contains(&r) => {
-                        row("spec", r, &|| body_hash(r));
+                        row("spec", r, body_hash(r));
                     }
                     // Named only: the query reads its declaration (below).
                     FnKind::Spec => {
-                        row("names", r, &String::new);
+                        row("names", r, String::new());
                     }
                 }
             }
@@ -2513,7 +2543,7 @@ impl Session {
             // their bodies too.
             for r in uses.iter().filter(|u| !refs.contains(*u)) {
                 if kinds.get(r.as_str()) == Some(&FnKind::Spec) {
-                    row("spec", r, &|| body_hash(r));
+                    row("spec", r, body_hash(r));
                 }
             }
             // Declarations the queries can contain: a query
@@ -2532,10 +2562,9 @@ impl Session {
                     }
                 }
             }
-            let decls = keyer.as_ref().map(|k| &k.decls);
             for r in &reach {
-                if let Some(decl) = decls.and_then(|d| d.get(r)) {
-                    row("decl", r, &|| digest(decl));
+                if let Some(decl) = keyer.decls.get(r) {
+                    row("decl", r, digest(decl));
                 }
             }
             // Data types the queries read (fields, payloads: ADR-0027):
@@ -2577,40 +2606,35 @@ impl Session {
             }
             for ty in &tys {
                 let line = adt_line(&t.adts[ty]);
-                section(&mut ik, "type", &line);
-                row("type", ty, &|| digest(&line));
+                row("type", ty, digest(&line));
                 // A type invariant is assumed and proved wherever a value
                 // of the type crosses a boundary (ADR-0060 §3): its
                 // predicate's text and declaration.
                 if let Some(inv) = &t.adts[ty].inv
                     && by_path.contains_key(inv.as_str())
                 {
-                    row("invariant", inv, &|| body_hash(inv));
-                    if let Some(decl) = decls.and_then(|d| d.get(inv)) {
-                        row("decl", inv, &|| digest(decl));
+                    row("invariant", inv, body_hash(inv));
+                    if let Some(decl) = keyer.decls.get(inv) {
+                        row("decl", inv, digest(decl));
                     }
                 }
             }
-            if let (Asked::Rows(rows), Some(keyer)) = (&mut asked, &keyer) {
-                rows.insert(
-                    path.clone(),
-                    DefReads {
-                        kind: f.kind,
-                        // The rows hold each type whole: so does their key.
-                        key: keyer
-                            .key(path, Masks::Found(&crate::verify::FieldReads::All))
-                            .0,
-                        uses: uses.iter().cloned().collect(),
-                        reads: read,
-                        contract: caller_hash(path),
-                        decl: keyer.decls.get(path).map(|d| digest(d)),
-                    },
-                );
-            } else {
-                ir_keys.insert(path.clone(), crate::sha256::hex(ik.as_bytes()));
-            }
+            rows.insert(
+                path.clone(),
+                DefReads {
+                    kind: f.kind,
+                    // The rows hold each type whole: so does their key.
+                    key: keyer
+                        .key(path, Masks::Found(&crate::verify::FieldReads::All))
+                        .0,
+                    uses: uses.iter().cloned().collect(),
+                    reads: read,
+                    contract: caller_hash(path),
+                    decl: keyer.decls.get(path).map(|d| digest(d)),
+                },
+            );
         }
-        ir_keys
+        rows
     }
 
     pub fn audit(&self) -> bool {
@@ -2809,21 +2833,7 @@ impl Session {
             text.push_str(&format!("\ninstance {key}"));
             let mut tys: BTreeSet<String> = BTreeSet::new();
             let mut todo: Vec<String> = Vec::new();
-            fn named(t: &TypeKind, out: &mut Vec<String>) {
-                match t {
-                    TypeKind::Named { path, args } => {
-                        out.push(path.join("::"));
-                        args.iter().for_each(|a| named(&a.kind, out));
-                    }
-                    TypeKind::Array(e, _)
-                    | TypeKind::Slice(e)
-                    | TypeKind::Vec(e)
-                    | TypeKind::Box(e) => named(&e.kind, out),
-                    TypeKind::Ref { inner, .. } => named(&inner.kind, out),
-                    _ => {}
-                }
-            }
-            args.iter().for_each(|a| named(a, &mut todo));
+            args.iter().for_each(|a| named_types(a, &mut todo));
             while let Some(ty) = todo.pop() {
                 if let Some((_, refs)) = self.adts.get(&ty)
                     && tys.insert(ty)
@@ -2890,29 +2900,41 @@ impl Session {
     }
 }
 
+/// The functions of the program's impls that trait method `w` names: for
+/// each impl of its trait, the function of its name, defined there or not.
+fn impls_of(t: &Tables, w: &str) -> Vec<String> {
+    let Some(tr) = t.fns.get(w).and_then(|s| s.trait_of.as_ref()) else {
+        return Vec::new();
+    };
+    let m = w.rsplit("::").next().unwrap_or_default();
+    let of = t.trait_impls.iter().filter(|i| &i.trait_path == tr);
+    of.map(|i| i.fn_path(m)).collect()
+}
+
+/// The data types `t` names.
+fn named_types(t: &TypeKind, out: &mut Vec<String>) {
+    match t {
+        TypeKind::Named { path, args } => {
+            out.push(path.join("::"));
+            args.iter().for_each(|a| named_types(&a.kind, out));
+        }
+        TypeKind::Array(e, _) | TypeKind::Slice(e) | TypeKind::Vec(e) | TypeKind::Box(e) => {
+            named_types(&e.kind, out)
+        }
+        TypeKind::Ref { inner, .. } => named_types(&inner.kind, out),
+        _ => {}
+    }
+}
+
 /// The data types a type declaration's fields and payloads name.
 fn adt_refs(a: &crate::check::Adt) -> Vec<String> {
-    fn walk(t: &crate::ast::TypeKind, out: &mut Vec<String>) {
-        use crate::ast::TypeKind;
-        match t {
-            TypeKind::Named { path, args } => {
-                out.push(path.join("::"));
-                args.iter().for_each(|a| walk(&a.kind, out));
-            }
-            TypeKind::Array(e, _) | TypeKind::Slice(e) | TypeKind::Vec(e) | TypeKind::Box(e) => {
-                walk(&e.kind, out)
-            }
-            TypeKind::Ref { inner, .. } => walk(&inner.kind, out),
-            _ => {}
-        }
-    }
     let mut out = Vec::new();
     match &a.kind {
-        crate::check::AdtKind::Struct(fs) => fs.iter().for_each(|(_, t)| walk(t, &mut out)),
+        crate::check::AdtKind::Struct(fs) => fs.iter().for_each(|(_, t)| named_types(t, &mut out)),
         crate::check::AdtKind::Enum(vs) => vs
             .iter()
             .flat_map(|(_, ps)| ps.iter())
-            .for_each(|t| walk(t, &mut out)),
+            .for_each(|t| named_types(t, &mut out)),
     }
     out
 }

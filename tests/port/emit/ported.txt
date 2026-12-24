@@ -365,6 +365,7 @@ tests/run/branch_drops.bmb
 tests/run/bytes.bmb
 tests/run/calc.bmb
 tests/run/clone_values.bmb
+tests/run/code_keys.bmb
 tests/run/collatz.bmb
 tests/run/consts.bmb
 tests/run/consts_data.bmb
