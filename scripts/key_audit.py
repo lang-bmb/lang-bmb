@@ -810,7 +810,10 @@ def missed(kind, before, after, changed, unproved=()):
     changed, with the rows. The entry of a definition that is no longer
     proved stays as it was and says nothing: had it been reused, the audit
     would have reported another status. That of one that now rests on an
-    escape stays too: the prover looks up no entry of it (`may_untrusted`)."""
+    escape stays too: the prover looks up no entry of it (`may_untrusted`).
+    A proof whose queries read other fields than before is stored under
+    another full key and is not named here: its script differs, so the audit
+    reports it if it was reused."""
     out = {}
     for letter, reads in (("I", CODE_READS), ("P", PROOF_READS)):
         if letter == "P" and kind in RENAMES:
@@ -822,6 +825,12 @@ def missed(kind, before, after, changed, unproved=()):
             for d in kept.intersection(changed.get(table, ())):
                 out.setdefault(f"{'code' if letter == 'I' else 'proof'} of {d}", []).append(table)
     return out
+
+
+def table_tool():
+    """The built `check_tables`."""
+    subprocess.run(["cargo", "build", "--release", "--quiet", "--example", "check_tables"], cwd=ROOT, check=True)
+    return ROOT / "target" / "release" / "examples" / "check_tables"
 
 
 def table_gaps(tables):
@@ -856,8 +865,7 @@ def main():
     a.programs = ["+".join(str(Path(f).resolve()) for f in p.split("+")) for p in a.programs]
     kinds = set(a.kinds.split(",")) if a.kinds else None
     a.bmb = str(Path(a.bmb).resolve())
-    subprocess.run(["cargo", "build", "--release", "--quiet", "--example", "check_tables"], cwd=ROOT, check=True)
-    tool = ROOT / "target" / "release" / "examples" / "check_tables"
+    tool = table_tool()
     bad, tables = [], {}
     with tempfile.TemporaryDirectory() as work:
         for g in ["given"] if a.programs else a.groups.split(","):

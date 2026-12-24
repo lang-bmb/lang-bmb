@@ -19,8 +19,8 @@
 //!
 //! - `callees`: the signatures of the functions it calls, which of their
 //!   parameters are text and whether they are external;
-//! - `unfolds`: the text and the rows of each spec fn of its default context
-//!   and of its recursive component;
+//! - `unfolds`: the text and the rows of each spec fn of its default context,
+//!   of its `#[uses(..)]` and of its recursive component;
 //! - `declared`: the declarations of the data types that the types of its
 //!   expressions, its locals and its callees' signatures reach.
 //!
@@ -31,6 +31,7 @@
 //!
 //! An example of the `bmb` crate (`compiler/Cargo.toml`).
 
+use bmb::ast::AttrArg;
 use bmb::source::{SourceMap, Span};
 use bmb::verify::{Tables, closure_of};
 use std::collections::{BTreeMap, BTreeSet};
@@ -104,7 +105,15 @@ fn rows(path: &str) -> Option<Rows> {
     }
     let view = bmb::verify::prepare(&p, &tables);
     let mut r = Rows::default();
-    for (path, _, f) in bmb::check::defs_of(&p, &tables.fns) {
+    // The spec fns each definition names in its `#[uses(..)]`.
+    let mut uses: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (path, unit, f) in bmb::check::defs_of(&p, &tables.fns) {
+        let args = f.attrs.iter().filter(|a| a.name.name == "uses");
+        let named = args.flat_map(|a| &a.args).filter_map(|a| match a {
+            AttrArg::Ident(i) => bmb::check::uses_target(&i.name, &unit, &tables.fns),
+            _ => None,
+        });
+        uses.insert(path.clone(), named.collect());
         let made = closure_of(&path).and_then(|s| tables.at.get(s));
         let span = *made.unwrap_or(&f.span);
         let src = &sm.file(span.file).text;
@@ -217,6 +226,7 @@ fn rows(path: &str) -> Option<Rows> {
             })
             .collect();
         let mut open: BTreeSet<&String> = context.get(path).into_iter().flatten().collect();
+        open.extend(uses.get(path).into_iter().flatten());
         if let Some(comp) = recursive.get(path) {
             open.extend(recursive.iter().filter(|(_, c)| *c == comp).map(|x| x.0));
         }

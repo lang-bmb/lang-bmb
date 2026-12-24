@@ -147,6 +147,26 @@ def test_the_key_audit_names_a_key_that_stayed():
     assert all(f'"{x}"' in tables for x in key_audit.CODE_READS + key_audit.PROOF_READS)
 
 
+def test_the_rows_of_a_definition_hold_the_spec_fns_its_uses_names():
+    """A spec fn that only `#[uses(..)]` reveals: its body is a row of the
+    proof that names it (`unfolds`), and of no other."""
+    text = """#[summary("A spec fn revealed by a list alone")]
+mod m {
+    spec fn low(x: i64) -> bool { x < 5 }
+    spec fn both(x: i64) -> bool { low(x) }
+    #[uses(low)]
+    proof fn named(x: i64) requires both(x), ensures both(x), {}
+    proof fn plain(x: i64) requires both(x), ensures both(x), {}
+}
+"""
+    with tempfile.TemporaryDirectory() as d:
+        before, after = Path(d) / "a.bmb", Path(d) / "b.bmb"
+        before.write_text(text)
+        after.write_text(text.replace("x < 5", "x < 6"))
+        r = subprocess.run([key_audit.table_tool()], input=f"{before}\t{after}\n", capture_output=True, text=True, check=True)
+    assert json.loads(r.stdout) == {"unfolds": ["m::named"]}, r.stdout
+
+
 def test_the_nightly_workflow_runs_every_nightly_case():
     """.github/workflows/nightly.yml runs tests/port/nightly/cases.json every
     night as one job per part, and the parts hold every case once: the set
