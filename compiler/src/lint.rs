@@ -26,8 +26,8 @@
 //!   with an `ensures` clause and satisfiable preconditions are mutated.
 //!   Equivalence of a mutant is not decided, so a report may be an
 //!   equivalent change (informational). At most `MAX_MUTANTS` mutants per
-//!   run, taken round-robin over functions in path order (site order within
-//!   a function); the rest are counted as `mutants_skipped`.
+//!   run, taken round-robin over functions in path order (those of `impl`s
+//!   and traits after the units' own; site order within a function); the rest are counted as `mutants_skipped`.
 //! - `W0905` a loop exit or the end of the body of a verified function that
 //!   its own proof cannot reach (`verify::vacuous_ends`):
 //!   what follows holds vacuously. No honest program yields one.
@@ -170,34 +170,41 @@ impl LintOutput {
     }
 }
 
-fn collect<'p>(m: &'p Mod, prefix: &str, out: &mut BTreeMap<String, &'p FnDef>) {
-    let mp = format!("{prefix}{}", m.name.name);
-    for s in &m.mods {
-        collect(s, &format!("{mp}::"), out);
-    }
-    for f in &m.fns {
-        out.entry(format!("{mp}::{}", f.name.name)).or_insert(f);
-    }
+/// The definitions with a body written in the input files, with their units
+/// (the functions of `impl`s and default method bodies too): the library's
+/// are proved, not linted, and what the lowering makes has no text.
+fn collect(fe: &crate::Frontend, files: usize) -> Vec<(String, String, &FnDef)> {
+    let mut defs = crate::check::defs_of(&fe.program, &fe.tables.fns);
+    defs.retain(|(_, u, f)| !crate::stdlib::in_std(u) && (f.span.file as usize) < files);
+    defs
 }
 
-/// The unit that holds the function at `path` in `p` and the function's
-/// place among the unit's, mutably (first definition, as `collect`).
-fn holder_mut<'p>(p: &'p mut Program, path: &str) -> Option<(&'p mut Mod, usize)> {
-    fn walk<'p>(m: &'p mut Mod, prefix: &str, path: &str) -> Option<(&'p mut Mod, usize)> {
-        let mp = format!("{prefix}{}", m.name.name);
-        let rest = path.strip_prefix(&format!("{mp}::"))?;
-        if let Some(i) = m.fns.iter().position(|f| f.name.name == rest) {
-            return Some((m, i));
+/// The function written at `at` in `p`, wherever a unit holds functions,
+/// mutably, with the constants of its unit.
+fn holder_mut(p: &mut Program, at: Span) -> Option<(&mut Vec<ConstDef>, &mut FnDef)> {
+    fn walk(m: &mut Mod, at: Span) -> Option<(&mut Vec<ConstDef>, &mut FnDef)> {
+        let fns = (m.fns.iter_mut())
+            .chain(m.impls.iter_mut().flat_map(|i| &mut i.fns))
+            .chain(m.trait_impls.iter_mut().flat_map(|i| &mut i.fns))
+            .chain(
+                m.traits
+                    .iter_mut()
+                    .flat_map(|t| &mut t.fns)
+                    .map(|t| &mut t.f),
+            );
+        for f in fns {
+            if f.span == at {
+                return Some((&mut m.consts, f));
+            }
         }
-        let sub = format!("{mp}::");
-        m.mods.iter_mut().find_map(|s| walk(s, &sub, path))
+        m.mods.iter_mut().find_map(|s| walk(s, at))
     }
-    p.mods.iter_mut().find_map(|m| walk(m, "", path))
+    p.mods.iter_mut().find_map(|m| walk(m, at))
 }
 
-/// The function at `path` in `p`, mutably (first definition, as `collect`).
-fn find_mut<'p>(p: &'p mut Program, path: &str) -> Option<&'p mut FnDef> {
-    holder_mut(p, path).map(|(m, i)| &mut m.fns[i])
+/// The function written at `at` in `p`, mutably.
+fn find_mut(p: &mut Program, at: Span) -> Option<&mut FnDef> {
+    holder_mut(p, at).map(|(_, f)| f)
 }
 
 /// Definitions in `paths` that verify completely: status with no failed
@@ -319,17 +326,22 @@ pub fn lint_sources_selected(
         out.push(d);
     }
 
-    // The program's definitions: the library's are proved, not linted.
-    let mut defs: BTreeMap<String, &FnDef> = BTreeMap::new();
-    for m in fe.program.mods.iter().filter(|m| !crate::stdlib::is_std(m)) {
-        collect(m, "", &mut defs);
-    }
+    let defs = collect(&fe, files.len());
+    let defs: BTreeMap<String, &FnDef> = defs.into_iter().map(|(p, _, f)| (p, f)).collect();
+    // Written in an `impl` or a trait. These come after the units' own
+    // functions, so that the caps cut them first.
+    let sig = |p: &str| fe.tables.fns.get(p);
+    let inner = |p: &str| sig(p).is_some_and(|s| s.in_impl || s.default);
+    // A default body's contract is the trait's: what the body needs of it
+    // is no reason to change it.
+    let default = |p: &str| sig(p).is_some_and(|s| s.default);
     let spans: BTreeMap<String, Span> = defs.iter().map(|(p, f)| (p.clone(), f.span)).collect();
-    let exec: Vec<&String> = defs
+    let mut exec: Vec<&String> = defs
         .iter()
         .filter(|(_, f)| f.kind == FnKind::Exec)
         .map(|(p, _)| p)
         .collect();
+    exec.sort_by_key(|p| inner(p));
     let clause_text =
         |sp: Span| files[sp.file as usize].1[sp.lo as usize..sp.hi as usize].to_string();
 
@@ -433,6 +445,7 @@ pub fn lint_sources_selected(
         let f = defs[*path];
         if !runs("W0902")
             || f.requires.is_empty()
+            || default(path)
             || unsat.contains(*path)
             || external(path)
             || !verified(path)
@@ -447,7 +460,7 @@ pub fn lint_sources_selected(
             trials += 1;
             verifications += 1;
             let mut prog = fe.program.clone();
-            find_mut(&mut prog, path)
+            find_mut(&mut prog, f.span)
                 .expect("definition exists")
                 .requires
                 .remove(i);
@@ -485,7 +498,7 @@ pub fn lint_sources_selected(
     );
     let mut callers: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
     for e in model.edges.iter().filter(|e| e.kind == "calls") {
-        if defs.contains_key(&e.from) {
+        if defs.contains_key(&e.from) && (inner(&e.to) || !inner(&e.from)) {
             callers
                 .entry(e.to.as_str())
                 .or_default()
@@ -498,7 +511,10 @@ pub fn lint_sources_selected(
         let Some(cs) = callers.get(path.as_str()).filter(|_| runs("W0903")) else {
             continue;
         };
-        if f.ensures.is_empty() || !clean(&base, &fe.diags, &spans, cs) {
+        // A trait `impl`'s function also refines the trait's contract with it.
+        let mut only = cs.clone();
+        only.extend(path.starts_with('<').then(|| (*path).clone()));
+        if f.ensures.is_empty() || default(path) || !clean(&base, &fe.diags, &spans, &only) {
             continue;
         }
         for i in 0..f.ensures.len() {
@@ -509,15 +525,15 @@ pub fn lint_sources_selected(
             trials += 1;
             verifications += 1;
             let mut prog = fe.program.clone();
-            find_mut(&mut prog, path)
+            find_mut(&mut prog, f.span)
                 .expect("definition exists")
                 .ensures
                 .remove(i);
             let mut diags = Diags::default();
             let o = crate::smt::advisory(crate::smt::Advisory::Refutations, || {
-                crate::verify::verify_defs(&prog, &fe.tables, &mut diags, cs, Some(&mut cache))
+                crate::verify::verify_defs(&prog, &fe.tables, &mut diags, &only, Some(&mut cache))
             });
-            if clean(&o, &diags, &spans, cs) {
+            if clean(&o, &diags, &spans, &only) {
                 let sp = f.ensures[i].span;
                 let n = cs.len();
                 out.push(
@@ -565,6 +581,7 @@ pub fn lint_sources_selected(
             }
         }
     }
+    order.sort_by_key(|&(i, _)| inner(plan[i].0));
     let mutants = order.len().min(MAX_MUTANTS);
     let mutants_skipped = order.len() - mutants;
     let mut surviving = 0;
@@ -574,7 +591,7 @@ pub fn lint_sources_selected(
         let text = &files[f.span.file as usize].1;
         let mut prog = fe.program.clone();
         apply_site(
-            find_mut(&mut prog, path).expect("definition exists"),
+            find_mut(&mut prog, f.span).expect("definition exists"),
             text,
             k,
         );
@@ -1061,12 +1078,12 @@ fn const_reading(f: &FnDef, at: Span) -> Option<Expr> {
 /// the function's unit, and the function reads that name there. Written in
 /// place, the value has no type to take its literals from. False when no
 /// such value is there.
-fn lift_value(p: &mut Program, path: &str, at: Span, name: &str, ty: &TypeKind) -> bool {
-    let Some((m, i)) = holder_mut(p, path) else {
+fn lift_value(p: &mut Program, def: Span, at: Span, name: &str, ty: &TypeKind) -> bool {
+    let Some((consts, f)) = holder_mut(p, def) else {
         return false;
     };
     let mut value = None;
-    walk_block(&mut m.fns[i].body, &mut |e, _| {
+    walk_block(&mut f.body, &mut |e, _| {
         let data = matches!(
             e.kind,
             ExprKind::Array(_) | ExprKind::Call { .. } | ExprKind::StructLit { .. }
@@ -1082,7 +1099,7 @@ fn lift_value(p: &mut Program, path: &str, at: Span, name: &str, ty: &TypeKind) 
     let Some(kind) = value else {
         return false;
     };
-    m.consts.push(ConstDef {
+    consts.push(ConstDef {
         attrs: Vec::new(),
         name: Ident {
             name: name.to_string(),
@@ -1167,18 +1184,16 @@ pub fn mutate_sources(files: &[(String, String)], defs: &[String]) -> Result<Vec
     if fe.diags.has_errors() {
         return Err(fe.diags.to_jsonl(&fe.sm));
     }
-    let mut table: BTreeMap<String, &FnDef> = BTreeMap::new();
-    for m in fe.program.mods.iter().filter(|m| !crate::stdlib::is_std(m)) {
-        collect(m, "", &mut table);
-    }
+    let table = collect(&fe, files.len());
     let mut out = Vec::new();
     for path in defs {
-        let f = match table.get(path) {
-            Some(f) if f.kind == FnKind::Exec => *f,
+        let at = table.iter().find(|(p, _, _)| p == path);
+        let (unit, f) = match at {
+            Some((_, u, f)) if f.kind == FnKind::Exec => (u, *f),
             _ => return Err(format!("`{path}` is not an executable function\n")),
         };
         let text = &files[f.span.file as usize].1;
-        let unit = path.split("::").next().unwrap_or_default().to_string();
+        let unit = unit.split("::").next().unwrap_or_default().to_string();
         let ss = sites(f, text);
         for (k, s) in ss.iter().enumerate() {
             // The change is made in the program as parsed, whose normal
@@ -1189,7 +1204,7 @@ pub fn mutate_sources(files: &[(String, String)], defs: &[String]) -> Result<Vec
             let j = ss[..k].iter().filter(|x| x.span == s.span).count();
             let mut prog = fe.source.clone();
             let mut made =
-                find_mut(&mut prog, path).is_some_and(|g| apply_at(g, text, s.span, j, None));
+                find_mut(&mut prog, f.span).is_some_and(|g| apply_at(g, text, s.span, j, None));
             if !made {
                 // A site in the value of a constant: the parsed program
                 // has a name there. That one reading is written as the
@@ -1198,7 +1213,7 @@ pub fn mutate_sources(files: &[(String, String)], defs: &[String]) -> Result<Vec
                 // this function alone reads.
                 made = const_reading(f, s.span).is_some_and(|v| {
                     let at = v.span;
-                    let put = find_mut(&mut prog, path)
+                    let put = find_mut(&mut prog, f.span)
                         .is_some_and(|g| apply_at(g, text, s.span, j, Some(&v)));
                     if !put || s.span.file != crate::source::CONST_VALUES {
                         return put;
@@ -1206,13 +1221,13 @@ pub fn mutate_sources(files: &[(String, String)], defs: &[String]) -> Result<Vec
                     let read = text.get(at.lo as usize..at.hi as usize).unwrap_or_default();
                     let name = lifted_name(read, files);
                     let ty = fe.tables.types.get(&(at.file, at.lo, at.hi));
-                    lift_value(&mut prog, path, at, &name, ty.unwrap_or(&TypeKind::Error))
+                    lift_value(&mut prog, f.span, at, &name, ty.unwrap_or(&TypeKind::Error))
                 });
             }
             if !made {
                 prog = fe.program.clone();
                 apply_site(
-                    find_mut(&mut prog, path).expect("definition exists"),
+                    find_mut(&mut prog, f.span).expect("definition exists"),
                     text,
                     k,
                 );
@@ -1395,10 +1410,12 @@ fn io_loop_cores(t: &crate::verify::Tables, defs: &BTreeMap<String, &FnDef>) -> 
         let Some(sig) = t.fns.get(path) else {
             continue;
         };
-        if !sig.effect.contains(Effects::IO) || path.starts_with('<') {
+        if !sig.effect.contains(Effects::IO) || path.starts_with('<') || sig.default {
             continue;
         }
-        let mod_path = path.rsplit_once("::").map_or("", |p| p.0);
+        let up = |p: &'_ str| p.rfind("::").map_or(0, |k| k);
+        let own = &path[..up(path)];
+        let mod_path = if sig.in_impl { &own[..up(own)] } else { own };
         let needs_io = |e: &Expr| {
             let mut found = false;
             each_expr(e, &mut |x| {

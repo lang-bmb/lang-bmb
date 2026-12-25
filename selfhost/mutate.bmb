@@ -1,5 +1,8 @@
 #[summary("Body mutations (port of the mutation part of stage0 compiler/src/lint.rs): the sites of W0904 and `bmb mutate`. A site is one single-node change to the executable code of a body: an operator swapped (`+`/`-`, `<`/`<=`, `>`/`>=`, `==`/`!=`, `/`/`%`, `&&`/`||`, `&`/`|`, `<<`/`>>`; `*` and `^` become `+` and `|`), an integer literal `c` replaced by `c + 1`, a `bool` literal flipped, an `if` condition negated, an index `a[i]` replaced by `a[i + 1]` and by `a[i - 1]`. Loop invariants, measures, `assert`, `old` and quantifiers are not mutated. The texts a site shows are cut from the source by the positions of the nodes, as stage0 cuts them: where stage0 would stop on a range that is not in the text, the walk records it (bad) and the commands end with exit code 101")]
 mod mutate {
+    #[summary("A change to the function written at def, by what: 0 leaves out precondition i, 1 leaves out postcondition i, 2 makes its i-th site, 3 the i-th site of the node at at (with put, after the name at the position of value is replaced by value), 4 lifts the value at at out of it into a constant name of type ty (an array or data value, which written in place has no type to take its literals from), and value is then what was there")]
+    struct Edit { def: source::Span, what: u8, i: usize, at: source::Span, put: bool, value: ast::Expr, name: String, ty: ast::TypeKind }
+
     #[summary("One W0904 change applied to one function, as program text (stage0 Mutant): the changed function, the site number within it in visiting order, the position of the changed node in its file (from 1), the text shown before and after the change, the top-level unit that holds the function and that unit's normal form with the change applied")]
     struct Mutant { def: String, site: usize, line: u32, col: u32, before: String, after: String, unit: String, text: String }
 
@@ -39,29 +42,11 @@ mod mutate {
         same_span(x.span, at) || x.span.file == source::CONST_VALUES && holds(x, at, f - 1)
     }
 
-    #[summary("The definitions of unit m and its inner units by path (stage0 lint's collect): the inner units first, and of two definitions of one path the first")]
+    #[summary("The change what to the function at def at place i, whose other parts edit_fn reads for the kinds 3 and 4 alone")]
     #[effects(alloc)]
-    fn collect(m: &ast::Mod, prefix: &str, out: &mut table::Table<ast::FnDef>, f: usize) -> ()
-        decreases f,
-    {
-        if f == 0 {
-            return;
-        }
-        let mp: String = types::cat2(prefix, m.name.name.as_str());
-        let inner: String = types::cat2(mp.as_str(), "::");
-        for i in 0..m.mods.len()
-            invariant 0 <= i && i <= m.mods.len(),
-        {
-            collect(&m.mods[i], inner.as_str(), out, f - 1);
-        }
-        for j in 0..m.fns.len()
-            invariant 0 <= j && j <= m.fns.len(),
-        {
-            let path: String = types::cat2(inner.as_str(), m.fns[j].name.name.as_str());
-            if !out.has(path.as_str()) {
-                out.insert(path.as_str(), m.fns[j].clone());
-            }
-        }
+    fn change(def: source::Span, what: u8, i: usize) -> Edit {
+        let none: source::Span = source::Span { file: 0, lo: 0, hi: 0 };
+        Edit { def: def, what: what, i: i, at: none, put: false, value: nothing(), name: String::new(), ty: ast::TypeKind::Error }
     }
 
     #[summary("The value of the constant read in the body of d, a definition of the resolved program, that holds the node at position at (stage0 const_reading). A position of the constants' own is in an array or data value: that value. Any other is the place of a name in the source: the first node there, when it is a scalar as consts::literal writes one; what else the resolved program has at the place of a name is not a constant (the value the lowering makes of a function item)")]
@@ -77,102 +62,133 @@ mod mutate {
         }
     }
 
-    #[summary("Changes the first definition at path in program p (stage0 find_mut and the change made through it): what 0 removes its precondition i, 1 its postcondition i, 2 applies its mutation site i against the file text. False when no definition is there or stage0 would stop")]
+    #[summary("Makes the change e in the program p (stage0 find_mut and what is done to the function found). False when no function is written at e.def or it has no such place")]
     #[effects(alloc)]
-    fn edit(p: &mut ast::Program, path: &str, what: u8, i: usize, text: &str) -> bool {
-        let units: usize = p.mods.len();
-        let mut state: u8 = 0;
-        let none: ast::Expr = nothing();
-        for m in 0..units
-            invariant 0 <= m && m <= units,
-        {
-            if state == 0 && m < p.mods.len() {
-                state = edit_in(&mut p.mods[m], "", path, what, i, text, source::Span { file: 0, lo: 0, hi: 0 }, false, &none, 1000000);
-            }
-        }
-        state == 1
-    }
-
-    #[summary("Makes the j-th site of the node at position at in the body of the first definition at path in program p, with put after the name at the position of value is replaced by value (stage0 find_mut and apply_at). False when no definition is there or no such node has that site")]
-    #[effects(alloc)]
-    fn edit_at(p: &mut ast::Program, path: &str, at: source::Span, j: usize, put: bool, value: &ast::Expr, text: &str) -> bool {
+    fn edit(p: &mut ast::Program, e: &mut Edit, text: &str) -> bool {
         let units: usize = p.mods.len();
         let mut state: u8 = 0;
         for m in 0..units
             invariant 0 <= m && m <= units,
         {
             if state == 0 && m < p.mods.len() {
-                state = edit_in(&mut p.mods[m], "", path, 3, j, text, at, put, value, 1000000);
+                state = edit_in(&mut p.mods[m], e, text, 1000000);
             }
         }
         state == 1
     }
 
-    #[summary("edit within unit m and its inner units: 0 when no definition is there, 1 when the change is made, 2 where stage0 would stop. what 3 is edit_at: site i of the node at at, with put and value, and 2 when no such node has that site")]
+    #[summary("e made in the function d: 0 when d is not the function at e.def, 1 when it is made, 2 when d has no such place")]
     #[effects(alloc)]
-    fn edit_in(m: &mut ast::Mod, prefix: &str, path: &str, what: u8, i: usize, text: &str, at: source::Span, put: bool, value: &ast::Expr, f: usize) -> u8
+    fn edit_fn(d: &mut ast::FnDef, e: &mut Edit, text: &str) -> u8 {
+        if !same_span(d.span, e.def) {
+            return 0;
+        }
+        let mut made: bool = true;
+        if e.what == 0 {
+            d.pre = without(d.pre.as_slice(), e.i);
+        } else if e.what == 1 {
+            d.post = without(d.post.as_slice(), e.i);
+        } else if e.what == 2 {
+            made = apply_site(d, text, e.i);
+        } else if e.what == 3 {
+            made = apply_at(d, text, e.at, e.i, e.put, &e.value);
+        } else {
+            let read: ast::Expr = ast::Expr { kind: ast::ExprKind::Var(ast::Ident { name: e.name.clone(), span: e.at }), span: e.at };
+            let mut w: Walk = Walk { sites: Vec::new(), mode: 4, k: 0, i: 0, done: false, bad: false, at: e.at, put: false, value: read, found: false };
+            walk_block(&mut d.body, text, &mut w, 1000000000);
+            made = w.found;
+            e.value = w.value.clone();
+        }
+        if made {
+            1
+        } else {
+            2
+        }
+    }
+
+    #[summary("e made within unit m and its inner units, wherever a unit holds functions: 0 when the function at e.def is not there, 1 when it is made, 2 when the function has no such place. A lifted value becomes a constant of the unit that holds the function")]
+    #[effects(alloc)]
+    fn edit_in(m: &mut ast::Mod, e: &mut Edit, text: &str, f: usize) -> u8
         decreases f,
     {
         if f == 0 {
             return 0;
         }
-        let mp: String = types::cat3(prefix, m.name.name.as_str(), "::");
-        if !encode_terms::starts_at(path, 0, mp.as_str()) {
-            return 0;
-        }
-        let rest: String = lexer::cut(path, mp.len(), path.len());
-        let defs: usize = m.fns.len();
-        for j in 0..defs
-            invariant 0 <= j && j <= defs,
+        let mut got: u8 = 0;
+        let fns: usize = m.fns.len();
+        for j in 0..fns
+            invariant 0 <= j && j <= fns,
         {
-            if j < m.fns.len() && m.fns[j].name.name == rest {
-                if what == 2 {
-                    if apply_site(&mut m.fns[j], text, i) {
-                        return 1;
-                    }
-                    return 2;
-                }
-                if what == 3 {
-                    if apply_at(&mut m.fns[j], text, at, i, put, value) {
-                        return 1;
-                    }
-                    return 2;
-                }
-                let mut kept: Vec<ast::Expr> = Vec::new();
-                if what == 0 {
-                    for k in 0..m.fns[j].pre.len()
-                        invariant 0 <= k && k <= m.fns[j].pre.len(),
-                    {
-                        if k != i {
-                            kept.push(m.fns[j].pre[k].clone());
-                        }
-                    }
-                    m.fns[j].pre = kept;
-                } else {
-                    for k in 0..m.fns[j].post.len()
-                        invariant 0 <= k && k <= m.fns[j].post.len(),
-                    {
-                        if k != i {
-                            kept.push(m.fns[j].post[k].clone());
-                        }
-                    }
-                    m.fns[j].post = kept;
-                }
-                return 1;
+            if got == 0 && j < m.fns.len() {
+                got = edit_fn(&mut m.fns[j], e, text);
             }
+        }
+        let impls: usize = m.impls.len();
+        for a in 0..impls
+            invariant 0 <= a && a <= impls,
+        {
+            if got == 0 && a < m.impls.len() {
+                got = edit_list(&mut m.impls[a].fns, e, text);
+            }
+        }
+        let trait_impls: usize = m.trait_impls.len();
+        for a in 0..trait_impls
+            invariant 0 <= a && a <= trait_impls,
+        {
+            if got == 0 && a < m.trait_impls.len() {
+                got = edit_list(&mut m.trait_impls[a].fns, e, text);
+            }
+        }
+        let traits: usize = m.traits.len();
+        for a in 0..traits
+            invariant 0 <= a && a <= traits,
+        {
+            if got == 0 && a < m.traits.len() {
+                got = edit_methods(&mut m.traits[a].fns, e, text);
+            }
+        }
+        if got == 1 && e.what == 4 {
+            m.consts.push(ast::ConstDef { attrs: Vec::new(), name: ast::Ident { name: e.name.clone(), span: e.at }, ty: ast::Type { kind: e.ty.clone(), span: e.at }, value: e.value.clone(), span: e.at });
         }
         let inner: usize = m.mods.len();
         for s in 0..inner
             invariant 0 <= s && s <= inner,
         {
-            if s < m.mods.len() {
-                let got: u8 = edit_in(&mut m.mods[s], mp.as_str(), path, what, i, text, at, put, value, f - 1);
-                if got != 0 {
-                    return got;
-                }
+            if got == 0 && s < m.mods.len() {
+                got = edit_in(&mut m.mods[s], e, text, f - 1);
             }
         }
-        0
+        got
+    }
+
+    #[summary("edit_fn over the functions of an impl")]
+    #[effects(alloc)]
+    fn edit_list(ds: &mut Vec<ast::FnDef>, e: &mut Edit, text: &str) -> u8 {
+        let mut got: u8 = 0;
+        let count: usize = ds.len();
+        for j in 0..count
+            invariant 0 <= j && j <= count,
+        {
+            if got == 0 && j < ds.len() {
+                got = edit_fn(&mut ds[j], e, text);
+            }
+        }
+        got
+    }
+
+    #[summary("edit_fn over the methods of a trait")]
+    #[effects(alloc)]
+    fn edit_methods(ds: &mut Vec<ast::TraitFn>, e: &mut Edit, text: &str) -> u8 {
+        let mut got: u8 = 0;
+        let count: usize = ds.len();
+        for j in 0..count
+            invariant 0 <= j && j <= count,
+        {
+            if got == 0 && j < ds.len() {
+                got = edit_fn(&mut ds[j].f, e, text);
+            }
+        }
+        got
     }
 
     #[summary("Whether the value e has the node at position at below it, through nodes of the constants' own positions alone (stage0 const_reading's holds): the elements of an array, the arguments of a variant, the fields of a struct")]
@@ -356,63 +372,6 @@ mod mutate {
             ast::ExprKind::Range(_) => false,
             ast::ExprKind::Error => false,
         }
-    }
-
-    #[summary("lift_value within unit m and its inner units: 0 when no definition is there, 1 when the constant is made, 2 when no such value is in the definition")]
-    #[effects(alloc)]
-    fn lift_in(m: &mut ast::Mod, prefix: &str, path: &str, at: source::Span, name: &str, ty: &ast::TypeKind, text: &str, f: usize) -> u8
-        decreases f,
-    {
-        if f == 0 {
-            return 0;
-        }
-        let mp: String = types::cat3(prefix, m.name.name.as_str(), "::");
-        if !encode_terms::starts_at(path, 0, mp.as_str()) {
-            return 0;
-        }
-        let rest: String = lexer::cut(path, mp.len(), path.len());
-        let defs: usize = m.fns.len();
-        for j in 0..defs
-            invariant 0 <= j && j <= defs,
-        {
-            if j < m.fns.len() && m.fns[j].name.name == rest {
-                let read: ast::Expr = ast::Expr { kind: ast::ExprKind::Var(ast::Ident { name: String::from(name), span: at }), span: at };
-                let mut w: Walk = Walk { sites: Vec::new(), mode: 4, k: 0, i: 0, done: false, bad: false, at: at, put: false, value: read, found: false };
-                walk_block(&mut m.fns[j].body, text, &mut w, 1000000000);
-                if !w.found {
-                    return 2;
-                }
-                m.consts.push(ast::ConstDef { attrs: Vec::new(), name: ast::Ident { name: String::from(name), span: at }, ty: ast::Type { kind: ty.clone(), span: at }, value: w.value, span: at });
-                return 1;
-            }
-        }
-        let inner: usize = m.mods.len();
-        for s in 0..inner
-            invariant 0 <= s && s <= inner,
-        {
-            if s < m.mods.len() {
-                let got: u8 = lift_in(&mut m.mods[s], mp.as_str(), path, at, name, ty, text, f - 1);
-                if got != 0 {
-                    return got;
-                }
-            }
-        }
-        0
-    }
-
-    #[summary("The value written at position at in the body of the first definition at path in program p (an array or data constant read there, with a change in it: edit_at with put) becomes a constant of its own, name of type ty, in the definition's unit, and the definition reads that name there (stage0 lift_value). Written in place, the value has no type to take its literals from. False when no such value is there")]
-    #[effects(alloc)]
-    fn lift_value(p: &mut ast::Program, path: &str, at: source::Span, name: &str, ty: &ast::TypeKind, text: &str) -> bool {
-        let units: usize = p.mods.len();
-        let mut state: u8 = 0;
-        for m in 0..units
-            invariant 0 <= m && m <= units,
-        {
-            if state == 0 && m < p.mods.len() {
-                state = lift_in(&mut p.mods[m], "", path, at, name, ty, text, 1000000);
-            }
-        }
-        state == 1
     }
 
     #[summary("A name for the constant lift_value makes of the one read as read (`T`, `unit::T`): `T__m`, or the first of `T__m2`, `T__m3`, .. that no input file has anywhere in its text, so it is no name of the program (stage0 lifted_name)")]
@@ -651,36 +610,34 @@ mod mutate {
         if diags.has_errors() {
             return Mutants { ok: false, text: diags.to_jsonl(&sm), rows: Vec::new(), trap: false };
         }
-        let mut table: table::Table<ast::FnDef> = table::new::<ast::FnDef>();
-        for m in 0..fe.ck.program.mods.len()
-            invariant 0 <= m && m <= fe.ck.program.mods.len(),
-        {
-            if !stdlib::is_std(&fe.ck.program.mods[m]) {
-                collect(&fe.ck.program.mods[m], "", &mut table, 1000000);
-            }
-        }
+        let table: Vec<codegen::Def> = lint::defs_of(&fe.ck);
         let mut rows: Vec<Mutant> = Vec::new();
         let mut bad: bool = false;
         for d in 0..defs.len()
             invariant 0 <= d && d <= defs.len(),
         {
             let path: String = defs[d].clone();
-            let at: usize = match table.find(path.as_str()) {
-                None => { return Mutants { ok: false, text: types::cat3("`", path.as_str(), "` is not an executable function\n"), rows: Vec::new(), trap: false }; },
-                Some(found) => found,
-            };
-            if !is_exec(&table.items[at]) {
+            let mut at: usize = table.len();
+            for t in 0..table.len()
+                invariant 0 <= t && t <= table.len(),
+            {
+                if table[t].path == path && is_exec(&table[t].d) && !stdlib::in_std(table[t].unit.as_str()) && (table[t].d.span.file as usize) < files.len() {
+                    at = t;
+                }
+            }
+            if at >= table.len() {
                 return Mutants { ok: false, text: types::cat3("`", path.as_str(), "` is not an executable function\n"), rows: Vec::new(), trap: false };
             }
-            let file: usize = table.items[at].span.file as usize;
+            let def: source::Span = table[at].d.span;
+            let file: usize = table[at].d.span.file as usize;
             if file >= files.len() {
                 return Mutants { ok: true, text: String::new(), rows: rows, trap: true };
             }
-            let unit: String = match std::str::find(path.as_str(), "::") {
-                None => path.clone(),
-                Some(cut) => lexer::cut(path.as_str(), 0, cut),
+            let unit: String = match std::str::find(table[at].unit.as_str(), "::") {
+                None => table[at].unit.clone(),
+                Some(cut) => lexer::cut(table[at].unit.as_str(), 0, cut),
             };
-            let ss: Vec<Site> = sites(&table.items[at], files[file].text.as_str(), &mut bad);
+            let ss: Vec<Site> = sites(&table[at].d, files[file].text.as_str(), &mut bad);
             if bad {
                 return Mutants { ok: true, text: String::new(), rows: rows, trap: true };
             }
@@ -696,17 +653,19 @@ mod mutate {
                     }
                 }
                 let mut prog: ast::Program = fe.source.clone();
-                let none: ast::Expr = nothing();
-                let mut made: bool = edit_at(&mut prog, path.as_str(), ss[k].span, j, false, &none, files[file].text.as_str());
+                let mut site: Edit = change(def, 3, j);
+                site.at = ss[k].span;
+                let mut made: bool = edit(&mut prog, &mut site, files[file].text.as_str());
                 if !made {
-                    match const_reading(&table.items[at], files[file].text.as_str(), ss[k].span) {
+                    match const_reading(&table[at].d, files[file].text.as_str(), ss[k].span) {
                         None => {},
-                        Some(value) => { made = edit_at(&mut prog, path.as_str(), ss[k].span, j, true, &value, files[file].text.as_str()); if made && ss[k].span.file == source::CONST_VALUES { let mut unread: bool = false; let read: String = part(files[file].text.as_str(), value.span.lo as usize, value.span.hi as usize, &mut unread); let name: String = lifted_name(read.as_str(), files); let ty: ast::TypeKind = fe.ck.b.type_at(value.span); made = lift_value(&mut prog, path.as_str(), value.span, name.as_str(), &ty, files[file].text.as_str()); } },
+                        Some(value) => { site.put = true; site.value = value.clone(); made = edit(&mut prog, &mut site, files[file].text.as_str()); if made && ss[k].span.file == source::CONST_VALUES { let mut unread: bool = false; let read: String = part(files[file].text.as_str(), value.span.lo as usize, value.span.hi as usize, &mut unread); let name: String = lifted_name(read.as_str(), files); let mut lift: Edit = change(def, 4, 0); lift.at = value.span; lift.name = name; lift.ty = fe.ck.b.type_at(value.span); made = edit(&mut prog, &mut lift, files[file].text.as_str()); } },
                     }
                 }
                 if !made {
                     prog = fe.ck.program.clone();
-                    if !edit(&mut prog, path.as_str(), 2, k, files[file].text.as_str()) {
+                    let mut whole: Edit = change(def, 2, k);
+                    if !edit(&mut prog, &mut whole, files[file].text.as_str()) {
                         return Mutants { ok: true, text: String::new(), rows: rows, trap: true };
                     }
                 }
@@ -949,5 +908,19 @@ mod mutate {
             None => {},
             Some(x) => walk_expr(&mut **x, false, source::Span { file: 0, lo: 0, hi: 0 }, text, w, f - 1),
         }
+    }
+
+    #[summary("xs without the one at i")]
+    #[effects(alloc)]
+    fn without(xs: &[ast::Expr], i: usize) -> Vec<ast::Expr> {
+        let mut kept: Vec<ast::Expr> = Vec::new();
+        for k in 0..xs.len()
+            invariant 0 <= k && k <= xs.len(),
+        {
+            if k != i {
+                kept.push(xs[k].clone());
+            }
+        }
+        kept
     }
 }

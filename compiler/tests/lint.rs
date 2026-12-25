@@ -1933,3 +1933,228 @@ fn determinacy_runs_over_the_corpora() {
     }
     assert!(n > 100, "{n}");
 }
+
+/// Functions written in an `impl` or a trait.
+const INNER: &str = r#"#[summary("inner")]
+mod p {
+    const T: [i64; 3] = [1, 2, 3];
+
+    struct Z { v: i64 }
+
+    trait Q {
+        #[effects(pure)]
+        fn n(self: &Self, x: i64) -> (r: i64)
+            requires x >= 0, x < 100,
+            ensures r >= 0;
+
+        #[effects(pure)]
+        fn d(self: &Self, x: i64) -> (r: i64)
+            requires x < 100, x > -5,
+            ensures r <= 100, r < 200,
+        {
+            x + 1
+        }
+    }
+
+    impl Z {
+        #[effects(io)]
+        fn k(self: &Z, x: i64) -> (r: i64)
+            requires x < 100, x > 7,
+            ensures r == x + 1, r < 1000,
+        {
+            x + 1
+        }
+
+        #[effects(pure)]
+        fn at(self: &Z) -> (r: i64)
+            ensures r >= 2,
+        {
+            T[1]
+        }
+    }
+
+    impl Q for Z {
+        #[effects(pure)]
+        fn n(self: &Z, x: i64) -> (r: i64)
+            requires x >= 0, x < 100,
+            ensures r >= 0, r < 500,
+        {
+            x + 1
+        }
+    }
+
+    impl Q for i64 {
+        #[effects(pure)]
+        fn n(self: &i64, x: i64) -> (r: i64)
+            requires x < 100,
+            ensures r == 1,
+        {
+            1
+        }
+    }
+
+    #[effects(io)]
+    fn user(z: &Z) -> () {
+        let a: i64 = z.k(8) + 1;
+        let b: i64 = z.n(3);
+        let c: i64 = z.d(3);
+    }
+}
+"#;
+
+/// The checks judge the functions of `impl`s and default bodies as they do
+/// a unit's own.
+#[test]
+fn functions_of_impls_are_linted() {
+    let out = lint_sources(&one("p.bmb", INNER)).unwrap();
+    let mut got: Vec<(String, String)> = rows(&out.diagnostics)
+        .iter()
+        .map(|d| (s(d, "code").to_string(), s(d, "message").to_string()))
+        .collect();
+    got.sort();
+    let has = |code: &str, parts: &[&str]| {
+        got.iter()
+            .any(|(c, m)| c == code && parts.iter().all(|p| m.contains(p)))
+    };
+    assert!(has("W0902", &["`x > 7`", "`p::Z::k`"]), "{got:#?}");
+    assert!(
+        has("W0902", &["`x < 100`", "`<i64 as p::Q>::n`"]),
+        "{got:#?}"
+    );
+    assert!(has("W0903", &["`r == x + 1`", "`p::Z::k`"]), "{got:#?}");
+    assert!(has("W0904", &["`T[1]`", "`p::Z::at`"]), "{got:#?}");
+    assert!(
+        has("W0904", &["`x + 2`", "`<p::Z as p::Q>::n`"]),
+        "{got:#?}"
+    );
+    assert!(has("W0904", &["`x - 1`", "`p::Q::d`"]), "{got:#?}");
+    assert!(has("W0909", &["`p::Z::k`"]), "{got:#?}");
+    // No caller uses either clause of `<Z as Q>::n`, but the trait's
+    // contract rests on the first.
+    assert!(
+        has("W0903", &["`r < 500`", "`<p::Z as p::Q>::n`"]),
+        "{got:#?}"
+    );
+    assert!(!has("W0903", &["`r >= 0`"]), "{got:#?}");
+    // A default body's contract is the trait's.
+    assert!(!has("W0902", &["`p::Q::d`"]), "{got:#?}");
+    assert!(!has("W0903", &["`p::Q::d`"]), "{got:#?}");
+    assert_eq!(out.defs, 6);
+}
+
+/// The caps cut the functions of `impl`s first: a unit's own functions are
+/// judged as if the `impl` were not there.
+#[test]
+fn caps_cut_functions_of_impls_first() {
+    let lets: String = (0..MAX_MUTANTS)
+        .map(|i| format!("        let a{i}: i64 = {i};\n"))
+        .collect();
+    let f = |name: &str, args: &str| {
+        format!(
+            "    #[effects(pure)]\n    fn {name}({args}x: i64) -> (r: i64)\n        ensures r == x,\n    {{\n{lets}        x\n    }}\n"
+        )
+    };
+    let src = format!(
+        "#[summary(\"cap\")]\nmod k {{\n    struct A {{ v: i64 }}\n\n    impl A {{\n{}    }}\n\n{}}}\n",
+        f("f", "self: &A, "),
+        f("z", "")
+    );
+    let out = lint_sources(&one("k.bmb", &src)).unwrap();
+    assert_eq!(
+        (out.mutants, out.mutants_skipped),
+        (MAX_MUTANTS, MAX_MUTANTS)
+    );
+    let ds = rows(&out.diagnostics);
+    assert_eq!(ds.len(), MAX_MUTANTS);
+    assert!(ds.iter().all(|d| s(d, "message").contains("`k::z`")));
+}
+
+/// The cap of W0902 does the same.
+#[test]
+fn the_precondition_cap_cuts_functions_of_impls_first() {
+    let many: Vec<String> = (0..MAX_PRE_TRIALS).map(|i| format!("x > {i}")).collect();
+    let src = format!(
+        "#[summary(\"cap\")]\nmod k {{\n    struct A {{ v: i64 }}\n\n    impl A {{\n        #[effects(pure)]\n        fn f(self: &A, x: i64) -> i64\n            requires {},\n        {{\n            0\n        }}\n    }}\n\n    #[effects(pure)]\n    fn z(x: i64) -> i64\n        requires x > 0,\n    {{\n        0\n    }}\n}}\n",
+        many.join(", ")
+    );
+    let out = lint_sources(&one("k.bmb", &src)).unwrap();
+    assert_eq!((out.verifications, out.skipped), (MAX_PRE_TRIALS, 1));
+    let ds = rows(&out.diagnostics);
+    assert!(ds.iter().any(|d| s(d, "message").contains("`k::z`")));
+}
+
+/// W0910 reads the calls of a method in its unit: a state that an `io`
+/// function gives is no pure update.
+#[test]
+fn a_method_s_loop_resolves_its_calls_in_the_unit() {
+    let src = |update: &str| {
+        format!(
+            r#"#[summary("io")]
+mod q {{
+    struct Z {{ v: i64 }}
+
+    impl Z {{
+        #[effects(io)]
+        fn run(self: &Z, n: i64) -> ()
+            requires n < 100,
+        {{
+            let mut s: i64 = 1;
+            for i in 0..n {{
+                s = if s < 50 {{ {update} }} else {{ 1 }};
+                print_i64(s);
+            }}
+        }}
+    }}
+
+    #[effects(io)]
+    fn next(x: i64) -> i64 {{
+        print_i64(x);
+        7
+    }}
+}}
+"#
+        )
+    };
+    let codes = |update: &str| {
+        let args = ["lint", "--select", "W0910"];
+        let (_, out) = cli::run(&args, &one("q.bmb", &src(update)));
+        rows(&out)
+            .iter()
+            .filter(|d| d.get("code").is_some())
+            .count()
+    };
+    assert_eq!(codes("s * 2"), 1);
+    assert_eq!(codes("next(s)"), 0);
+}
+
+/// `bmb mutate` makes the mutants of an `impl`'s functions and of default
+/// bodies, in the unit that holds them; a method without a body has none.
+#[test]
+fn functions_of_impls_are_mutated() {
+    let input = one("p.bmb", INNER);
+    let mutate = |d: &str| cli::run(&["mutate", "--def", d], &input);
+    for (def, sites, text) in [
+        ("p::Z::k", 2, "x + 2"),
+        ("<p::Z as p::Q>::n", 2, "x + 2"),
+        ("<i64 as p::Q>::n", 1, "        2\n"),
+        ("p::Q::d", 2, "x + 2"),
+        ("p::Z::at", 6, "const T__m: [i64; 3]"),
+    ] {
+        let (ok, out) = mutate(def);
+        assert!(ok, "{def}: {out}");
+        let mut ms = rows(&out);
+        ms.pop();
+        assert_eq!(ms.len(), sites, "{def}: {out}");
+        assert!(
+            ms.iter().any(|m| s(m, "text").contains(text)),
+            "{def}: {out}"
+        );
+        for m in &ms {
+            assert_eq!((s(m, "def"), s(m, "unit")), (def, "p"));
+            let (ok, diags) = cli::run(&["check"], &one("p.bmb", s(m, "text")));
+            assert!(ok, "{def}: {diags}");
+        }
+    }
+    let (ok, out) = mutate("p::Q::n");
+    assert!(!ok && out.contains("not an executable function"), "{out}");
+}

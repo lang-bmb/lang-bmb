@@ -4,7 +4,7 @@ mod lint {
     struct Linted { checked: bool, ok: bool, text: String, trap: bool }
 
     #[summary("The mutation sites of one function in the plan of W0904: its path, the text of its file and its sites")]
-    struct Plan { path: String, file: usize, sites: Vec<mutate::Site> }
+    struct Plan { path: String, file: usize, def: source::Span, inner: bool, sites: Vec<mutate::Site> }
 
     #[summary("Whether the definitions in paths verify completely (stage0 clean): each has a status with no failed obligation and no diagnostic inside its span")]
     #[effects(alloc)]
@@ -134,7 +134,7 @@ mod lint {
         out
     }
 
-    #[summary("The definitions with a body in walk order, each with its unit (stage0 check::defs_of with the definition)")]
+    #[summary("The definitions with a body in walk order, each with its unit (stage0 check::defs_of with the definition): functions, the functions of impls and default method bodies")]
     #[effects(alloc)]
     fn defs_of(ck: &body::Checked) -> Vec<codegen::Def> {
         let mut by_span: table::Table<ast::FnDef> = table::new::<ast::FnDef>();
@@ -167,6 +167,24 @@ mod lint {
         out
     }
 
+    #[summary("Whether the function at path is a trait method's default body, whose contract is the trait's")]
+    #[effects(pure)]
+    fn is_default(fns: &table::Table<types::FnSig>, path: &str) -> bool {
+        match fns.find(path) {
+            None => false,
+            Some(at) => fns.items[at].default,
+        }
+    }
+
+    #[summary("Whether the function at path is written in an impl or a trait")]
+    #[effects(pure)]
+    fn is_inner(fns: &table::Table<types::FnSig>, path: &str) -> bool {
+        match fns.find(path) {
+            None => false,
+            Some(at) => fns.items[at].in_impl || fns.items[at].default,
+        }
+    }
+
     #[summary("Whether the definitions only verify completely in the changed program (one re-verification of stage0's W0902, W0903 and W0904, verify_defs): they alone are proved, every other definition seen as in the whole program, through the proof cache, at the advisory limits (rlimit is the gate's limit, of which the shares are, and advisory the limit of a full query), stopping at the first obligation that fails")]
     #[effects(alloc, io, nondet)]
     fn proves(changed: &body::Checked, only: &[String], store: &mut Option<cache::ProofCache>, z3: &mut toolchain::Z3, rlimit: u64, advisory: u64, spans: &table::Table<source::Span>) -> bool {
@@ -192,7 +210,7 @@ mod lint {
         }
     }
 
-    #[summary("bmb lint (stage0 lint_sources_selected) over the files as one program, running the checks select names, each reporting what it reports in a full run. The first verification (the gate's limits, through a proof cache kept in memory, or loaded from cache_dir, where the per-definition cache serves it too) runs only for the checks that judge verified functions (W0902 to W0905, W1002), the precondition check also for the ones that skip the functions it refutes (W0902, W0904, W0905, W0918). Without a first verification, a solver that cannot run is still E0812 at the first unit's name when the precondition check runs. Re-verifications are capped: 32 for W0902, 32 for W0903, and 64 mutants for W0904, taken round-robin over the functions in path order; the rest are counted as skipped. A summary count of a check that did not run is 0, the cost of a satisfiability check that did not run null. With cache_dir the proof cache is written back there")]
+    #[summary("bmb lint (stage0 lint_sources_selected) over the files as one program, running the checks select names, each reporting what it reports in a full run. The first verification (the gate's limits, through a proof cache kept in memory, or loaded from cache_dir, where the per-definition cache serves it too) runs only for the checks that judge verified functions (W0902 to W0905, W1002), the precondition check also for the ones that skip the functions it refutes (W0902, W0904, W0905, W0918). Without a first verification, a solver that cannot run is still E0812 at the first unit's name when the precondition check runs. Re-verifications are capped: 32 for W0902, 32 for W0903, and 64 mutants for W0904, taken round-robin over the functions in path order, those of impls and traits after the units' own; the rest are counted as skipped. A summary count of a check that did not run is 0, the cost of a satisfiability check that did not run null. With cache_dir the proof cache is written back there")]
     #[effects(alloc, io, nondet)]
     fn run(files: &[lib::Input], cache_dir: &Option<String>, select: &[String]) -> Linted {
         let mut sm: source::SourceMap = source::SourceMap { files: Vec::new() };
@@ -241,23 +259,31 @@ mod lint {
                 ok = false;
             }
         }
+        let walked: Vec<codegen::Def> = defs_of(&fe.ck);
         let mut defs: table::Table<ast::FnDef> = table::new::<ast::FnDef>();
-        for m in 0..fe.ck.program.mods.len()
-            invariant 0 <= m && m <= fe.ck.program.mods.len(),
+        for w in 0..walked.len()
+            invariant 0 <= w && w <= walked.len(),
         {
-            if !stdlib::is_std(&fe.ck.program.mods[m]) {
-                mutate::collect(&fe.ck.program.mods[m], "", &mut defs, 1000000);
+            if !stdlib::in_std(walked[w].unit.as_str()) && (walked[w].d.span.file as usize) < files.len() {
+                defs.insert(walked[w].path.as_str(), walked[w].d.clone());
             }
         }
         let mut spans: table::Table<source::Span> = table::new::<source::Span>();
         let mut exec: Vec<String> = Vec::new();
+        let mut inner: Vec<String> = Vec::new();
         for n in 0..defs.len()
             invariant 0 <= n,
         {
             match defs.nth(n) {
                 None => {},
-                Some(dn) => { let path: String = defs.key(n); spans.insert(path.as_str(), defs.items[dn].span); if mutate::is_exec(&defs.items[dn]) { exec.push(path.clone()); } },
+                Some(dn) => { let path: String = defs.key(n); spans.insert(path.as_str(), defs.items[dn].span); if mutate::is_exec(&defs.items[dn]) { if is_inner(&fe.ck.b.c.fns, path.as_str()) { inner.push(path.clone()); } else { exec.push(path.clone()); } } },
             }
+        }
+        let own: usize = exec.len();
+        for n in 0..inner.len()
+            invariant 0 <= n && n <= inner.len(),
+        {
+            exec.push(inner[n].clone());
         }
         let pg: encode_spec::Prog = encode_spec::prog_of(&fe.ck);
         let sds: Vec<encode_spec::SpecDecl> = encode_spec::spec_decls(&pg);
@@ -332,7 +358,7 @@ mod lint {
                 one.push(path.clone());
                 match defs.find(path.as_str()) {
                     None => {},
-                    Some(di) => { let count: usize = defs.items[di].pre.len(); if count > 0 && !types::has(unsat.as_slice(), path.as_str()) && !types::has(fe.ck.b.external.as_slice(), path.as_str()) && clean(statuses.as_slice(), diags.items.as_slice(), &spans, one.as_slice()) { for i in 0..count invariant 0 <= i && i <= count, { if trials == 32 { skipped = skipped.saturating_add(1); } else if i < defs.items[di].pre.len() { trials = trials.saturating_add(1); verifications = verifications.saturating_add(1); let mut changed: body::Checked = fe.ck.clone(); mutate::edit(&mut changed.program, path.as_str(), 0, i, ""); if proves(&changed, one.as_slice(), &mut store, &mut z3, gate, advisory, &spans) { let sp: source::Span = defs.items[di].pre[i].span; let mut msg: String = types::cat3("precondition `", lexer::cut(source_text(files, sp.file).as_str(), sp.lo as usize, sp.hi as usize).as_str(), "` is not needed by this function's proof: `"); msg.push_str(path.as_str()); msg.push_str("` verifies without it"); out.push(diag::fix(diag::new("W0902", sp, msg.as_str()), "remove or weaken it if it does not state intent; callers then have less to prove", None)); } } } } },
+                    Some(di) => { let count: usize = defs.items[di].pre.len(); if count > 0 && !is_default(&fe.ck.b.c.fns, path.as_str()) && !types::has(unsat.as_slice(), path.as_str()) && !types::has(fe.ck.b.external.as_slice(), path.as_str()) && clean(statuses.as_slice(), diags.items.as_slice(), &spans, one.as_slice()) { for i in 0..count invariant 0 <= i && i <= count, { if trials == 32 { skipped = skipped.saturating_add(1); } else if i < defs.items[di].pre.len() { trials = trials.saturating_add(1); verifications = verifications.saturating_add(1); let mut changed: body::Checked = fe.ck.clone(); let mut ed: mutate::Edit = mutate::change(defs.items[di].span, 0, i); mutate::edit(&mut changed.program, &mut ed, ""); if proves(&changed, one.as_slice(), &mut store, &mut z3, gate, advisory, &spans) { let sp: source::Span = defs.items[di].pre[i].span; let mut msg: String = types::cat3("precondition `", lexer::cut(source_text(files, sp.file).as_str(), sp.lo as usize, sp.hi as usize).as_str(), "` is not needed by this function's proof: `"); msg.push_str(path.as_str()); msg.push_str("` verifies without it"); out.push(diag::fix(diag::new("W0902", sp, msg.as_str()), "remove or weaken it if it does not state intent; callers then have less to prove", None)); } } } } },
                 }
             }
         }
@@ -344,7 +370,7 @@ mod lint {
             for e in 0..ix.edges.items.len()
                 invariant 0 <= e && e <= ix.edges.items.len(),
             {
-                if ix.edges.items[e].kind == "calls" && defs.has(ix.edges.items[e].from.as_str()) {
+                if ix.edges.items[e].kind == "calls" && defs.has(ix.edges.items[e].from.as_str()) && (is_inner(&fe.ck.b.c.fns, ix.edges.items[e].to.as_str()) || !is_inner(&fe.ck.b.c.fns, ix.edges.items[e].from.as_str())) {
                     match callers.find(ix.edges.items[e].to.as_str()) {
                         None => { let mut from: Vec<String> = Vec::new(); from.push(ix.edges.items[e].from.clone()); callers.insert(ix.edges.items[e].to.as_str(), from); },
                         Some(known) => callers.items[known].push(ix.edges.items[e].from.clone()),
@@ -358,7 +384,7 @@ mod lint {
                 let path: String = exec[x].clone();
                 match callers.find(path.as_str()) {
                     None => {},
-                    Some(known2) => { let cs: Vec<String> = body::sorted_set(callers.items[known2].as_slice()); match defs.find(path.as_str()) { None => {}, Some(di) => { let count: usize = defs.items[di].post.len(); if count > 0 && clean(statuses.as_slice(), diags.items.as_slice(), &spans, cs.as_slice()) { for i in 0..count invariant 0 <= i && i <= count, { if trials == 32 { skipped = skipped.saturating_add(1); } else if i < defs.items[di].post.len() { trials = trials.saturating_add(1); verifications = verifications.saturating_add(1); let mut changed: body::Checked = fe.ck.clone(); mutate::edit(&mut changed.program, path.as_str(), 1, i, ""); if proves(&changed, cs.as_slice(), &mut store, &mut z3, gate, advisory, &spans) { let sp: source::Span = defs.items[di].post[i].span; let mut msg: String = types::cat3("postcondition `", lexer::cut(source_text(files, sp.file).as_str(), sp.lo as usize, sp.hi as usize).as_str(), "` is not used by any caller's proof: "); std::num::push_u64(&mut msg, cs.len() as u64); if cs.len() == 1 { msg.push_str(" caller of `"); } else { msg.push_str(" callers of `"); } msg.push_str(path.as_str()); if cs.len() == 1 { msg.push_str("` verifies without it"); } else { msg.push_str("` verify without it"); } out.push(diag::fix(diag::new("W0903", sp, msg.as_str()), "keep it if it states intent for future callers; otherwise it can be removed or weakened", None)); } } } } }, } },
+                    Some(known2) => { let cs: Vec<String> = body::sorted_set(callers.items[known2].as_slice()); let mut judged: Vec<String> = cs.clone(); if encode_terms::starts_at(path.as_str(), 0, "<") && !types::has(cs.as_slice(), path.as_str()) { judged.push(path.clone()); } match defs.find(path.as_str()) { None => {}, Some(di) => { let count: usize = defs.items[di].post.len(); if count > 0 && !is_default(&fe.ck.b.c.fns, path.as_str()) && clean(statuses.as_slice(), diags.items.as_slice(), &spans, judged.as_slice()) { for i in 0..count invariant 0 <= i && i <= count, { if trials == 32 { skipped = skipped.saturating_add(1); } else if i < defs.items[di].post.len() { trials = trials.saturating_add(1); verifications = verifications.saturating_add(1); let mut changed: body::Checked = fe.ck.clone(); let mut ed: mutate::Edit = mutate::change(defs.items[di].span, 1, i); mutate::edit(&mut changed.program, &mut ed, ""); if proves(&changed, judged.as_slice(), &mut store, &mut z3, gate, advisory, &spans) { let sp: source::Span = defs.items[di].post[i].span; let mut msg: String = types::cat3("postcondition `", lexer::cut(source_text(files, sp.file).as_str(), sp.lo as usize, sp.hi as usize).as_str(), "` is not used by any caller's proof: "); std::num::push_u64(&mut msg, cs.len() as u64); if cs.len() == 1 { msg.push_str(" caller of `"); } else { msg.push_str(" callers of `"); } msg.push_str(path.as_str()); if cs.len() == 1 { msg.push_str("` verifies without it"); } else { msg.push_str("` verify without it"); } out.push(diag::fix(diag::new("W0903", sp, msg.as_str()), "keep it if it states intent for future callers; otherwise it can be removed or weakened", None)); } } } } }, } },
                 }
             }
         }
@@ -376,24 +402,31 @@ mod lint {
                 one.push(path.clone());
                 match defs.find(path.as_str()) {
                     None => {},
-                    Some(di) => { if defs.items[di].post.len() > 0 && !types::has(unsat.as_slice(), path.as_str()) && !types::has(fe.ck.b.external.as_slice(), path.as_str()) && clean(statuses.as_slice(), diags.items.as_slice(), &spans, one.as_slice()) { let file: usize = defs.items[di].span.file as usize; if file < files.len() { let ss: Vec<mutate::Site> = mutate::sites(&defs.items[di], files[file].text.as_str(), &mut trap); if ss.len() > rounds { rounds = ss.len(); } plan.push(Plan { path: path.clone(), file: file, sites: ss }); } else { trap = true; } } },
+                    Some(di) => { if defs.items[di].post.len() > 0 && !types::has(unsat.as_slice(), path.as_str()) && !types::has(fe.ck.b.external.as_slice(), path.as_str()) && clean(statuses.as_slice(), diags.items.as_slice(), &spans, one.as_slice()) { let file: usize = defs.items[di].span.file as usize; if file < files.len() { let ss: Vec<mutate::Site> = mutate::sites(&defs.items[di], files[file].text.as_str(), &mut trap); if ss.len() > rounds { rounds = ss.len(); } plan.push(Plan { path: path.clone(), file: file, def: defs.items[di].span, inner: x >= own, sites: ss }); } else { trap = true; } } },
                 }
             }
             if !trap {
                 let mut total: usize = 0;
-                for k in 0..rounds
-                    invariant 0 <= k && k <= rounds,
+                for turn in 0..rounds.saturating_mul(2)
+                    invariant 0 <= turn,
                 {
+                    let late: bool = turn >= rounds;
+                    let k: usize = if late {
+                        turn - rounds
+                    } else {
+                        turn
+                    };
                     for i in 0..plan.len()
                         invariant 0 <= i && i <= plan.len(),
                     {
-                        if k < plan[i].sites.len() {
+                        if plan[i].inner == late && k < plan[i].sites.len() {
                             if total >= 64 {
                                 mutants_skipped = mutants_skipped.saturating_add(1);
                             } else if plan[i].file < files.len() {
                                 total = total + 1;
                                 let mut changed: body::Checked = fe.ck.clone();
-                                if !mutate::edit(&mut changed.program, plan[i].path.as_str(), 2, k, files[plan[i].file].text.as_str()) {
+                                let mut ed: mutate::Edit = mutate::change(plan[i].def, 2, k);
+                                if !mutate::edit(&mut changed.program, &mut ed, files[plan[i].file].text.as_str()) {
                                     trap = true;
                                 }
                                 let mut one: Vec<String> = Vec::new();
@@ -434,11 +467,6 @@ mod lint {
                 out.push(diags.aliases[i].clone());
             }
         }
-        let walked: Vec<codegen::Def> = if types::has(select, "W0916") || types::has(select, "W1001") {
-            defs_of(&fe.ck)
-        } else {
-            Vec::new()
-        };
         if types::has(select, "W0916") {
             let low: lowered::Tables = lowered::tables(&fe.ck);
             let context: table::Table<Vec<String>> = encode_decls::default_contexts(&fe.ck.program, &low);

@@ -405,6 +405,15 @@ mod lint_syntax {
         }
     }
 
+    #[summary("The path path is written in: path without its last segment, empty for one segment")]
+    #[effects(alloc)]
+    fn above(path: &str) -> String {
+        match rfind(path, "::") {
+            None => String::new(),
+            Some(cut) => lexer::cut(path, 0, cut),
+        }
+    }
+
     #[summary("Whether a state update is a step, not a computation (stage0 simple_update's atom): a literal or a local")]
     #[effects(pure)]
     fn atom(e: &ast::Expr) -> bool {
@@ -1208,7 +1217,7 @@ mod lint_syntax {
         {
             match defs.nth(n) {
                 None => {},
-                Some(at) => { let path: String = defs.key(n); let io: bool = match ck.b.c.fns.find(path.as_str()) { None => false, Some(s) => ck.b.c.fns.items[s].effect.io, }; if io && !std::str::starts_with(path.as_str(), "<") { cx.mod_path = match rfind(path.as_str(), "::") { None => String::new(), Some(cut) => lexer::cut(path.as_str(), 0, cut), }; let mut loops: Vec<LoopRef> = Vec::new(); outer_loops(&defs.items[at].body, &mut loops, 1000000000); for l in 0..loops.len() invariant 0 <= l && l <= loops.len(), { match loop_core(ck, &cx, path.as_str(), defs.items[at].name.name.as_str(), &loops[l]) { None => {}, Some(found) => out.push(found), } } } },
+                Some(at) => { let path: String = defs.key(n); let io: bool = match ck.b.c.fns.find(path.as_str()) { None => false, Some(s) => ck.b.c.fns.items[s].effect.io, }; let shape: u8 = match ck.b.c.fns.find(path.as_str()) { None => 0, Some(s) => if ck.b.c.fns.items[s].default { 2 } else if ck.b.c.fns.items[s].in_impl { 1 } else { 0 }, }; if io && shape != 2 && !std::str::starts_with(path.as_str(), "<") { cx.mod_path = above(path.as_str()); if shape == 1 { cx.mod_path = above(cx.mod_path.as_str()); } let mut loops: Vec<LoopRef> = Vec::new(); outer_loops(&defs.items[at].body, &mut loops, 1000000000); for l in 0..loops.len() invariant 0 <= l && l <= loops.len(), { match loop_core(ck, &cx, path.as_str(), defs.items[at].name.name.as_str(), &loops[l]) { None => {}, Some(found) => out.push(found), } } } },
             }
         }
         out
