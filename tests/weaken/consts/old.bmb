@@ -1,0 +1,54 @@
+#[summary("Contracts and bodies that name constants: a scalar, a struct, an array and the length of one")]
+mod m {
+    const LIMIT: u64 = 1000;
+
+    const ORIGIN: Point = Point { x: 0, kind: Kind::Low };
+
+    const SIZE: usize = 3;
+
+    const TABLE: [u8; SIZE] = [1, 2, 200];
+
+    enum Kind { Low, High }
+
+    struct Point { x: u64, kind: Kind }
+
+    #[effects(pure)]
+    fn at(i: usize) -> (r: u8)
+        requires i < SIZE,
+        ensures r == TABLE[i],
+    {
+        TABLE[i]
+    }
+
+    #[summary("Only the body changes")]
+    #[effects(pure)]
+    fn keep(a: u64) -> (r: u64)
+        requires a <= LIMIT,
+        ensures r >= a,
+    {
+        a
+    }
+
+    #[effects(pure)]
+    fn origin() -> (r: Point)
+        ensures r == ORIGIN,
+    {
+        ORIGIN
+    }
+
+    #[summary("Of a value written out, then by the name")]
+    #[effects(pure)]
+    fn same_limit(a: u64) -> (r: u64)
+        requires a <= 1000,
+        ensures r == a,
+    {
+        a
+    }
+
+    #[effects(pure)]
+    fn zeros() -> (r: [u8; SIZE])
+        ensures r[SIZE - 1] == 0,
+    {
+        [0; SIZE]
+    }
+}

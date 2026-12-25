@@ -13,13 +13,13 @@
 //! R0 ∧ E1 ⇒ each clause of E0, over the parameters, the result and the
 //! values behind `&mut` parameters. Backward: R1 ⇒ each clause of R0, and
 //! R0 ∧ E0 ⇒ each clause of E1. `weakened`: a forward clause is refuted, or
-//! the effect went from `pure` to `io`. `undecided`: no forward clause is
+//! the new effects do not lie within the old. `undecided`: no forward clause is
 //! refuted and one is not decided (G1: never a guess). `same`: all four
 //! proved and the same effect. `refined`: forward proved and a backward
 //! clause refuted, or `io` became `pure` (the commutation relation's
 //! non-conflicting change, collaboration review §4). `compatible`: forward
-//! proved, backward not decided. `signature`: the parameters, result or
-//! type parameters differ (by type identity, so a renamed type is the
+//! proved, backward not decided. `signature`: the parameters, result, type
+//! parameters or their bounds differ (by type identity, so a renamed type is the
 //! same). Every refuted clause carries the solver's counterexample.
 //!
 //! **One program.** Both versions are encoded in one query: the old units
@@ -103,6 +103,11 @@ impl Rel {
             Rel::Incomparable => "incomparable",
             Rel::Undecided => "undecided",
         }
+    }
+
+    /// Effects that promise less: some effect is new.
+    fn loses(self) -> bool {
+        matches!(self, Rel::Weaker | Rel::Incomparable)
     }
 }
 
@@ -359,9 +364,38 @@ fn ty_key(t: &TypeKind, ids: &Ids, tparams: &[String]) -> String {
     }
 }
 
+/// A type parameter's bounds in name order, with the trait made for an
+/// `Fn(A) -> R` bound written as that bound: its name holds the place of its
+/// function among the generic ones, which another function changes.
+fn bounds_text(
+    bounds: impl Iterator<Item = String>,
+    t: &crate::verify::Tables,
+    ty: &dyn Fn(&TypeKind) -> String,
+) -> String {
+    let mut out: Vec<String> = bounds
+        .map(|b| match t.fns.get(&format!("{b}::call")) {
+            Some(s) if b.contains("::__fn$") => {
+                let a: Vec<String> = s.params[1..].iter().map(ty).collect();
+                let kind = match &s.params[0] {
+                    TypeKind::Ref { mutable: true, .. } => "FnMut",
+                    TypeKind::Ref { .. } => "Fn",
+                    _ => "FnOnce",
+                };
+                format!("{kind}({}) -> {}", a.join(", "), ty(&s.ret))
+            }
+            _ => b,
+        })
+        .collect();
+    out.sort();
+    out.join(" + ")
+}
+
 /// How the signatures differ (parameters, result, type parameters), if
 /// they do.
-fn signature_change(o: &Def, io: &Ids, n: &Def, inw: &Ids) -> Option<String> {
+fn signature_change(
+    (o, io, ot): (&Def, &Ids, &crate::verify::Tables),
+    (n, inw, nt): (&Def, &Ids, &crate::verify::Tables),
+) -> Option<String> {
     let names = |s: &FnSig| {
         s.generics
             .iter()
@@ -371,6 +405,30 @@ fn signature_change(o: &Def, io: &Ids, n: &Def, inw: &Ids) -> Option<String> {
     let (go, gn) = (names(o.sig), names(n.sig));
     if go.len() != gn.len() {
         return Some(format!("type parameters: {} -> {}", go.len(), gn.len()));
+    }
+    for (k, (a, b)) in o.sig.generics.iter().zip(&n.sig.generics).enumerate() {
+        // A trait the new version has only under another name is that one.
+        let renamed = |x: &String| {
+            let id = io.get(&Key::Trait(x.clone()))?.id;
+            let is = |y: &&String| {
+                inw.get(&Key::Trait((*y).clone()))
+                    .is_some_and(|h| h.id == id)
+            };
+            let gone = !x.contains("::__fn$") && inw.get(&Key::Trait(x.clone())).is_none();
+            b.bounds.iter().find(|y| gone && is(y)).cloned()
+        };
+        let was = a.bounds.iter().map(|x| renamed(x).unwrap_or(x.clone()));
+        let key = |t: &TypeKind| ty_key(t, io, &[]);
+        let was = bounds_text(was, ot, &key);
+        let now = bounds_text(b.bounds.iter().cloned(), nt, &|t| ty_key(t, inw, &[]));
+        if was != now {
+            let show = |g: &crate::check::TParam, t| {
+                let b = bounds_text(g.bounds.iter().cloned(), t, &crate::check::ty_str);
+                format!("`{}{}{b}`", g.name, if b.is_empty() { "" } else { ": " })
+            };
+            let (a, b) = (show(a, ot), show(b, nt));
+            return Some(format!("type parameter {}: {a} -> {b}", k + 1));
+        }
     }
     if o.sig.params.len() != n.sig.params.len() {
         return Some(format!(
@@ -509,6 +567,10 @@ fn resolve(
             if is_fn(&abs(n)) {
                 return Some((abs(n), n));
             }
+            // A `const` of `consts_back` goes with its unit.
+            if segs[n - 1].starts_with("C$") {
+                return Some((abs(n), n));
+            }
             is_ty(&abs(n - 1)).then(|| (abs(n - 1), n - 1))
         }
     }
@@ -523,7 +585,19 @@ struct Align<'a> {
 
 impl Rewrite for Align<'_> {
     fn path(&mut self, segs: &mut Vec<String>, site: Site, unit: &[String], tparams: &[String]) {
-        if let Some((e, k)) = resolve(self.t, self.traits, segs, site, unit, tparams) {
+        // `#[uses(<T as Tr>::f)]`: the type and the trait.
+        let whole = segs.join("::");
+        if let Some((ty, rest)) = whole.strip_prefix('<').and_then(|s| s.split_once(" as "))
+            && let Some((tr, f)) = rest.rsplit_once(">::")
+        {
+            let mut to = |p: &str, site| {
+                let mut s: Vec<String> = p.split("::").map(String::from).collect();
+                self.path(&mut s, site, unit, tparams);
+                s.join("::")
+            };
+            let (ty, tr) = (to(ty, Site::Type), to(tr, Site::Bound));
+            *segs = vec![format!("<{ty} as {tr}>::{f}")];
+        } else if let Some((e, k)) = resolve(self.t, self.traits, segs, site, unit, tparams) {
             let mut out: Vec<String> = (self.to)(&e).split("::").map(String::from).collect();
             out.extend(segs[k..].iter().cloned());
             *segs = out;
@@ -694,8 +768,12 @@ fn align(
     // (ADR-0051): an `impl` function below may become a function of its
     // unit, which no method call reaches.
     crate::ast::exprs_mut(&mut prog, &mut |e| {
-        if let ExprKind::Call { method, .. } = &mut e.kind {
-            *method = None;
+        match &mut e.kind {
+            ExprKind::Call { method, .. } => *method = None,
+            // `k` of a closure is a field of its struct, printed `k`: as
+            // `self$.k` it is read back as one (`frontend_aligned`).
+            ExprKind::Var(v) if v.span.file == crate::source::CAPTURE => v.name.push('$'),
+            _ => {}
         }
     });
     // Drops the shared items (and `main`, which the new version has). The
@@ -798,6 +876,7 @@ fn align(
         traits: &traits,
         to: &to,
     };
+    consts_back(&mut prog, &old.tables);
     crate::refs::walk(&mut prog, &mut a);
     for m in &mut prog.mods {
         m.name.name = units[&m.name.name].clone();
@@ -821,6 +900,62 @@ fn align(
         units,
         moved,
         paths,
+    }
+}
+
+/// Writes each value of a `const` as a `const` again, of its own at each
+/// reference (`C$K`, in the first unit): the checked program holds values
+/// there, and a value printed alone has lost the `const`'s type, which is
+/// part of the identity of what reads it. The old items go, and lengths
+/// are numbers.
+fn consts_back(p: &mut Program, t: &crate::verify::Tables) {
+    fn clear(m: &mut Mod) {
+        m.consts.clear();
+        m.lens.clear();
+        m.mods.iter_mut().for_each(clear);
+    }
+    p.mods.iter_mut().for_each(clear);
+    let Some(unit) = p.mods.first().map(|m| m.name.name.clone()) else {
+        return;
+    };
+    let mut made: Vec<ConstDef> = Vec::new();
+    crate::ast::exprs_mut(p, &mut |e| {
+        let span = e.span;
+        let Some(ty) = t.const_types.get(&(span.file, span.lo, span.hi)) else {
+            return;
+        };
+        let id = |name: String| Ident { name, span };
+        let name = id(format!("C${}", made.len()));
+        let kind = ExprKind::Path(vec![id(unit.clone()), name.clone()]);
+        made.push(ConstDef {
+            attrs: Vec::new(),
+            name,
+            ty: Type {
+                kind: ty.clone(),
+                span,
+            },
+            value: Expr {
+                kind: std::mem::replace(&mut e.kind, kind),
+                span,
+            },
+            span,
+        });
+    });
+    p.mods[0].consts = made;
+}
+
+/// References to the traits of the map (and to their methods), as to what
+/// it gives.
+struct OneTrait<'a>(&'a BTreeMap<&'a String, &'a String>);
+
+impl Rewrite for OneTrait<'_> {
+    fn path(&mut self, segs: &mut Vec<String>, _: Site, _: &[String], _: &[String]) {
+        for k in [segs.len(), segs.len() - 1] {
+            if let Some(t) = self.0.get(&segs[..k].join("::")) {
+                segs.splice(..k, t.split("::").map(String::from));
+                return;
+            }
+        }
     }
 }
 
@@ -1003,7 +1138,7 @@ fn relation(fwd: Dir, back: Dir, requires: bool) -> Rel {
 /// The verdict of a comparison the solver could not make: `weakened`
 /// still when the effect alone weakens the contract.
 fn undecided(r: &Row) -> Verdict {
-    if r.effects == Some(Rel::Weaker) {
+    if r.effects.is_some_and(Rel::loses) {
         Verdict::Weakened
     } else {
         Verdict::Undecided
@@ -1155,7 +1290,7 @@ fn compare(
         let (od1, nd1) = (&od[o], &nd[n]);
         let mut row = Row::new(Some(n), Some(o), Verdict::Same);
         row.matched = how;
-        if let Some(why) = signature_change(od1, &io, nd1, &inw) {
+        if let Some(why) = signature_change((od1, &io, &fo.tables), (nd1, &inw, &fnw.tables)) {
             row.verdict = Verdict::Signature;
             row.why = Some(why);
             base.push((row, None));
@@ -1163,9 +1298,9 @@ fn compare(
         }
         let eff = effects_rel(od1.sig, nd1.sig);
         row.effects = Some(eff);
-        if eff == Rel::Weaker {
+        if eff.loses() {
             row.lost.push(Clause {
-                clause: "effects pure".into(),
+                clause: format!("effects {}", od1.sig.effect.text()),
                 detail: String::new(),
                 opaque: Vec::new(),
             });
@@ -1180,8 +1315,8 @@ fn compare(
             row.ensures = Some(Rel::Same);
             row.verdict = match eff {
                 Rel::Same => Verdict::Same,
-                Rel::Weaker => Verdict::Weakened,
-                _ => Verdict::Refined,
+                Rel::Stronger => Verdict::Refined,
+                _ => Verdict::Weakened,
             };
             base.push((row, None));
             continue;
@@ -1246,7 +1381,7 @@ fn compare(
     if !asks.is_empty() {
         let compared: BTreeSet<String> = asks.iter().map(|a| a.o.clone()).collect();
         let al = align(&fo, &io, new, &fnw, &inw, &compared);
-        let fc = crate::frontend(&al.files);
+        let fc = crate::frontend_aligned(&al.files, new.len());
         let ic = Ids::new(&fc.program, &fc.tables);
         let ready = if fc.diags.has_errors() {
             let first = fc
@@ -1449,6 +1584,21 @@ fn compare(
                             }
                         }
                     }
+                    // The trait made for an `Fn` bound is one trait on both
+                    // sides (the signatures agree): it is unshared when a
+                    // function value passed to it changed.
+                    for &i in &round {
+                        let oc = &al.at[&asks[i].o];
+                        let bounds = |p: &str| fc.tables.fns[p].generics.iter().map(|g| &g.bounds);
+                        let one: BTreeMap<&String, &String> = bounds(oc)
+                            .zip(bounds(&asks[i].n))
+                            .flat_map(|(a, b)| a.iter().zip(b))
+                            .filter(|(a, _)| a.contains("::__fn$"))
+                            .collect();
+                        if let Some(f) = def_mut(&mut prog, oc) {
+                            crate::refs::walk_fn(f, &[], &mut OneTrait(&one));
+                        }
+                    }
                     let results =
                         crate::verify::contract_refinements(&prog, &fc.tables, jobs.clone());
                     queries += results.values().map(Vec::len).sum::<usize>();
@@ -1530,10 +1680,7 @@ fn compare(
                         row.requires = Some(relation(fr, br, true));
                         row.ensures = Some(relation(fe, be, false));
                         let eff = row.effects.unwrap_or(Rel::Same);
-                        row.verdict = if fr == Dir::Refuted
-                            || fe == Dir::Refuted
-                            || eff == Rel::Weaker
-                        {
+                        row.verdict = if fr == Dir::Refuted || fe == Dir::Refuted || eff.loses() {
                             Verdict::Weakened
                         } else if fr == Dir::Undecided || fe == Dir::Undecided {
                             Verdict::Undecided
@@ -1593,11 +1740,15 @@ fn compare(
         } else {
             (
                 f.name.span,
-                "the effect went from `pure` to `io`".to_string(),
+                format!(
+                    "the effect went from `{}` to `{}`",
+                    od[o].sig.effect.text(),
+                    nd[n].sig.effect.text()
+                ),
             )
         };
         let mut msg = format!("the contract of `{n}` is weaker than the old one (`{o}`): {what}");
-        if !first.detail.is_empty() && first.clause != "effects pure" {
+        if !first.detail.is_empty() {
             msg.push_str(&format!("; counterexample: {}", first.detail));
         }
         if !first.opaque.is_empty() {

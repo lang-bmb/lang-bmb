@@ -1,0 +1,53 @@
+#[summary("Bounds of type parameters, and effects")]
+mod m {
+    trait Big {
+        #[effects(pure)]
+        fn big(self: &Self) -> bool;
+    }
+
+    trait Small {
+        #[effects(pure)]
+        fn small(self: &Self) -> bool;
+    }
+
+    #[summary("Some effect is new and some is gone")]
+    #[effects(alloc)]
+    fn crossed(x: i64) -> i64 {
+        x
+    }
+
+    #[summary("As `crossed`, with a contract the solver compares")]
+    #[effects(alloc)]
+    fn crossed_more(x: i64) -> (r: i64)
+        requires x > 0,
+        ensures r > 0,
+    {
+        x
+    }
+
+    #[effects(alloc)]
+    fn grown(x: i64) -> i64 {
+        x
+    }
+
+    #[effects(pure)]
+    fn looser<T: Big>(x: &T) -> i64 {
+        1
+    }
+
+    #[effects(pure)]
+    fn other<T: Big>(x: &T) -> i64 {
+        1
+    }
+
+    #[summary("The same bounds in another order, one of a renamed trait")]
+    #[effects(pure)]
+    fn reordered<T: Big + Small>(x: &T) -> i64 {
+        1
+    }
+
+    #[effects(pure)]
+    fn stricter<T>(x: &T) -> i64 {
+        1
+    }
+}

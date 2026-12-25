@@ -3,6 +3,52 @@ mod lib {
     #[summary("One call the walk of a body finds (stage0 map::calls_in_expr): the path called, the number of its arguments, whether it is in specification context, and the position of the call")]
     struct CallAt { path: Vec<ast::Ident>, args: usize, ghost: bool, span: source::Span }
 
+    #[summary("Visitor that reads self$ as the struct of a closure: the text of a checked program writes a captured value k as the field self$.k (weaken::align)")]
+    struct Captured { n: usize }
+
+    impl ast::ExprFn for Captured {
+        #[effects(alloc)]
+        fn expr(self: &mut Captured, e: &mut ast::Expr) -> () {
+            match &mut e.kind {
+                ast::ExprKind::Int(_, _) => {},
+                ast::ExprKind::Float(_) => {},
+                ast::ExprKind::ByteLit(_) => {},
+                ast::ExprKind::ByteStr(_) => {},
+                ast::ExprKind::StrLit(_) => {},
+                ast::ExprKind::CharLit(_) => {},
+                ast::ExprKind::Bool(_) => {},
+                ast::ExprKind::Unit => {},
+                ast::ExprKind::Var(v) => { if v.name == "self$" { v.name = String::from("self"); v.span.file = source::CAPTURE; } },
+                ast::ExprKind::Call(_) => {},
+                ast::ExprKind::Method(_) => {},
+                ast::ExprKind::Index(_, _) => {},
+                ast::ExprKind::Unary(_, _) => {},
+                ast::ExprKind::Binary(_, _, _) => {},
+                ast::ExprKind::Ref(_, _) => {},
+                ast::ExprKind::If(_) => {},
+                ast::ExprKind::Block(_) => {},
+                ast::ExprKind::Array(_) => {},
+                ast::ExprKind::Repeat(_) => {},
+                ast::ExprKind::Old(_) => {},
+                ast::ExprKind::Quant(_) => {},
+                ast::ExprKind::Trigger(_) => {},
+                ast::ExprKind::Closure(_) => {},
+                ast::ExprKind::StructLit(_) => {},
+                ast::ExprKind::Path(_) => {},
+                ast::ExprKind::Deref(_) => {},
+                ast::ExprKind::Field(_, _) => {},
+                ast::ExprKind::Match(_) => {},
+                ast::ExprKind::Return(_) => {},
+                ast::ExprKind::Try(_) => {},
+                ast::ExprKind::Loop(_) => {},
+                ast::ExprKind::Break(_) => {},
+                ast::ExprKind::Continue(_) => {},
+                ast::ExprKind::Range(_) => {},
+                ast::ExprKind::Error => {},
+            }
+        }
+    }
+
     #[summary("Result of emit-llvm and build (stage0 LlvmOutput): built is whether the program checks, so that there is a module; ok whether it checks and every definition is proved; output the diagnostics and the status rows; ir the text of the module; todo the reasons for syntax not yet ported (if not empty, ir is not used); checks the runtime checks the module keeps because their obligation is not proved, outside the definitions compiled with every check (ADR-0029 §4); has_main whether the program has an entry point; hits and misses the proof cache's lookups; incr what the per-definition cache did, when the run went through it; cache_error and incr_error why the proof cache or the per-definition cache could not be written back, if it could not")]
     struct Emitted { built: bool, ok: bool, output: String, ir: String, todo: Vec<String>, checks: u32, has_main: bool, hits: usize, misses: usize, incr: Option<incremental::Stats>, cache_error: Option<String>, incr_error: Option<String> }
 
@@ -425,6 +471,12 @@ mod lib {
     #[summary("Front end: reads the files as one program, attaches the library units it calls (ADR-0092 §1), and checks it (frontend of stage0 lib.rs)")]
     #[effects(alloc)]
     fn frontend(files: &[Input], sm: &mut source::SourceMap, diags: &mut diag::Diags) -> Front {
+        frontend_aligned(files, files.len(), sm, diags)
+    }
+
+    #[summary("frontend of files, those from the own-th on printed from a checked program (weaken::align): they hold the names the compiler made (frontend_aligned of stage0 lib.rs)")]
+    #[effects(alloc)]
+    fn frontend_aligned(files: &[Input], own: usize, sm: &mut source::SourceMap, diags: &mut diag::Diags) -> Front {
         let mut mods: Vec<ast::Mod> = Vec::new();
         let mut k: usize = 0;
         while k < files.len()
@@ -432,13 +484,19 @@ mod lib {
         {
             if files[k].text.len() < 4294967295 && sm.files.len() < 4294967295 {
                 let id: u32 = sm.add(files[k].name.clone(), files[k].text.clone());
-                let toks: Vec<lexer::Token> = lexer::lex(id, files[k].text.as_str(), diags);
+                let toks: Vec<lexer::Token> = if k < own {
+                    lexer::lex(id, files[k].text.as_str(), diags)
+                } else {
+                    lexer::lex_generated(id, files[k].text.as_str(), diags)
+                };
                 let p: ast::Program = parser::parse(toks, diags, files[k].text.as_str());
                 ast::append::<ast::Mod>(&mut mods, p.mods);
             }
             k = k + 1;
         }
         let mut program: ast::Program = ast::Program { mods: mods };
+        let mut own_field: Captured = Captured { n: 0 };
+        ast::exprs_mut::<Captured>(&mut program, &mut own_field);
         stdlib::add(sm, &mut program, diags);
         let ck: body::Checked = body::check_resolved(program.clone(), diags);
         Front { source: program, ck: ck }

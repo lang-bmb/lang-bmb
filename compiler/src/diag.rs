@@ -541,7 +541,7 @@ pub const CODES: &[(&str, &str)] = &[
     ),
     (
         "W0908",
-        "the contract is weaker than in the old version: a stronger `requires`, a weaker `ensures` or `pure` become `io` (`bmb weaken`, with the counterexample)",
+        "the contract is weaker than in the old version: a stronger `requires`, a weaker `ensures` or an added effect (`bmb weaken`, with the counterexample)",
     ),
 ];
 

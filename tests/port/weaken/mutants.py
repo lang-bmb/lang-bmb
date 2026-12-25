@@ -24,6 +24,8 @@ CASES = [
     ("tests/run/trait_contracts.bmb", "sc::best"),
     ("tests/verify/pass/invariants.bmb", "inv::make"),
     ("tests/verify/pass/invariants.bmb", "inv::two"),
+    ("tests/run/consts.bmb", "konst::masked"),
+    ("tests/run/fn_names.bmb", "names::inc"),
 ]
 
 

@@ -595,6 +595,10 @@ tests/verify/pass/utf8_facts.bmb
 tests/verify/pass/vec_recursion.bmb
 tests/verify/pass/vecs.bmb
 tests/verify/pass/widths.bmb
+tests/weaken/bounds/new.bmb
+tests/weaken/bounds/old.bmb
+tests/weaken/consts/new.bmb
+tests/weaken/consts/old.bmb
 tests/weaken/ensures/new.bmb
 tests/weaken/ensures/old.bmb
 tests/weaken/methods/new.bmb
@@ -615,3 +619,5 @@ tests/weaken/spec/new.bmb
 tests/weaken/spec/old.bmb
 tests/weaken/undecided/new.bmb
 tests/weaken/undecided/old.bmb
+tests/weaken/values/new.bmb
+tests/weaken/values/old.bmb

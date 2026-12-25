@@ -290,6 +290,13 @@ mod refs {
             here.push(unit[k].clone());
         }
         w.unit = here;
+        let nc: usize = m.consts.len();
+        for q in 0..nc
+            invariant m.consts.len() == nc,
+        {
+            ty::<R>(w, r, &mut m.consts[q].ty, 1000000000);
+            expr::<R>(w, r, &mut m.consts[q].value, 1000000000);
+        }
         fns_decl::<R>(w, r, &mut m.fns, unit.as_slice(), DeclKind::Fn, none.as_slice());
         let nty: usize = m.types.len();
         for b in 0..nty

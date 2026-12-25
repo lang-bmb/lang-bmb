@@ -1,0 +1,44 @@
+#[summary("Functions that take function values, and the closures and functions passed to them")]
+mod m {
+    #[summary("The new version checks its argument")]
+    #[effects(pure)]
+    fn apply<F: Fn(i64) -> i64>(f: F, x: i64) -> (r: i64)
+        requires f.requires(x),
+        ensures f.ensures(x, r),
+    {
+        f(x)
+    }
+
+    #[summary("The same in both, while a closure passed to it changes")]
+    #[effects(pure)]
+    fn apply_same<F: Fn(i64) -> i64>(f: F, x: i64) -> (r: i64)
+        requires f.requires(x),
+        ensures f.ensures(x, r),
+    {
+        f(x)
+    }
+
+    #[effects(pure)]
+    fn inc(x: i64) -> (r: i64)
+        requires x < 100,
+        ensures r == x + 1,
+    {
+        x + 1
+    }
+
+    #[summary("The type of what it takes changes")]
+    #[effects(pure)]
+    fn takes<F: Fn(i64) -> i64>(f: F) -> i64 {
+        1
+    }
+
+    #[summary("Passes a closure that holds a value and a function")]
+    #[effects(pure)]
+    fn uses_both(y: i64) -> (r: i64)
+        requires 0 < y, y < 50,
+        ensures r > y,
+    {
+        let k: i64 = 2;
+        apply::<_>(move |v: i64| -> (w: i64) requires v < 50, k == 2, ensures w == v + k, { v + k }, y) + apply_same::<_>(|v: i64| -> (w: i64) requires v == 1, ensures w == v + 1, { v + 1 }, 1) + apply::<_>(inc, 1)
+    }
+}

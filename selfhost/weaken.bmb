@@ -12,9 +12,10 @@ mod weaken {
 
         #[effects(alloc)]
         fn path(self: &mut Align, segs: &mut Vec<String>, site: refs::Site, unit: &[String], tparams: &[String]) -> () {
-            match resolve(&self.fns, &self.adts, self.traits.as_slice(), segs.as_slice(), &site, unit, tparams) {
-                None => {},
-                Some(fd) => { let target: String = to_path(fd.path.as_str(), &self.conv, &self.share, &self.units, self.traits.as_slice()); let mut out: Vec<String> = split_on(target.as_str()); for k in fd.n..segs.len() invariant fd.n <= k, { if k < segs.len() { out.push(segs[k].clone()); } } *segs = out; },
+            let whole: String = encode_terms::join(segs.as_slice(), "::");
+            match qualified(whole.as_str()) {
+                None => { *segs = aligned(self, segs.as_slice(), &site, unit, tparams); },
+                Some(q) => { let ty: Vec<String> = aligned(self, split_on(q.ty.as_str()).as_slice(), &refs::Site::Type, unit, tparams); let tr: Vec<String> = aligned(self, split_on(q.tr.as_str()).as_slice(), &refs::Site::Bound, unit, tparams); let mut one: Vec<String> = Vec::new(); one.push(types::cat5("<", encode_terms::join(ty.as_slice(), "::").as_str(), " as ", encode_terms::join(tr.as_slice(), "::").as_str(), types::cat2(">::", q.f.as_str()).as_str())); *segs = one; },
             }
         }
 
@@ -33,6 +34,20 @@ mod weaken {
 
     #[summary("A clause of a row (stage0 Clause): its text, the counterexample or the reason, and the spec fns seen only by name")]
     struct Clause { clause: String, detail: String, opaque: Vec<String> }
+
+    #[summary("Writes each value of a const as a const again (the visitor of stage0 consts_back), C$K of unit for the Kth: uses are the values of the checked program by position, made the items")]
+    struct ConstsBack { uses: table::Table<body::ConstUse>, unit: String, made: Vec<ast::ConstDef> }
+
+    impl ast::ExprFn for ConstsBack {
+        #[effects(alloc)]
+        fn expr(self: &mut ConstsBack, e: &mut ast::Expr) -> () {
+            let span: source::Span = e.span;
+            match self.uses.find(body::span_key(span).as_str()) {
+                None => {},
+                Some(at) => { let name: ast::Ident = ast::Ident { name: types::cat2("C$", encode_terms::dec(self.made.len() as u64).as_str()), span: span }; let mut path: Vec<ast::Ident> = Vec::new(); path.push(ast::Ident { name: self.unit.clone(), span: span }); path.push(name.clone()); let kind: ast::ExprKind = std::mem::replace(&mut e.kind, ast::ExprKind::Path(path)); self.made.push(ast::ConstDef { attrs: Vec::new(), name: name, ty: ast::Type { kind: self.uses.items[at].ty.clone(), span: span }, value: ast::Expr { kind: kind, span: span }, span: span }); },
+            }
+        }
+    }
 
     #[summary("A compared definition of one version (stage0 Def): the definition, its unit, its identity, and its contract as a caller's proof sees it, by full paths: the qualified surface without its name and #[uses]")]
     struct Def { d: ast::FnDef, unit: String, id: String, contract: String }
@@ -68,6 +83,32 @@ mod weaken {
         }
     }
 
+    #[summary("References to the traits of the table and to their methods, as to what it gives (stage0 OneTrait)")]
+    struct OneTrait { to: table::Table<String> }
+
+    impl refs::Rewrite for OneTrait {
+        #[effects(alloc)]
+        fn decl(self: &mut OneTrait, unit: &[String], kind: refs::DeclKind, owner: &[String], name: &mut ast::Ident) -> () {}
+
+        #[effects(alloc)]
+        fn method(self: &mut OneTrait, call: source::Span, name: &mut ast::Ident) -> () {}
+
+        #[effects(alloc)]
+        fn path(self: &mut OneTrait, segs: &mut Vec<String>, site: refs::Site, unit: &[String], tparams: &[String]) -> () {
+            let n: usize = segs.len();
+            if n == 0 {
+                return;
+            }
+            match self.to.find(encode_terms::join(segs.as_slice(), "::").as_str()) {
+                None => match self.to.find(head(segs.as_slice(), n - 1).as_str()) { None => {}, Some(m) => { let mut out: Vec<String> = split_on(self.to.items[m].as_str()); out.push(segs[n - 1].clone()); *segs = out; }, },
+                Some(w) => { *segs = split_on(self.to.items[w].as_str()); },
+            }
+        }
+
+        #[effects(alloc)]
+        fn var(self: &mut OneTrait, name: &mut String) -> () {}
+    }
+
     #[summary("The result of a comparison (stage0 WeakenOutput): the rows, the W0908 diagnostics as JSONL, and the obligations asked")]
     struct Output { rows: Vec<Row>, diagnostics: String, queries: usize }
 
@@ -89,7 +130,7 @@ mod weaken {
                 ast::ExprKind::CharLit(_) => {},
                 ast::ExprKind::Bool(_) => {},
                 ast::ExprKind::Unit => {},
-                ast::ExprKind::Var(_) => {},
+                ast::ExprKind::Var(v) => { if v.span.file == source::CAPTURE { v.name.push_str("$"); } },
                 ast::ExprKind::Call(c) => { c.method = None; },
                 ast::ExprKind::Method(_) => {},
                 ast::ExprKind::Index(_, _) => {},
@@ -119,6 +160,9 @@ mod weaken {
             }
         }
     }
+
+    #[summary("The parts of `<T as Tr>::f`")]
+    struct Qualified { ty: String, tr: String, f: String }
 
     #[summary("A proof that reads a definition's contract (stage0 Reader): the definition and the spec fns the reading proof's #[uses] reveals, by full paths")]
     struct Reader { def: String, uses: Vec<String> }
@@ -189,6 +233,7 @@ mod weaken {
         {
             prune(&mut prog.mods[p], "", &share, &mut conv, 1000000);
         }
+        consts_back(&mut prog, &prev.b.const_uses);
         let mut a: Align = Align { fns: prev.b.c.fns.clone(), adts: prev.b.c.adts.clone(), traits: traits.clone(), conv: conv.clone(), share: share.clone(), units: units.clone() };
         refs::walk::<Align>(&mut prog, &mut a);
         let walked: usize = prog.mods.len();
@@ -232,6 +277,25 @@ mod weaken {
             }
         }
         Aligned { files: files, at: at, units: units, moved: moved, paths: paths }
+    }
+
+    #[summary("The path written segs at site in unit, in the aligned program (the path of stage0 Align)")]
+    #[effects(alloc)]
+    fn aligned(a: &Align, segs: &[String], site: &refs::Site, unit: &[String], tparams: &[String]) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let mut from: usize = 0;
+        match resolve(&a.fns, &a.adts, a.traits.as_slice(), segs, site, unit, tparams) {
+            None => {},
+            Some(fd) => { out = split_on(to_path(fd.path.as_str(), &a.conv, &a.share, &a.units, a.traits.as_slice()).as_str()); from = fd.n; },
+        }
+        for k in from..segs.len()
+            invariant from <= k,
+        {
+            if k < segs.len() {
+                out.push(segs[k].clone());
+            }
+        }
+        out
     }
 
     #[summary("The answers to one side's clauses, by clause position (stage0 answers). A clause the comparison made no obligation for holds trivially; a comparison that did not run (compared false, or no row for path) decides nothing: one answer per clause, and one at least")]
@@ -326,14 +390,14 @@ mod weaken {
             None => { return Base { row: row, need: false, o: String::new(), n: String::new() }; },
             Some(w) => w,
         };
-        match signature_change(&ofns.items[os], io, opr, &nfns.items[ns], inw, npr) {
+        match signature_change(&ofns.items[os], ofns, io, opr, &nfns.items[ns], nfns, inw, npr) {
             None => {},
             Some(why) => { row.verdict = 5; row.why = Some(why); return Base { row: row, need: false, o: String::new(), n: String::new() }; },
         }
         let eff: u8 = effects_rel(&ofns.items[os].effect, &nfns.items[ns].effect);
         row.effects = eff;
-        if eff == 2 {
-            row.lost.push(Clause { clause: String::from("effects pure"), detail: String::new(), opaque: Vec::new() });
+        if eff == 2 || eff == 4 {
+            row.lost.push(Clause { clause: types::cat2("effects ", types::e_text(ofns.items[os].effect).as_str()), detail: String::new(), opaque: Vec::new() });
         }
         let empty: bool = od.items[oa].d.pre.len() == 0 && od.items[oa].d.post.len() == 0 && nd.items[na].d.pre.len() == 0 && nd.items[na].d.post.len() == 0;
         if od.items[oa].id == nd.items[na].id && od.items[oa].contract == nd.items[na].contract || empty {
@@ -341,10 +405,10 @@ mod weaken {
             row.ens = 1;
             row.verdict = if eff == 1 {
                 0
-            } else if eff == 2 {
-                3
-            } else {
+            } else if eff == 3 {
                 1
+            } else {
+                3
             };
             return Base { row: row, need: false, o: String::new(), n: String::new() };
         }
@@ -395,6 +459,68 @@ mod weaken {
             }
         }
         out
+    }
+
+    #[summary("How a type parameter's bounds differ (the first loop of stage0 signature_change), None when they are the same up to a renamed trait")]
+    #[effects(alloc)]
+    fn bound_change(k: usize, o: &types::TParam, ofns: &table::Table<types::FnSig>, io: &mut identity::Ids, opr: &mut fmt::Printer, n: &types::TParam, nfns: &table::Table<types::FnSig>, inw: &mut identity::Ids, npr: &mut fmt::Printer) -> Option<String> {
+        let mut was: Vec<String> = Vec::new();
+        for i in 0..o.bounds.len()
+            invariant 0 <= i && i <= o.bounds.len(),
+        {
+            let mut b: String = o.bounds[i].clone();
+            let key: String = types::cat2("2:", b.as_str());
+            if !is_made(b.as_str()) && !is_hashed(&inw.get(npr, key.as_str())) {
+                match io.get(opr, key.as_str()) {
+                    None => {},
+                    Some(h) => { let mut hit: bool = false; for j in 0..n.bounds.len() invariant 0 <= j && j <= n.bounds.len(), { if !hit { match inw.get(npr, types::cat2("2:", n.bounds[j].as_str()).as_str()) { None => {}, Some(g) => { if g.id == h.id { hit = true; b = n.bounds[j].clone(); } }, } } } },
+                }
+            }
+            was.push(b);
+        }
+        if bounds_key(was.as_slice(), ofns, io, opr) == bounds_key(n.bounds.as_slice(), nfns, inw, npr) {
+            return None;
+        }
+        let mut why: String = types::cat3("type parameter ", encode_terms::dec((k as u64).saturating_add(1)).as_str(), ": `");
+        why.push_str(bounds_shown(o, ofns).as_str());
+        why.push_str("` -> `");
+        why.push_str(bounds_shown(n, nfns).as_str());
+        why.push_str("`");
+        Some(why)
+    }
+
+    #[summary("A type parameter's bounds in name order, types by identity (stage0 bounds_text): the trait made for an `Fn(A) -> R` bound is written as that bound, since its name holds the place of its function among the generic ones, which another function changes")]
+    #[effects(alloc)]
+    fn bounds_key(bounds: &[String], fns: &table::Table<types::FnSig>, ids: &mut identity::Ids, pr: &mut fmt::Printer) -> String {
+        let none: Vec<String> = Vec::new();
+        let mut out: Vec<String> = Vec::new();
+        for i in 0..bounds.len()
+            invariant 0 <= i && i <= bounds.len(),
+        {
+            match made_call(bounds[i].as_str(), fns) {
+                None => out.push(bounds[i].clone()),
+                Some(c) => { let mut tys: Vec<String> = Vec::new(); for a in 0..c.params.len() invariant 0 <= a && a <= c.params.len(), { tys.push(ty_key(&c.params[a], ids, pr, none.as_slice(), 100000)); } out.push(fn_bound(tys.as_slice(), ty_key(&c.ret, ids, pr, none.as_slice(), 100000).as_str())); },
+            }
+        }
+        encode_terms::join(decls::sorted(out.as_slice()).as_slice(), " + ")
+    }
+
+    #[summary("A type parameter with its bounds, as a reader writes it")]
+    #[effects(alloc)]
+    fn bounds_shown(p: &types::TParam, fns: &table::Table<types::FnSig>) -> String {
+        let mut out: Vec<String> = Vec::new();
+        for i in 0..p.bounds.len()
+            invariant 0 <= i && i <= p.bounds.len(),
+        {
+            match made_call(p.bounds[i].as_str(), fns) {
+                None => out.push(p.bounds[i].clone()),
+                Some(c) => { let mut tys: Vec<String> = Vec::new(); for a in 0..c.params.len() invariant 0 <= a && a <= c.params.len(), { tys.push(types::text(&c.params[a])); } out.push(fn_bound(tys.as_slice(), types::text(&c.ret).as_str())); },
+            }
+        }
+        if out.len() == 0 {
+            return p.name.clone();
+        }
+        types::cat3(p.name.as_str(), ": ", encode_terms::join(decls::sorted(out.as_slice()).as_slice(), " + ").as_str())
     }
 
     #[summary("Whether a spec fn's identity changed between the versions (the changed of stage0 compare): it is of an old unit under its private name, or the aligned program has no definition of that identity among the old version's")]
@@ -480,13 +606,32 @@ mod weaken {
             invariant 0 <= w && w <= sorted.len(),
         {
             if sorted[w].verdict == 3 {
-                match warning(&sorted[w], &nd) {
+                match warning(&sorted[w], &fo.ck.b.c.fns, &fnw.ck.b.c.fns, &nd) {
                     None => {},
                     Some(dg) => diags.push(dg),
                 }
             }
         }
         Ok(Output { rows: sorted, diagnostics: diags.to_jsonl(&nsm), queries: queries })
+    }
+
+    #[summary("Writes the values of consts in p as consts again, each of its own at its reference, in the first unit (stage0 consts_back): a value printed alone has lost the const's type, which is part of the identity of what reads it. The old items go")]
+    #[effects(alloc)]
+    fn consts_back(p: &mut ast::Program, uses: &table::Table<body::ConstUse>) -> () {
+        let n: usize = p.mods.len();
+        for i in 0..n
+            invariant p.mods.len() == n,
+        {
+            drop_consts(&mut p.mods[i], 1000000);
+        }
+        if n == 0 {
+            return;
+        }
+        let mut v: ConstsBack = ConstsBack { uses: uses.clone(), unit: p.mods[0].name.name.clone(), made: Vec::new() };
+        ast::exprs_mut::<ConstsBack>(p, &mut v);
+        if p.mods.len() > 0 {
+            p.mods[0].consts = std::mem::replace(&mut v.made, Vec::new());
+        }
     }
 
     #[summary("The spec fns the requires and ensures of definition path name (stage0 contract_specs): what every caller's default context reveals of it (ADR-0095 A1)")]
@@ -581,6 +726,24 @@ mod weaken {
         out
     }
 
+    #[summary("Removes the consts of unit m and of the units in it, and the names of lengths, which are then numbers. f is the remaining depth")]
+    #[effects(alloc)]
+    fn drop_consts(m: &mut ast::Mod, f: usize) -> ()
+        decreases f,
+    {
+        if f == 0 {
+            return;
+        }
+        m.consts = Vec::new();
+        m.lens = Vec::new();
+        let n: usize = m.mods.len();
+        for i in 0..n
+            invariant m.mods.len() == n,
+        {
+            drop_consts(&mut m.mods[i], f - 1);
+        }
+    }
+
     #[summary("Removes a path from a table of paths: its entry is empty from then on")]
     #[effects(alloc)]
     fn drop_path(t: &mut table::Table<String>, k: &str) -> () {
@@ -603,6 +766,36 @@ mod weaken {
         } else {
             4
         }
+    }
+
+    #[summary("The `Fn(A) -> R` a made trait stands for: the types of its method's parameters, the receiver first, and of its result")]
+    #[effects(alloc)]
+    fn fn_bound(tys: &[String], ret: &str) -> String {
+        let by: String = if tys.len() > 0 {
+            tys[0].clone()
+        } else {
+            String::new()
+        };
+        let mut out: String = if encode_terms::starts_at(by.as_str(), 0, "&mut ") {
+            String::from("FnMut(")
+        } else if encode_terms::starts_at(by.as_str(), 0, "&") {
+            String::from("Fn(")
+        } else {
+            String::from("FnOnce(")
+        };
+        for i in 1..tys.len()
+            invariant 1 <= i,
+        {
+            if i > 1 {
+                out.push_str(", ");
+            }
+            if i < tys.len() {
+                out.push_str(tys[i].as_str());
+            }
+        }
+        out.push_str(") -> ");
+        out.push_str(ret);
+        out
     }
 
     #[summary("The row a reader's definition is found by (the lookup of stage0 compare): the first whose new path it is, else the first removed one whose old path it is")]
@@ -722,6 +915,15 @@ mod weaken {
         }
     }
 
+    #[summary("Whether an identity is there")]
+    #[effects(pure)]
+    fn is_hashed(o: &Option<identity::Hashes>) -> bool {
+        match o {
+            None => false,
+            Some(_) => true,
+        }
+    }
+
     #[summary("Whether a reveal list is held")]
     #[effects(pure)]
     fn is_list(o: &Option<Vec<String>>) -> bool {
@@ -737,6 +939,15 @@ mod weaken {
         match t.find(k) {
             None => false,
             Some(at) => t.items[at].len() > 0,
+        }
+    }
+
+    #[summary("Whether a trait is one made for an `Fn` bound (closures::trait_name)")]
+    #[effects(pure)]
+    fn is_made(b: &str) -> bool {
+        match std::str::find(b, "::__fn$") {
+            None => false,
+            Some(_) => true,
         }
     }
 
@@ -773,7 +984,7 @@ mod weaken {
         kind_of(key) != 0 || t.has(identity::path_of(key).as_str())
     }
 
-    #[summary("A pair's row after its comparison (the end of the loop of stage0 compare): the clauses of the forward direction (the new requires the old ones must imply, the old ensures the new ones must imply) and of the backward one, the relations of requires and ensures, and the verdict: weakened when a forward clause is refuted or the effect got weaker; else undecided when a forward clause is; else refined when a backward clause is refuted or the effect got stronger; else same when the backward direction is proved, and compatible otherwise. fo and fnw are the two definitions in the aligned program, of and nf in their own versions")]
+    #[summary("A pair's row after its comparison (the end of the loop of stage0 compare): the clauses of the forward direction (the new requires the old ones must imply, the old ensures the new ones must imply) and of the backward one, the relations of requires and ensures, and the verdict: weakened when a forward clause is refuted or some effect is new; else undecided when a forward clause is; else refined when a backward clause is refuted or the effect got stronger; else same when the backward direction is proved, and compatible otherwise. fo and fnw are the two definitions in the aligned program, of and nf in their own versions")]
     #[effects(alloc)]
     fn judged(was: &Row, results: &[prove::Refined], n: &str, oc: &str, backward: bool, fo: &codegen::Def, fnw: &codegen::Def, of: &ast::FnDef, nf: &ast::FnDef, back: &table::Table<String>) -> Row {
         let mut row: Row = was.clone();
@@ -798,7 +1009,7 @@ mod weaken {
         } else {
             row.effects
         };
-        row.verdict = if fr == 1 || fe == 1 || eff == 2 {
+        row.verdict = if fr == 1 || fe == 1 || eff == 2 || eff == 4 {
             3
         } else if fr == 2 || fe == 2 {
             4
@@ -831,6 +1042,16 @@ mod weaken {
             None => None,
             Some(at) => { if t.items[at].len() > 0 { Some(t.items[at].clone()) } else { None } },
         }
+    }
+
+    #[summary("The method `call` of the trait b when it is one made for an `Fn` bound")]
+    #[effects(alloc)]
+    fn made_call(b: &str, fns: &table::Table<types::FnSig>) -> Option<types::FnSig> {
+        if !is_made(b) {
+            return None;
+        }
+        let at: usize = fns.find(types::cat2(b, "::call").as_str())?;
+        Some(fns.items[at].clone())
     }
 
     #[summary("Matches the definitions left by a hash unique on both sides (the by of stage0 match_defs): oh and nh give the hash of a path, when it has one; the groups are taken in the order of the hashes")]
@@ -938,6 +1159,7 @@ mod weaken {
         let mut ck: body::Checked = fc.clone();
         let mut jobs: Vec<encode_query::Job> = Vec::new();
         let count: usize = ck.program.mods.len();
+        let none: table::Table<String> = table::new::<String>();
         for i in 0..round.len()
             invariant 0 <= i && i <= round.len() && ck.program.mods.len() == count,
         {
@@ -947,15 +1169,16 @@ mod weaken {
                     None => Vec::new(),
                     Some(l) => l.clone(),
                 };
+                let one: table::Table<String> = one_trait(&fc.b.c.fns, oc.as_str(), asks[round[i]].n.as_str());
                 for m in 0..count
                     invariant ck.program.mods.len() == count,
                 {
-                    let did: bool = set_uses(&mut ck.program.mods[m], "", asks[round[i]].n.as_str(), list.as_slice(), 1000000);
+                    let did: bool = set_uses(&mut ck.program.mods[m], "", asks[round[i]].n.as_str(), list.as_slice(), &none, 1000000);
                 }
                 for m2 in 0..count
                     invariant ck.program.mods.len() == count,
                 {
-                    let did2: bool = set_uses(&mut ck.program.mods[m2], "", oc.as_str(), list.as_slice(), 1000000);
+                    let did2: bool = set_uses(&mut ck.program.mods[m2], "", oc.as_str(), list.as_slice(), &one, 1000000);
                 }
                 jobs.push(encode_query::Job { refiner: asks[round[i]].n.clone(), decl: oc.clone(), tsub: tsub(&fc.b.c.fns, oc.as_str(), asks[round[i]].n.as_str()), own_domain: false });
             }
@@ -997,6 +1220,17 @@ mod weaken {
             }
         }
         queries
+    }
+
+    #[summary("The traits made for the `Fn` bounds of old definition oc, to those of the new n: one trait on both sides (the signatures agree), unshared when a function value passed to it changed")]
+    #[effects(alloc)]
+    fn one_trait(fns: &table::Table<types::FnSig>, oc: &str, n: &str) -> table::Table<String> {
+        let mut out: table::Table<String> = table::new::<String>();
+        match fns.find(oc) {
+            None => {},
+            Some(a) => match fns.find(n) { None => {}, Some(b) => { for g in 0..fns.items[a].generics.len() invariant 0 <= g && g <= fns.items[a].generics.len(), { if g < fns.items[b].generics.len() { for k in 0..fns.items[a].generics[g].bounds.len() invariant 0 <= k && k <= fns.items[a].generics[g].bounds.len() && g < fns.items[a].generics.len() && g < fns.items[b].generics.len(), { if k < fns.items[b].generics[g].bounds.len() && is_made(fns.items[a].generics[g].bounds[k].as_str()) { out.insert(fns.items[a].generics[g].bounds[k].as_str(), fns.items[b].generics[g].bounds[k].clone()); } } } } }, },
+        }
+        out
     }
 
     #[summary("The readers of bmb weaken --readers FILE (stage0 parse_readers): one JSON object per line, `{\"def\":\"u::f\",\"uses\":[\"u::p\",..]}`; a line of white space is skipped. The error names the line, from 1")]
@@ -1228,6 +1462,17 @@ mod weaken {
                 }
             }
         }
+    }
+
+    #[summary("The parts of a `<T as Tr>::f`, None for another text")]
+    #[effects(alloc)]
+    fn qualified(s: &str) -> Option<Qualified> {
+        if !encode_terms::starts_at(s, 0, "<") {
+            return None;
+        }
+        let a: usize = std::str::find(s, " as ")?;
+        let b: usize = lint_syntax::rfind(s, ">::")?;
+        Some(Qualified { ty: lexer::cut(s, 1, a), tr: lexer::cut(s, a.saturating_add(4), b), f: lexer::cut(s, b.saturating_add(3), s.len()) })
     }
 
     #[summary("The revealed spec fns of list that the two surfaces reach through revealed bodies (stage0 reached)")]
@@ -1482,7 +1727,7 @@ mod weaken {
 
     #[summary("Puts #[uses(list)] in place of the #[uses] of the function at path, free or in an impl T block, of unit m or a unit in it (stage0 def_mut and the attribute compare writes): none for an empty list. Whether the function was found. f is the remaining depth")]
     #[effects(alloc)]
-    fn set_uses(m: &mut ast::Mod, prefix: &str, path: &str, list: &[String], f: usize) -> bool
+    fn set_uses(m: &mut ast::Mod, prefix: &str, path: &str, list: &[String], one: &table::Table<String>, f: usize) -> bool
         decreases f,
     {
         if f == 0 {
@@ -1503,19 +1748,19 @@ mod weaken {
             }
         }
         if fi < m.fns.len() {
-            let g: ast::FnDef = with_uses(&m.fns[fi], list);
+            let g: ast::FnDef = with_uses(&m.fns[fi], list, one);
             m.fns[fi] = g;
             return true;
         }
         match std::str::find(rest.as_str(), "::") {
             None => {},
-            Some(c) => { let ty: String = lexer::cut(rest.as_str(), 0, c); let name: String = lexer::cut(rest.as_str(), c.saturating_add(2), rest.len()); let mut ii: usize = m.impls.len(); for a in 0..m.impls.len() invariant 0 <= a && a <= m.impls.len() && ii <= m.impls.len(), { if ii == m.impls.len() && m.impls[a].ty.name == ty { ii = a; } } if ii < m.impls.len() { let mut ki: usize = m.impls[ii].fns.len(); for b in 0..m.impls[ii].fns.len() invariant 0 <= b && b <= m.impls[ii].fns.len() && ki <= m.impls[ii].fns.len(), { if ki == m.impls[ii].fns.len() && m.impls[ii].fns[b].name.name == name { ki = b; } } if ki < m.impls[ii].fns.len() { let h: ast::FnDef = with_uses(&m.impls[ii].fns[ki], list); m.impls[ii].fns[ki] = h; return true; } } },
+            Some(c) => { let ty: String = lexer::cut(rest.as_str(), 0, c); let name: String = lexer::cut(rest.as_str(), c.saturating_add(2), rest.len()); let mut ii: usize = m.impls.len(); for a in 0..m.impls.len() invariant 0 <= a && a <= m.impls.len() && ii <= m.impls.len(), { if ii == m.impls.len() && m.impls[a].ty.name == ty { ii = a; } } if ii < m.impls.len() { let mut ki: usize = m.impls[ii].fns.len(); for b in 0..m.impls[ii].fns.len() invariant 0 <= b && b <= m.impls[ii].fns.len() && ki <= m.impls[ii].fns.len(), { if ki == m.impls[ii].fns.len() && m.impls[ii].fns[b].name.name == name { ki = b; } } if ki < m.impls[ii].fns.len() { let h: ast::FnDef = with_uses(&m.impls[ii].fns[ki], list, one); m.impls[ii].fns[ki] = h; return true; } } },
         }
         let count: usize = m.mods.len();
         for s in 0..count
             invariant m.mods.len() == count,
         {
-            if set_uses(&mut m.mods[s], pre.as_str(), path, list, f - 1) {
+            if set_uses(&mut m.mods[s], pre.as_str(), path, list, one, f - 1) {
                 return true;
             }
         }
@@ -1609,9 +1854,9 @@ mod weaken {
         share
     }
 
-    #[summary("How the signatures differ (stage0 signature_change): type parameters, parameters, result, by type identity, so that a renamed type is the same")]
+    #[summary("How the signatures differ (stage0 signature_change): type parameters and their bounds, parameters, result, by type identity, so that a renamed type is the same")]
     #[effects(alloc)]
-    fn signature_change(o: &types::FnSig, io: &mut identity::Ids, opr: &mut fmt::Printer, n: &types::FnSig, inw: &mut identity::Ids, npr: &mut fmt::Printer) -> Option<String> {
+    fn signature_change(o: &types::FnSig, ofns: &table::Table<types::FnSig>, io: &mut identity::Ids, opr: &mut fmt::Printer, n: &types::FnSig, nfns: &table::Table<types::FnSig>, inw: &mut identity::Ids, npr: &mut fmt::Printer) -> Option<String> {
         let mut go: Vec<String> = Vec::new();
         for i in 0..o.generics.len()
             invariant 0 <= i && i <= o.generics.len(),
@@ -1626,6 +1871,16 @@ mod weaken {
         }
         if go.len() != gn.len() {
             return Some(types::cat4("type parameters: ", encode_terms::dec(go.len() as u64).as_str(), " -> ", encode_terms::dec(gn.len() as u64).as_str()));
+        }
+        for g in 0..o.generics.len()
+            invariant 0 <= g && g <= o.generics.len(),
+        {
+            if g < n.generics.len() {
+                match bound_change(g, &o.generics[g], ofns, io, opr, &n.generics[g], nfns, inw, npr) {
+                    None => {},
+                    Some(why) => { return Some(why); },
+                }
+            }
         }
         if o.params.len() != n.params.len() {
             return Some(types::cat4("parameters: ", encode_terms::dec(o.params.len() as u64).as_str(), " -> ", encode_terms::dec(n.params.len() as u64).as_str()));
@@ -1661,7 +1916,7 @@ mod weaken {
         let al: Aligned = align(prev, io, opr, new_files, new, inw, npr, compared.as_slice());
         let mut csm: source::SourceMap = source::SourceMap { files: Vec::new() };
         let mut cdg: diag::Diags = diag::Diags { items: Vec::new(), aliases: Vec::new() };
-        let fc: lib::Front = lib::frontend(al.files.as_slice(), &mut csm, &mut cdg);
+        let fc: lib::Front = lib::frontend_aligned(al.files.as_slice(), new_files.len(), &mut csm, &mut cdg);
         let mut cw: identity::Walk = identity::Walk { blocks: Vec::new(), traits: Vec::new() };
         let mut ic: identity::Ids = identity::new(&fc.ck.program, &fc.ck.b.c.fns, &fc.ck.b.c.adts, &mut cw);
         let mut cpr: fmt::Printer = fmt::identity(fc.ck.b.c.fns.clone(), fc.ck.b.c.adts.clone(), fc.ck.b.types.clone(), fc.ck.b.const_uses.clone(), cw.traits.clone());
@@ -1791,7 +2046,7 @@ mod weaken {
     fn stay_undecided(rows: &mut Vec<Row>, k: usize, why: &str) -> ()
         requires k < rows.len(),
     {
-        rows[k].verdict = if rows[k].effects == 2 {
+        rows[k].verdict = if rows[k].effects == 2 || rows[k].effects == 4 {
             3
         } else {
             4
@@ -1945,6 +2200,9 @@ mod weaken {
         if is_fn(fns, whole.as_str()) {
             return Some(Found { path: whole, n: n });
         }
+        if encode_terms::starts_at(segs[n - 1].as_str(), 0, "C$") {
+            return Some(Found { path: whole, n: n });
+        }
         let before: String = head(segs, n - 1);
         if adts.has(before.as_str()) {
             Some(Found { path: before, n: n - 1 })
@@ -2022,7 +2280,7 @@ mod weaken {
 
     #[summary("W0908 for a weakened row, at the new version (the end of stage0 compare): the first lost clause, with its counterexample, the spec fns seen only by name, and how many more there are. None for a row without both paths")]
     #[effects(alloc)]
-    fn warning(r: &Row, nd: &table::Table<Def>) -> Option<diag::Diag> {
+    fn warning(r: &Row, ofns: &table::Table<types::FnSig>, nfns: &table::Table<types::FnSig>, nd: &table::Table<Def>) -> Option<diag::Diag> {
         let n: String = match &r.def {
             None => { return None; },
             Some(x) => x.clone(),
@@ -2036,7 +2294,7 @@ mod weaken {
             return None;
         }
         let mut span: source::Span = nd.items[at].d.name.span;
-        let mut what: String = String::from("the effect went from `pure` to `io`");
+        let mut what: String = types::cat5("the effect went from `", types::e_text(ofns.items[ofns.find(o.as_str())?].effect).as_str(), "` to `", types::e_text(nfns.items[nfns.find(n.as_str())?].effect).as_str(), "`");
         if encode_terms::starts_at(r.lost[0].clause.as_str(), 0, "new requires ") {
             let c: String = lexer::cut(r.lost[0].clause.as_str(), 13, r.lost[0].clause.len());
             let mut hit: bool = false;
@@ -2059,7 +2317,7 @@ mod weaken {
         }
         let mut msg: String = types::cat5("the contract of `", n.as_str(), "` is weaker than the old one (`", o.as_str(), "`): ");
         msg.push_str(what.as_str());
-        if r.lost[0].detail.len() > 0 && r.lost[0].clause != "effects pure" {
+        if r.lost[0].detail.len() > 0 {
             msg.push_str("; counterexample: ");
             msg.push_str(r.lost[0].detail.as_str());
         }
@@ -2078,9 +2336,9 @@ mod weaken {
         Some(diag::fix(diag::new("W0908", span, msg.as_str()), "callers may rely on the old contract: keep it, or change it only by weakening `requires` or strengthening `ensures` (a refinement)", None))
     }
 
-    #[summary("A function with #[uses(list)] in place of its #[uses], none for an empty list; the attribute stands at the function's name")]
+    #[summary("A function with #[uses(list)] in place of its #[uses], none for an empty list; the attribute stands at the function's name. The traits of one are written as what it gives")]
     #[effects(alloc)]
-    fn with_uses(d: &ast::FnDef, list: &[String]) -> ast::FnDef {
+    fn with_uses(d: &ast::FnDef, list: &[String], one: &table::Table<String>) -> ast::FnDef {
         let mut g: ast::FnDef = d.clone();
         let mut attrs: Vec<ast::Attr> = without_uses(d.attrs.as_slice());
         if list.len() > 0 {
@@ -2093,6 +2351,11 @@ mod weaken {
             attrs.push(ast::Attr { name: ast::Ident { name: String::from("uses"), span: d.name.span }, args: args, span: d.name.span });
         }
         g.attrs = attrs;
+        if one.len() > 0 {
+            let here: Vec<String> = Vec::new();
+            let mut v: OneTrait = OneTrait { to: one.clone() };
+            refs::walk_fn::<OneTrait>(&mut g, here.as_slice(), &mut v);
+        }
         g
     }
 

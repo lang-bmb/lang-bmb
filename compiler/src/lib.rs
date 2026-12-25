@@ -118,15 +118,32 @@ pub fn examples_sources(
 }
 
 fn frontend(files: &[(String, String)]) -> Frontend {
+    frontend_aligned(files, files.len())
+}
+
+/// `frontend` of `files`, those from the `own`th on printed from a checked
+/// program (`weaken::align`): they hold the names the compiler made.
+fn frontend_aligned(files: &[(String, String)], own: usize) -> Frontend {
     let mut sm = SourceMap::default();
     let mut diags = Diags::default();
     let mut program = ast::Program { mods: Vec::new() };
-    for (name, text) in files {
+    for (k, (name, text)) in files.iter().enumerate() {
         let id = sm.add(name.clone(), text.clone());
-        let toks = lexer::lex(id, text, &mut diags);
+        let toks = if k < own {
+            lexer::lex(id, text, &mut diags)
+        } else {
+            lexer::lex_generated(id, text, &mut diags)
+        };
         let mut p = parser::Parser::new(toks, &mut diags, text);
         program.mods.extend(p.parse_program().mods);
     }
+    ast::exprs_mut(&mut program, &mut |e| match &mut e.kind {
+        ast::ExprKind::Var(v) if v.name == "self$" => {
+            v.name.pop();
+            v.span.file = source::CAPTURE;
+        }
+        _ => {}
+    });
     // The library units it names, after its own (ADR-0092 §1).
     stdlib::add(&mut sm, &mut program, &mut diags);
     let (resolved, tables) = check::check_resolved(program.clone(), &mut diags);

@@ -259,7 +259,7 @@ mod diag {
         v.push(Code { code: String::from("W0918"), text: String::from("the postconditions allow two different results for one input the preconditions admit (with the two results as a witness): the contract does not fix the result") });
         v.push(Code { code: String::from("W0911"), text: String::from("a call by path of a method whose normal form is the method call `x.f(..)` (the fix rewrites it; `bmb fmt` and `bmb fix` apply it)") });
         v.push(Code { code: String::from("W0910"), text: String::from("a loop of an `io` function prints and carries state whose every update is pure: the update can be a pure function, proved instead of tested") });
-        v.push(Code { code: String::from("W0908"), text: String::from("the contract is weaker than in the old version: a stronger `requires`, a weaker `ensures` or `pure` become `io` (`bmb weaken`, with the counterexample)") });
+        v.push(Code { code: String::from("W0908"), text: String::from("the contract is weaker than in the old version: a stronger `requires`, a weaker `ensures` or an added effect (`bmb weaken`, with the counterexample)") });
         v
     }
 

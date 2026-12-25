@@ -535,8 +535,7 @@ MUTANTS = [
     # Contract weakening between versions: a missed weakening
     # passes the audit.
     ("w-requires-direction-dropped", "unsound", W,
-     '''row.verdict = if fr == Dir::Refuted
-                            || fe == Dir::Refuted''',
+     '''row.verdict = if fr == Dir::Refuted || fe == Dir::Refuted''',
      '''row.verdict = if fe == Dir::Refuted''',
      "`bmb weaken` ignores the `requires` direction: a stronger precondition is judged the same"),
     # Checks of unproved code that differ by width: only a

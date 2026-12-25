@@ -881,6 +881,48 @@ fn rename_of_a_unit_rewrites_every_path_through_it() {
     }
 }
 
+/// A type that a `const` is of, and the unit it is in, are renamed in the
+/// `const` too: its type, its initializer and those that name it by path.
+#[test]
+fn rename_reaches_the_items_of_constants() {
+    let root = temp("rename_const");
+    let text = r#"
+#[summary("t")]
+mod m {
+    const E: A = A { x: 1 };
+
+    struct A { x: u64 }
+}
+
+#[summary("t")]
+mod n {
+    const G: m::A = m::A { x: 1 };
+
+    const H: m::A = m::E;
+
+    #[effects(pure)]
+    fn g() -> (r: u64)
+        ensures r == G.x,
+    {
+        1
+    }
+}
+"#;
+    import(&root, &[("base.bmb".into(), text.into())]);
+    let c = commit(&root, &[rename("m::A", "B")]).unwrap();
+    assert!(c.ok, "{}", c.diagnostics);
+    let c = commit(&root, &[rename("m", "k")]).unwrap();
+    assert!(c.ok, "{}", c.diagnostics);
+    let after: String = snapshot(&root).into_values().collect();
+    for part in [
+        "const E: B = B { x: 1 };",
+        "const G: k::B = k::B { x: 1 };",
+        "const H: k::B = k::E;",
+    ] {
+        assert!(after.contains(part), "{part}\n{after}");
+    }
+}
+
 /// A trait method is renamed in its declaration, in the
 /// `impl` of every unit (written by the trait's full path there), and at
 /// calls by path and by method syntax.

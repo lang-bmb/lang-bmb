@@ -340,6 +340,10 @@ impl Walker<'_> {
             self.module(s, &unit);
         }
         self.unit = unit.clone();
+        for c in &mut m.consts {
+            self.ty(&mut c.ty);
+            self.expr(&mut c.value);
+        }
         for f in &mut m.fns {
             self.r.decl(&unit, Decl::Fn(&mut f.name));
             self.function(f);

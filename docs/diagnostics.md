@@ -226,7 +226,7 @@
 | W0918 | the postconditions allow two different results for one input the preconditions admit (with the two results as a witness): the contract does not fix the result |
 | W0911 | a call by path of a method whose normal form is the method call `x.f(..)` (the fix rewrites it; `bmb fmt` and `bmb fix` apply it) |
 | W0910 | a loop of an `io` function prints and carries state whose every update is pure: the update can be a pure function, proved instead of tested |
-| W0908 | the contract is weaker than in the old version: a stronger `requires`, a weaker `ensures` or `pure` become `io` (`bmb weaken`, with the counterexample) |
+| W0908 | the contract is weaker than in the old version: a stronger `requires`, a weaker `ensures` or an added effect (`bmb weaken`, with the counterexample) |
 
 ## E10xx Escape hatches and rationale (ADR-0029)
 

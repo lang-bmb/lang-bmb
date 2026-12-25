@@ -171,6 +171,47 @@ fn every_definition_gets_its_verdict() {
                 ("m::quarter", "weakened", "incomparable", "same", "same"),
             ],
         ),
+        (
+            "consts",
+            &[
+                ("m::at", "weakened", "stronger", "same", "same"),
+                ("m::keep", "same", "same", "same", "same"),
+                ("m::origin", "weakened", "same", "incomparable", "same"),
+                ("m::same_limit", "same", "same", "same", "same"),
+                ("m::zeros", "refined", "same", "stronger", "same"),
+            ],
+        ),
+        (
+            "values",
+            &[
+                ("m::another", "added", "-", "-", "-"),
+                ("m::apply", "weakened", "stronger", "same", "same"),
+                // The trait made for its bound has another number, and
+                // another `impl`, in the new version.
+                ("m::apply_same", "same", "same", "same", "same"),
+                ("m::inc", "same", "same", "same", "same"),
+                ("m::takes", "signature", "-", "-", "-"),
+                ("m::uses_both", "weakened", "stronger", "same", "same"),
+            ],
+        ),
+        (
+            "bounds",
+            &[
+                ("m::crossed", "weakened", "same", "same", "incomparable"),
+                (
+                    "m::crossed_more",
+                    "weakened",
+                    "same",
+                    "same",
+                    "incomparable",
+                ),
+                ("m::grown", "weakened", "same", "same", "weaker"),
+                ("m::looser", "signature", "-", "-", "-"),
+                ("m::other", "signature", "-", "-", "-"),
+                ("m::reordered", "same", "same", "same", "same"),
+                ("m::stricter", "signature", "-", "-", "-"),
+            ],
+        ),
     ];
     for (c, want) in cases {
         let (_, out) = case(c);
@@ -248,7 +289,7 @@ fn counterexamples_name_the_lost_promise() {
 /// same everywhere without a query.
 #[test]
 fn deterministic_and_identity_is_free() {
-    for c in ["shapes", "spec", "rename"] {
+    for c in ["shapes", "spec", "rename", "consts", "values", "bounds"] {
         assert_eq!(case(c), case(c), "{c}");
         let n = format!("{c}/new.bmb");
         let (code, out) = weaken(&n, &n);
@@ -306,6 +347,8 @@ fn body_mutants_of_real_programs_are_the_same() {
         ("tests/run/trait_contracts.bmb", "sc::best"),
         ("tests/verify/pass/invariants.bmb", "inv::make"),
         ("tests/verify/pass/invariants.bmb", "inv::two"),
+        ("tests/run/consts.bmb", "konst::masked"),
+        ("tests/run/fn_names.bmb", "names::inc"),
     ] {
         let (a, b) = (dir.join("a"), dir.join("b"));
         let _ = fs::remove_dir_all(&dir);
