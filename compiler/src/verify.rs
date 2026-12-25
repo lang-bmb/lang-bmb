@@ -8763,12 +8763,7 @@ pub(crate) fn uses_of(f: &FnDef, mod_path: &str, fns: &BTreeMap<String, FnSig>) 
     out.into_iter().collect()
 }
 
-/// Verifies every definition of a checked program. Failures go to `diags`.
-pub fn verify_program(p: &Program, t: &Tables, diags: &mut Diags) -> Outcome {
-    verify_program_seeded(p, t, diags, 0)
-}
-
-/// As `verify_program` with another solver seed. Seed 0 is the pinned
+/// Proves a program under a solver seed. Seed 0 is the pinned
 /// configuration; other seeds exist to measure proof stability: a proof whose verdict depends on the seed is brittle.
 pub fn verify_program_seeded(p: &Program, t: &Tables, diags: &mut Diags, seed: u64) -> Outcome {
     verify_program_with(p, t, diags, seed, None)

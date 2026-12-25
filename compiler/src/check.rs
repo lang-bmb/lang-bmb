@@ -1455,6 +1455,25 @@ impl FnCtx {
     }
 }
 
+/// E0401 at an argument that is not the reference expected. One made by an
+/// expression (an `if`, a block) has that very type and is refused for what it
+/// is: a reference is passed by name (ADR-0015).
+fn not_that_ref(at: Span, want: &str, t: &TypeKind) -> Diag {
+    let found = ty_str(t);
+    if found != want {
+        return Diag::new("E0401", at, format!("expected `{want}`, found `{found}`"));
+    }
+    Diag::new(
+        "E0401",
+        at,
+        format!("expected a variable of type `{want}`, found an expression"),
+    )
+    .fix(
+        "pass a reference by its name; to choose between two, call the function in each branch",
+        None,
+    )
+}
+
 /// A loop a `break` or `continue` may name.
 struct LoopCx {
     label: Option<String>,
@@ -11474,22 +11493,14 @@ impl<'a> Checker<'a> {
                     return Some(id.name.clone());
                 }
                 if t != TypeKind::Error {
-                    self.err(
-                        "E0401",
-                        a.span,
-                        format!("expected `{want}`, found `{}`", ty_str(&t)),
-                    );
+                    self.diags.push(not_that_ref(a.span, &want, &t));
                 }
                 return None;
             }
             _ => {
                 let t = self.expr(cx, a, None, mode);
                 if t != TypeKind::Error {
-                    self.err(
-                        "E0401",
-                        a.span,
-                        format!("expected `{want}`, found `{}`", ty_str(&t)),
-                    );
+                    self.diags.push(not_that_ref(a.span, &want, &t));
                 }
                 return None;
             }
@@ -11739,11 +11750,7 @@ impl<'a> Checker<'a> {
             _ => {
                 let t = self.expr(cx, a, None, mode);
                 if t != TypeKind::Error {
-                    let mut d = Diag::new(
-                        "E0401",
-                        a.span,
-                        format!("expected `{want}`, found `{}`", ty_str(&t)),
-                    );
+                    let mut d = not_that_ref(a.span, want, &t);
                     if t == *want_ty && !pm {
                         let r = format!("&{}", crate::fmt::expr_text(a));
                         d = d.fix(format!("pass `{r}`"), Some(r));

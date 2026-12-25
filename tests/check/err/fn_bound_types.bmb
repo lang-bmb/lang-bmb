@@ -1,0 +1,39 @@
+// A type at fault in an `Fn` bound, or in the closure passed for it, is
+// reported where it is written.
+#[summary("t")]
+mod fbt {
+    #[effects(pure)]
+    fn takes_vec<F: Fn(Vec<i64>) -> i64>(f: F) -> i64 { 0 }
+
+    #[effects(pure)]
+    fn takes_text<F: Fn(i64, &String) -> i64>(f: F) -> i64 { 0 }
+
+    #[effects(pure)]
+    fn gives_text<F: Fn(i64) -> String>(f: F) -> i64 { 0 }
+
+    #[effects(pure)]
+    fn changes<F: FnMut(&mut [i64]) -> i64>(f: F) -> i64 { 0 }
+
+    #[effects(pure)]
+    fn unknown<F: Fn(i64) -> Missing>(f: F) -> i64 { 0 }
+
+    #[effects(pure)]
+    fn gives_reference<F: Fn(i64) -> &i64>(f: F) -> i64 { 0 }
+
+    #[effects(pure)]
+    fn apply<F: Fn(i64) -> i64>(f: F) -> i64
+        requires f.requires(1),
+    {
+        f(1)
+    }
+
+    #[effects(pure)]
+    fn passes() -> i64 {
+        apply::<_>(|x: Absent| -> i64 { 1 })
+    }
+
+    #[effects(pure)]
+    fn passes_vec() -> i64 {
+        takes_vec::<_>(|v: Vec<i64>| -> i64 { 1 })
+    }
+}

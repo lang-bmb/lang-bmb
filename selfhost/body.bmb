@@ -2045,7 +2045,7 @@ mod body {
                     let r: String = types::cat2("&", fmt::expr_text(a).as_str());
                     self.c.fixed("E0401", a.span, msg.as_str(), types::cat3("pass `", r.as_str(), "`").as_str(), r.as_str());
                 } else {
-                    self.c.err("E0401", a.span, msg.as_str());
+                    self.not_that_ref(a.span, want, types::text(&t).as_str());
                 }
             }
             None
@@ -3674,6 +3674,16 @@ mod body {
             }
         }
 
+        #[summary("E0401 at an argument that is not the reference expected. One made by an expression (an if, a block) has that very type and is refused for what it is: a reference is passed by name (ADR-0015)")]
+        #[effects(alloc)]
+        fn not_that_ref(self: &mut Body, at: source::Span, want: &str, found: &str) -> () {
+            if found == want {
+                self.c.help("E0401", at, types::cat3("expected a variable of type `", want, "`, found an expression").as_str(), "pass a reference by its name; to choose between two, call the function in each branch");
+            } else {
+                self.c.err("E0401", at, types::cat5("expected `", want, "`, found `", found, "`").as_str());
+            }
+        }
+
         #[summary("old(x): in ensures·loop invariants·assert, only on a &mut parameter x")]
         #[effects(alloc)]
         fn old_expr(self: &mut Body, cx: &FnCtx, e: &ast::Expr, x: &ast::Expr, mode: Mode) -> ast::TypeKind {
@@ -4223,7 +4233,7 @@ mod body {
                 Some(x) => { explicit_ref = true; am = ref_mutable(a); x },
             };
             let var: String = match ast::var_name(&place) {
-                None => { if explicit_ref { if index_range(&place) { self.c.help("E0409", a.span, "a part of a slice is passed read-only", "pass `&mut v` and the bounds; `&v[lo..hi]` is a shared slice"); } else { self.c.help("E0409", a.span, types::cat3("expected `", want.as_str(), "` of a variable").as_str(), "pass a variable's slice (`&v`, `v.as_slice()`), a part of one (`&v[lo..hi]`) or the bytes of text (`s.as_bytes()`)"); } return None; } let t: ast::TypeKind = self.expr(cx, a, &no, mode, f - 1); match old_var(a) { None => {}, Some(n) => { match ref_inner(&t) { None => {}, Some(ri) => { if !pm && types::same(&ri, inner) { return Some(n); } }, } }, } if !types::is_error(&t) { self.c.err("E0401", a.span, types::cat5("expected `", want.as_str(), "`, found `", types::text(&t).as_str(), "`").as_str()); } return None; },
+                None => { if explicit_ref { if index_range(&place) { self.c.help("E0409", a.span, "a part of a slice is passed read-only", "pass `&mut v` and the bounds; `&v[lo..hi]` is a shared slice"); } else { self.c.help("E0409", a.span, types::cat3("expected `", want.as_str(), "` of a variable").as_str(), "pass a variable's slice (`&v`, `v.as_slice()`), a part of one (`&v[lo..hi]`) or the bytes of text (`s.as_bytes()`)"); } return None; } let t: ast::TypeKind = self.expr(cx, a, &no, mode, f - 1); match old_var(a) { None => {}, Some(n) => { match ref_inner(&t) { None => {}, Some(ri) => { if !pm && types::same(&ri, inner) { return Some(n); } }, } }, } if !types::is_error(&t) { self.not_that_ref(a.span, want.as_str(), types::text(&t).as_str()); } return None; },
                 Some(n) => n,
             };
             let l: Local = match lookup(cx, var.as_str()) {

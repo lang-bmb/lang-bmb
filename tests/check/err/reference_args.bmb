@@ -1,0 +1,43 @@
+// A reference is passed by its name: one made by an `if` or a block is refused,
+// and the message says so instead of naming one type twice.
+#[summary("t")]
+mod rfa {
+    struct Rose { v: i64 }
+
+    #[effects(pure)]
+    fn look(r: &Rose) -> i64 { r.v }
+
+    #[effects(pure)]
+    fn set(r: &mut Rose) -> () { r.v = 1; }
+
+    #[effects(pure)]
+    fn size(r: &[i64]) -> usize { r.len() }
+
+    #[effects(pure)]
+    fn clear(r: &mut [i64]) -> usize { r.len() }
+
+    #[effects(pure)]
+    fn shared(c: bool, a: &Rose, b: &Rose) -> i64 {
+        look(if c { a } else { b })
+    }
+
+    #[effects(pure)]
+    fn changed(a: &mut Rose) -> () {
+        set({ a });
+    }
+
+    #[effects(pure)]
+    fn slices(c: bool, a: &[i64], b: &[i64]) -> usize {
+        size(if c { a } else { b })
+    }
+
+    #[effects(pure)]
+    fn changed_slices(c: bool, a: &mut [i64], b: &mut [i64]) -> usize {
+        clear(if c { a } else { b })
+    }
+
+    #[effects(pure)]
+    fn another_type(c: bool, a: &Rose, b: &Rose) -> usize {
+        size(if c { a } else { b })
+    }
+}

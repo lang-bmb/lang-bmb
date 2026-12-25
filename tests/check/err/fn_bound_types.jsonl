@@ -1,0 +1,7 @@
+{"code":"E0402","severity":"error","message":"a spec function cannot take or return a `Vec`","file":"err/fn_bound_types.bmb","line":6,"col":24,"end_line":6,"end_col":32,"fix":{"message":"take `&[T]` and pass `v.as_slice()`"}}
+{"code":"E0402","severity":"error","message":"a spec function cannot take or return a `String`","file":"err/fn_bound_types.bmb","line":9,"col":30,"end_line":9,"end_col":37,"fix":{"message":"take `&str` and pass `s.as_str()`"}}
+{"code":"E0402","severity":"error","message":"a spec function cannot take or return a `String`","file":"err/fn_bound_types.bmb","line":12,"col":33,"end_line":12,"end_col":39,"fix":{"message":"take `&str` and pass `s.as_str()`"}}
+{"code":"E0402","severity":"error","message":"spec function parameters cannot be `&mut`","file":"err/fn_bound_types.bmb","line":15,"col":25,"end_line":15,"end_col":35}
+{"code":"E0305","severity":"error","message":"unknown type `Missing`","file":"err/fn_bound_types.bmb","line":18,"col":30,"end_line":18,"end_col":37,"fix":{"message":"types of other units are named by full path, e.g. `unit::Point`"}}
+{"code":"E0403","severity":"error","message":"a reference cannot be a return type","file":"err/fn_bound_types.bmb","line":21,"col":38,"end_line":21,"end_col":42,"fix":{"message":"references are second-class: pass them as arguments only (ADR-0015)"}}
+{"code":"E0305","severity":"error","message":"unknown type `Absent`","file":"err/fn_bound_types.bmb","line":32,"col":24,"end_line":32,"end_col":30,"fix":{"message":"types of other units are named by full path, e.g. `unit::Point`"}}

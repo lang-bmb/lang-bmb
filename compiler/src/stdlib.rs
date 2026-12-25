@@ -172,14 +172,6 @@ pub fn add(sm: &mut SourceMap, program: &mut Program, diags: &mut Diags) {
     });
 }
 
-/// `p` without the library's unit: what the normal form and the
-/// workspace's files hold.
-pub fn without_std(p: &Program) -> Program {
-    Program {
-        mods: p.mods.iter().filter(|m| !is_std(m)).cloned().collect(),
-    }
-}
-
 /// `p` with the library units it names, its diagnostics, for a check
 /// outside a source map of its own (workspace transactions): the library's
 /// files get ids after every file `p`'s units come from.

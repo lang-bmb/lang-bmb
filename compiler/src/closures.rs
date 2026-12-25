@@ -515,8 +515,13 @@ pub fn lower(p: &mut Program, diags: &mut Diags) -> Lowered {
     // for an argument already reported (E0608), whose own errors would
     // repeat it.
     let mut text: BTreeMap<(String, bool), String> = BTreeMap::new();
+    let mut bound_types: BTreeMap<String, Vec<Type>> = BTreeMap::new();
     for g in generics.values() {
         for (k, _, b, _) in &g.bounded {
+            bound_types.insert(
+                format!("{}::{}", g.unit, trait_name(g.order, *k)),
+                types_of(b.params.iter(), &b.ret),
+            );
             let args: Vec<String> = (0..b.params.len()).map(|i| format!("a{i}")).collect();
             let typed: Vec<String> = b
                 .params
@@ -1057,7 +1062,14 @@ pub fn lower(p: &mut Program, diags: &mut Diags) -> Lowered {
             };
             let segs: Vec<&str> = unit.split("::").collect();
             let mut made_mod = made_mod;
+            for t in &mut made_mod.traits {
+                let of = &bound_types[&format!("{unit}::{}", t.name.name)];
+                t.fns.iter_mut().for_each(|f| as_written(&mut f.f, of));
+            }
             for i in &mut made_mod.trait_impls {
+                let tr: Vec<&str> = i.trait_path.iter().map(|s| s.name.as_str()).collect();
+                let of = &bound_types[&tr.join("::")];
+                i.fns.iter_mut().for_each(|f| as_written(f, of));
                 let TypeKind::Named { path, .. } = &i.self_ty.kind else {
                     continue;
                 };
@@ -1075,15 +1087,9 @@ pub fn lower(p: &mut Program, diags: &mut Diags) -> Lowered {
                 if let ExprKind::Closure(x) = wrapped.kind {
                     c = *x;
                 }
-                let post_path = format!(
-                    "<{unit}::{} as {}>::post",
-                    path.join("::"),
-                    i.trait_path
-                        .iter()
-                        .map(|s| s.name.as_str())
-                        .collect::<Vec<_>>()
-                        .join("::")
-                );
+                let own = types_of(c.params.iter().map(|p| &p.ty), &c.ret.ty);
+                i.fns.iter_mut().for_each(|f| as_written(f, &own));
+                let post_path = format!("<{unit}::{} as {}>::post", path.join("::"), tr.join("::"));
                 for f in &mut i.fns {
                     match f.name.name.as_str() {
                         "pre" => splice(&mut f.body, &c.requires),
@@ -1159,6 +1165,25 @@ pub fn lower(p: &mut Program, diags: &mut Diags) -> Lowered {
         names,
         passes,
         at: located,
+    }
+}
+
+fn types_of<'a>(params: impl Iterator<Item = &'a Type>, ret: &'a Type) -> Vec<Type> {
+    params.chain([ret]).cloned().collect()
+}
+
+/// Gives the types of a generated method the places where they are written,
+/// in the bound or the closure (`of`: the parameters', then the result's), so
+/// that a type at fault is reported there and not in the generated text. A
+/// type already placed keeps its place.
+fn as_written(f: &mut FnDef, of: &[Type]) {
+    let params = f.params.iter_mut().skip(1).map(|p| &mut p.ty);
+    let ret = of.last().map(|r| (&mut f.ret.ty, r));
+    for (t, w) in params.zip(of).chain(ret) {
+        let made = t.span.file > crate::source::GENERATED / 2;
+        if made && crate::fmt::type_str(t) == crate::fmt::type_str(w) {
+            *t = w.clone();
+        }
     }
 }
 

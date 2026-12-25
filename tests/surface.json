@@ -330,6 +330,10 @@
    "out": "0d5876644e322869",
    "src": "7dce6e6e0f383267"
   },
+  "tests/check/err/fn_bound_types.bmb": {
+   "out": "943080cdbf965c0d",
+   "src": "12f7a887ffd8b960"
+  },
   "tests/check/err/fn_values.bmb": {
    "out": "c2f544540a8105c0",
    "src": "667badcdd44895b3"
@@ -425,6 +429,10 @@
   "tests/check/err/recursive.bmb": {
    "out": "45140137d48ac19b",
    "src": "9d8a83125bbad8b5"
+  },
+  "tests/check/err/reference_args.bmb": {
+   "out": "38f31716163e2e30",
+   "src": "c7c7c9f18b9600b1"
   },
   "tests/check/err/rejected_impls.bmb": {
    "out": "e5af5623a193297f",

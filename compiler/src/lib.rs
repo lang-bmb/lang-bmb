@@ -248,24 +248,6 @@ pub fn with_written(report: String, written: bool) -> String {
 /// Upper bound on fix rounds; each round re-checks the program.
 pub const FIX_MAX_ROUNDS: usize = 16;
 
-/// Applies the mechanical fixes (diagnostic `replacement`s, DESIGN.md §8.2) until none applies. Each round checks the program, takes
-/// the replacements in (file, start, end, code, text) order and keeps each
-/// one that does not overlap one already kept (two insertions at the same
-/// point overlap), applies them, and checks again. It stops when no
-/// replacement changes the text, when a text repeats, or after
-/// `FIX_MAX_ROUNDS` rounds. The result depends only on the input.
-pub fn fix_sources(files: &[(String, String)]) -> FixOutput {
-    fix_sources_with(files, false)
-}
-
-/// As `fix_sources`; on a program that checks it also writes the hash of
-/// each `#[rationale(..)]` that carries none (ADR-0029 §1: the tools fill
-/// it in) and, with `confirm`, of each whose hash is no longer current
-/// (`bmb fix --confirm`: confirming is a judgment, §3).
-pub fn fix_sources_with(files: &[(String, String)], confirm: bool) -> FixOutput {
-    fix_sources_opts(files, confirm, false)
-}
-
 /// The texts after an induction draft, and the fixes it applied.
 type InductionStep = (Vec<(String, String)>, Vec<AppliedFix>);
 
@@ -519,25 +501,6 @@ fn fix_output(
     }
 }
 
-/// Parses, checks and proves the given files. Proof runs only on a program
-/// that checks cleanly.
-pub fn verify_sources(files: &[(String, String)]) -> VerifyOutput {
-    verify_sources_cached(files, None)
-}
-
-/// As `verify_sources`, with the proof cache in `cache_dir`:
-/// obligations proved before with the same solver input are not sent to the
-/// solver again, and new proofs are added. Definitions whose incremental key
-/// is unchanged are not even encoded (`incremental.rs`). The
-/// output is the same as without the cache; `scripts` then holds only the
-/// definitions that were encoded.
-pub fn verify_sources_cached(
-    files: &[(String, String)],
-    cache_dir: Option<&std::path::Path>,
-) -> VerifyOutput {
-    verify_sources_opts(files, cache_dir, true)
-}
-
 /// As `verify_sources_cached`; `reuse: false` keeps the proof cache but
 /// encodes every definition (so `scripts` is complete, for `--emit-smt`).
 pub fn verify_sources_opts(
@@ -696,13 +659,6 @@ pub struct LlvmOutput {
     /// Runtime checks kept because their obligation is unproved.
     pub checks: u32,
     pub has_main: bool,
-}
-
-/// Checks, proves and lowers to LLVM IR. IR is produced even when some
-/// obligations are unproved; those keep runtime checks. Building a binary
-/// additionally requires `verify.ok`.
-pub fn emit_llvm_sources(files: &[(String, String)]) -> LlvmOutput {
-    emit_llvm_sources_with(files, false)
 }
 
 /// As `emit_llvm_sources`, proving through the proof cache in `cache_dir`.

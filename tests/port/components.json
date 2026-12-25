@@ -181,8 +181,8 @@
         "selfhost/escape.bmb"
       ],
       "pin": {
-        "stage0": "fb45b6455ce0b21ca9a22ae42b2fd6d4f4da198623d533058062d72021ae4cb0",
-        "port": "e84ef032058cbbf65e369a26b392ea3339d5d07e847019302f952c0f4e354cfb"
+        "stage0": "76ed9448180456d996b7cc1512df4b49b228747918fb9feab4a0f6f4274c9bba",
+        "port": "0d0550eaedac99c2622ecdd8255f652952544108d4e039c4d01cfe380c03e962"
       },
       "ledger": {
         "session_tokens": null,
@@ -316,7 +316,7 @@
         "selfhost/examples.bmb"
       ],
       "pin": {
-        "stage0": "d2549dbc86ebd080d1e18b42669f538f7d6c8bf6eeed741eaa95b2ab17e32f09",
+        "stage0": "25d198ee7bd7ec55c7120ce4af9f8e9333cf162593b3b39a3bc242b65a9bb536",
         "port": "b925317f295a3216bdd2b8fef84a99bac684e5afc15f40c4c708f748d04ac5af"
       },
       "ledger": {
@@ -436,6 +436,13 @@
           "port_before": "aafe762764ef58e2781813cd893022881242974a4e18ae4809506b27bf6cf1c8",
           "port_after": "aafe762764ef58e2781813cd893022881242974a4e18ae4809506b27bf6cf1c8",
           "reason": "verify::Tables only carries the type of each const reference; the port has it in Body.const_uses, which its printers now take"
+        },
+        {
+          "stage0_before": "d2549dbc86ebd080d1e18b42669f538f7d6c8bf6eeed741eaa95b2ab17e32f09",
+          "stage0_after": "25d198ee7bd7ec55c7120ce4af9f8e9333cf162593b3b39a3bc242b65a9bb536",
+          "port_before": "b925317f295a3216bdd2b8fef84a99bac684e5afc15f40c4c708f748d04ac5af",
+          "port_after": "b925317f295a3216bdd2b8fef84a99bac684e5afc15f40c4c708f748d04ac5af",
+          "reason": "Only functions that nothing called are removed from stage0; no output of the compiler changes, so the port has nothing to follow"
         }
       ]
     },
@@ -616,7 +623,7 @@
         "selfhost/lib.bmb"
       ],
       "pin": {
-        "stage0": "ef130f577e0da0d8461b486f1a4f567431dbb65f7896c2d90ad9fa0906d68ddd",
+        "stage0": "32b0c6c2b13447222fa0666459aeba8247351de34282164d92e09c149192ace3",
         "port": "68ed815fcdba378fa9f0f25d6603b8a518691423b2bbb47585d1c649e72d80f9"
       },
       "ledger": {
@@ -664,6 +671,13 @@
           "port_before": "68ed815fcdba378fa9f0f25d6603b8a518691423b2bbb47585d1c649e72d80f9",
           "port_after": "68ed815fcdba378fa9f0f25d6603b8a518691423b2bbb47585d1c649e72d80f9",
           "reason": "a function of the incremental cache lost a parameter it no longer reads (the source map); the port's never had it"
+        },
+        {
+          "stage0_before": "ef130f577e0da0d8461b486f1a4f567431dbb65f7896c2d90ad9fa0906d68ddd",
+          "stage0_after": "32b0c6c2b13447222fa0666459aeba8247351de34282164d92e09c149192ace3",
+          "port_before": "68ed815fcdba378fa9f0f25d6603b8a518691423b2bbb47585d1c649e72d80f9",
+          "port_after": "68ed815fcdba378fa9f0f25d6603b8a518691423b2bbb47585d1c649e72d80f9",
+          "reason": "Only functions that nothing called are removed from stage0; no output of the compiler changes, so the port has nothing to follow"
         }
       ]
     },

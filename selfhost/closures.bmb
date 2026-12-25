@@ -364,7 +364,7 @@ mod closures {
     }
 
     #[summary("State of the lowering. From unit onward it belongs to the function currently being looked at")]
-    struct State { generics: table::Table<Generic>, items: table::Table<Item>, pending: Vec<diag::Diag>, names: table::Table<String>, passes: Vec<Pass>, located: table::Table<source::Span>, written: table::Table<usize>, text: table::Table<Text>, made: table::Table<String>, items_made: usize, closures_made: usize, bodies: table::Table<Body>, unit: String, owner: String, owner_uses: Vec<ast::Attr>, decls: table::Table<Option<ast::Type>> }
+    struct State { generics: table::Table<Generic>, items: table::Table<Item>, pending: Vec<diag::Diag>, names: table::Table<String>, passes: Vec<Pass>, located: table::Table<source::Span>, written: table::Table<usize>, text: table::Table<Text>, made: table::Table<String>, items_made: usize, closures_made: usize, bodies: table::Table<Body>, unit: String, owner: String, owner_uses: Vec<ast::Attr>, decls: table::Table<Option<ast::Type>>, bounds: table::Table<Vec<ast::Type>> }
 
     impl ast::ExprFn for State {
         #[summary("One call outside closures: turns closures and functions passed at Fn bound positions into struct values")]
@@ -425,7 +425,7 @@ mod closures {
     struct Todo { j: usize, sname: String, k: usize, by_ref: bool, caps: Vec<String> }
 
     #[summary("One trait of a bound: full path, readable name, position, its text and unit")]
-    struct TraitRow { tr: String, read: String, span: source::Span, unit: String, text: String }
+    struct TraitRow { tr: String, read: String, span: source::Span, unit: String, text: String, types: Vec<ast::Type> }
 
     #[summary("Visitor that collects the names of read variables in first-seen order")]
     struct Vars { used: Vec<String> }
@@ -589,6 +589,22 @@ mod closures {
                     Some(id) => out.push(id.name.clone()),
                 }
             }
+        }
+    }
+
+    #[summary("Gives the types of a made method the places where they are written, in the bound or the closure (of: the parameters', then the result's), so that a type at fault is reported there and not in the made text. A type already placed keeps its place")]
+    #[effects(alloc)]
+    fn as_written(d: &mut ast::FnDef, of: &[ast::Type]) -> () {
+        let n: usize = d.params.len();
+        for i in 1..n
+            invariant d.params.len() == n,
+        {
+            if i - 1 < of.len() {
+                place_type(&mut d.params[i].ty, &of[i - 1]);
+            }
+        }
+        if of.len() > 0 {
+            place_type(&mut d.ret.ty, &of[of.len() - 1]);
         }
     }
 
@@ -868,6 +884,7 @@ mod closures {
         for r in 0..rows.len() {
             st.names.insert(rows[r].tr.as_str(), rows[r].read.clone());
             locate(&mut st.located, rows[r].tr.as_str(), "", rows[r].span);
+            st.bounds.insert(rows[r].tr.as_str(), rows[r].types.clone());
         }
     }
 
@@ -995,7 +1012,7 @@ mod closures {
     #[summary("Lowers the function values of a program. Diagnostics go to diags")]
     #[effects(alloc)]
     fn lower(p: &mut ast::Program, diags: &mut diag::Diags) -> Lowered {
-        let mut st: State = State { generics: table::new::<Generic>(), items: table::new::<Item>(), pending: Vec::new(), names: table::new::<String>(), passes: Vec::new(), located: table::new::<source::Span>(), written: table::new::<usize>(), text: table::new::<Text>(), made: table::new::<String>(), items_made: 0, closures_made: 0, bodies: table::new::<Body>(), unit: String::new(), owner: String::new(), owner_uses: Vec::new(), decls: table::new::<Option<ast::Type>>() };
+        let mut st: State = State { generics: table::new::<Generic>(), items: table::new::<Item>(), pending: Vec::new(), names: table::new::<String>(), passes: Vec::new(), located: table::new::<source::Span>(), written: table::new::<usize>(), text: table::new::<Text>(), made: table::new::<String>(), items_made: 0, closures_made: 0, bodies: table::new::<Body>(), unit: String::new(), owner: String::new(), owner_uses: Vec::new(), decls: table::new::<Option<ast::Type>>(), bounds: table::new::<Vec<ast::Type>>() };
         for i in 0..p.mods.len() {
             scan(&p.mods[i], "", &mut st, 1000000000);
         }
@@ -1231,6 +1248,60 @@ mod closures {
         }
         st.passes.push(Pass { span: aspan, what: h });
         todo.push(Todo { j: j, sname: sname, k: k, by_ref: by_ref, caps: Vec::new() });
+    }
+
+    #[effects(alloc)]
+    fn place_impl(ti: &mut ast::TraitImpl, of: &[ast::Type]) -> () {
+        let n: usize = ti.fns.len();
+        for k in 0..n
+            invariant ti.fns.len() == n,
+        {
+            as_written(&mut ti.fns[k], of);
+        }
+    }
+
+    #[effects(alloc)]
+    fn place_trait(td: &mut ast::TraitDef, of: &[ast::Type]) -> () {
+        let n: usize = td.fns.len();
+        for k in 0..n
+            invariant td.fns.len() == n,
+        {
+            as_written(&mut td.fns[k].f, of);
+        }
+    }
+
+    #[summary("Replaces a type of the made text by the same type as written elsewhere")]
+    #[effects(alloc)]
+    fn place_type(t: &mut ast::Type, w: &ast::Type) -> () {
+        if t.span.file > source::GENERATED / 2 && fmt::type_str(t).as_str() == fmt::type_str(w).as_str() {
+            *t = w.clone();
+        }
+    }
+
+    #[summary("Places the types of the traits and impls made for unit (as_written) at those of their bounds")]
+    #[effects(alloc)]
+    fn place_types(m: &mut ast::Mod, unit: &str, bounds: &table::Table<Vec<ast::Type>>) -> () {
+        let nt: usize = m.traits.len();
+        for i in 0..nt
+            invariant m.traits.len() == nt,
+        {
+            let mut tr: String = String::from(unit);
+            tr.push_str("::");
+            tr.push_str(m.traits[i].name.name.as_str());
+            match bounds.find(tr.as_str()) {
+                None => {},
+                Some(b) => place_trait(&mut m.traits[i], bounds.items[b].as_slice()),
+            }
+        }
+        let ni: usize = m.trait_impls.len();
+        for j in 0..ni
+            invariant m.trait_impls.len() == ni,
+        {
+            match bounds.find(fmt::path_join(m.trait_impls[j].trait_path.as_slice(), "::").as_str()) {
+                None => {},
+                Some(c) => place_impl(&mut m.trait_impls[j], bounds.items[c].as_slice()),
+            }
+        }
     }
 
     #[summary("If a call is that of a function with Fn bounds, decides the work for each argument at those positions")]
@@ -1754,10 +1825,16 @@ mod closures {
         post_path.push_str(" as ");
         post_path.push_str(fmt::path_join(ti.trait_path.as_slice(), "::").as_str());
         post_path.push_str(">::post");
+        let mut own: Vec<ast::Type> = Vec::new();
+        for q in 0..bd.c.params.len() {
+            own.push(bd.c.params[q].ty.clone());
+        }
+        own.push(bd.c.ret.ty.clone());
         let nf: usize = ti.fns.len();
         for k in 0..nf
             invariant ti.fns.len() == nf,
         {
+            as_written(&mut ti.fns[k], own.as_slice());
             if ti.fns[k].name.name.as_str() == "pre" {
                 splice(&mut ti.fns[k].body, c.pre.as_slice());
             }
@@ -1818,7 +1895,7 @@ mod closures {
         }
         match ms.pop() {
             None => {},
-            Some(made) => { let mut mm: ast::Mod = made; let nt: usize = mm.trait_impls.len(); for i in 0..nt invariant mm.trait_impls.len() == nt, { match ast::named_join(&mm.trait_impls[i].self_ty.kind) { None => {}, Some(pj) => { let mut key: String = String::from(unit); key.push_str("::"); key.push_str(pj.as_str()); match st.bodies.find(key.as_str()) { None => {}, Some(bi) => splice_impl(&mut mm.trait_impls[i], &st.bodies.items[bi], unit), } }, } } extend_unit(&mut p.mods, segs.as_slice(), 0, &mut mm, 1000000000); },
+            Some(made) => { let mut mm: ast::Mod = made; place_types(&mut mm, unit, &st.bounds); let nt: usize = mm.trait_impls.len(); for i in 0..nt invariant mm.trait_impls.len() == nt, { match ast::named_join(&mm.trait_impls[i].self_ty.kind) { None => {}, Some(pj) => { let mut key: String = String::from(unit); key.push_str("::"); key.push_str(pj.as_str()); match st.bodies.find(key.as_str()) { None => {}, Some(bi) => splice_impl(&mut mm.trait_impls[i], &st.bodies.items[bi], unit), } }, } } extend_unit(&mut p.mods, segs.as_slice(), 0, &mut mm, 1000000000); },
         }
     }
 
@@ -1906,7 +1983,7 @@ mod closures {
             read.push_str(g.bounded[b].name.as_str());
             let mut text: String = String::new();
             trait_text(&mut text, g, &g.bounded[b]);
-            rows.push(TraitRow { tr: tr, read: read, span: g.bounded[b].span, unit: g.unit.clone(), text: text });
+            rows.push(TraitRow { tr: tr, read: read, span: g.bounded[b].span, unit: g.unit.clone(), text: text, types: types_of(g.bounded[b].bound.params.as_slice(), &g.bounded[b].bound.ret) });
         }
     }
 
@@ -1961,5 +2038,16 @@ mod closures {
             None => false,
             Some(ty) => true,
         }
+    }
+
+    #[summary("The types of a signature: the parameters', then the result's")]
+    #[effects(alloc)]
+    fn types_of(params: &[ast::Type], ret: &ast::Type) -> Vec<ast::Type> {
+        let mut out: Vec<ast::Type> = Vec::new();
+        for i in 0..params.len() {
+            out.push(params[i].clone());
+        }
+        out.push(ret.clone());
+        out
     }
 }
