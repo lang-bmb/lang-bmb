@@ -601,6 +601,8 @@ tests/weaken/consts/new.bmb
 tests/weaken/consts/old.bmb
 tests/weaken/ensures/new.bmb
 tests/weaken/ensures/old.bmb
+tests/weaken/impls/new.bmb
+tests/weaken/impls/old.bmb
 tests/weaken/methods/new.bmb
 tests/weaken/methods/old.bmb
 tests/weaken/opaque/new.bmb

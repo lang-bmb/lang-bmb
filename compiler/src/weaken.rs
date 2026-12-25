@@ -338,14 +338,95 @@ fn body_ids(p: &Program) -> BTreeMap<String, String> {
         .collect()
 }
 
+/// The program as the comparison identifies its items. A trait's identity
+/// holds its `impl`s and a type's the `impl`s for it (ADR-0059 §1), and most
+/// of that is no part of a contract: the executable functions of an `impl` and
+/// the default bodies go (no specification names a method's result,
+/// ADR-0177), and so do the `impl`s `gone` tells. A type or trait in `both`
+/// versions at one path holds the path: it is that one in the other version,
+/// not one declared alike. `back`: an aligned program's old units.
+fn view(
+    p: &Program,
+    both: &BTreeSet<String>,
+    back: &BTreeMap<&String, &String>,
+    gone: &dyn Fn(&str, &TraitImpl) -> bool,
+) -> Program {
+    fn walk(
+        m: &mut Mod,
+        prefix: &str,
+        was: &str,
+        both: &BTreeSet<String>,
+        gone: &dyn Fn(&str, &TraitImpl) -> bool,
+    ) {
+        let mp = format!("{prefix}{}", m.name.name);
+        let mark = |attrs: &mut Vec<Attr>, name: &Ident| {
+            let path = format!("{was}::{}", name.name);
+            if both.contains(&path) {
+                attrs.push(Attr {
+                    name: Ident {
+                        name: "path".into(),
+                        span: name.span,
+                    },
+                    args: vec![AttrArg::Str(path, name.span)],
+                    span: name.span,
+                });
+            }
+        };
+        m.types.iter_mut().for_each(|t| mark(&mut t.attrs, &t.name));
+        for t in &mut m.traits {
+            mark(&mut t.attrs, &t.name);
+            for f in t.fns.iter_mut().filter(|f| f.f.kind != FnKind::Spec) {
+                f.has_body = false;
+            }
+        }
+        m.trait_impls.retain(|i| !gone(&mp, i));
+        for i in &mut m.trait_impls {
+            i.fns.retain(|f| f.kind == FnKind::Spec);
+        }
+        for s in &mut m.mods {
+            let was = format!("{was}::{}", s.name.name);
+            walk(s, &format!("{mp}::"), &was, both, gone);
+        }
+    }
+    let mut p = p.clone();
+    for m in &mut p.mods {
+        let was = back.get(&m.name.name).map_or(&m.name.name, |u| *u).clone();
+        walk(m, "", &was, both, gone);
+    }
+    p
+}
+
+/// The types and traits of a version, but the made ones.
+fn declared(f: &crate::Frontend) -> BTreeSet<String> {
+    let mut out = crate::workspace::trait_paths(&f.program);
+    out.extend(f.tables.adts.keys().cloned());
+    out.retain(|p| !p.contains('$'));
+    out
+}
+
+/// Which trait an `impl` block of `unit` is of and for which type, up to
+/// names.
+fn impl_key(unit: &str, i: &TraitImpl, ids: &Ids) -> String {
+    let segs: Vec<&str> = i.trait_path.iter().map(|s| s.name.as_str()).collect();
+    let tr = match segs.as_slice() {
+        [one] => format!("{unit}::{one}"),
+        more => more.join("::"),
+    };
+    let tr = ids.get(&Key::Trait(tr.clone())).map_or(tr, |h| h.id);
+    format!("{tr} for {}", ty_key(&i.self_ty.kind, ids, &[], unit))
+}
+
 /// A type with named types by identity and type parameters by position:
-/// equal for two versions exactly when the type is the same up to names.
-fn ty_key(t: &TypeKind, ids: &Ids, tparams: &[String]) -> String {
-    let k = |x: &Type| ty_key(&x.kind, ids, tparams);
+/// equal for two versions exactly when the type is the same up to names. A
+/// name alone is one of `unit`.
+fn ty_key(t: &TypeKind, ids: &Ids, tparams: &[String], unit: &str) -> String {
+    let k = |x: &Type| ty_key(&x.kind, ids, tparams, unit);
     match t {
         TypeKind::Named { path, args } => {
             let full = path.join("::");
-            let head = ids.get(&Key::Type(full.clone())).map_or(full, |h| h.id);
+            let own = format!("{unit}::{full}");
+            let id = |p: &String| Some(ids.get(&Key::Type(p.clone()))?.id);
+            let head = id(&full).or_else(|| id(&own)).unwrap_or(full);
             let a: Vec<String> = args.iter().map(k).collect();
             format!("{head}<{}>", a.join(", "))
         }
@@ -418,9 +499,9 @@ fn signature_change(
             b.bounds.iter().find(|y| gone && is(y)).cloned()
         };
         let was = a.bounds.iter().map(|x| renamed(x).unwrap_or(x.clone()));
-        let key = |t: &TypeKind| ty_key(t, io, &[]);
+        let key = |t: &TypeKind| ty_key(t, io, &[], "");
         let was = bounds_text(was, ot, &key);
-        let now = bounds_text(b.bounds.iter().cloned(), nt, &|t| ty_key(t, inw, &[]));
+        let now = bounds_text(b.bounds.iter().cloned(), nt, &|t| ty_key(t, inw, &[], ""));
         if was != now {
             let show = |g: &crate::check::TParam, t| {
                 let b = bounds_text(g.bounds.iter().cloned(), t, &crate::check::ty_str);
@@ -437,22 +518,20 @@ fn signature_change(
             n.sig.params.len()
         ));
     }
+    let change = |a: &TypeKind, b: &TypeKind| {
+        let (a, b) = (crate::check::ty_str(a), crate::check::ty_str(b));
+        if a == b {
+            return format!("the declaration of `{a}` changed");
+        }
+        format!("`{a}` -> `{b}`")
+    };
     for (k, (a, b)) in o.sig.params.iter().zip(&n.sig.params).enumerate() {
-        if ty_key(a, io, &go) != ty_key(b, inw, &gn) {
-            return Some(format!(
-                "parameter {}: `{}` -> `{}`",
-                k + 1,
-                crate::check::ty_str(a),
-                crate::check::ty_str(b)
-            ));
+        if ty_key(a, io, &go, "") != ty_key(b, inw, &gn, "") {
+            return Some(format!("parameter {}: {}", k + 1, change(a, b)));
         }
     }
-    if ty_key(&o.sig.ret, io, &go) != ty_key(&n.sig.ret, inw, &gn) {
-        return Some(format!(
-            "result: `{}` -> `{}`",
-            crate::check::ty_str(&o.sig.ret),
-            crate::check::ty_str(&n.sig.ret)
-        ));
+    if ty_key(&o.sig.ret, io, &go, "") != ty_key(&n.sig.ret, inw, &gn, "") {
+        return Some(format!("result: {}", change(&o.sig.ret, &n.sig.ret)));
     }
     None
 }
@@ -1262,8 +1341,25 @@ fn compare(
     if fnw.diags.has_errors() {
         return Err(fnw.diags.to_jsonl(&fnw.sm));
     }
-    let io = Ids::new(&fo.program, &fo.tables);
-    let inw = Ids::new(&fnw.program, &fnw.tables);
+    // The items as they are declared, for the signatures; then with the
+    // `impl`s a contract can depend on, for the rest. An `impl` only the new
+    // version has changes nothing the old one says.
+    let both: BTreeSet<String> = &declared(&fo) & &declared(&fnw);
+    let same_units = BTreeMap::new();
+    let bare = |p: &Program| view(p, &both, &same_units, &|_, _| true);
+    let (po, pn) = (bare(&fo.program), bare(&fnw.program));
+    let (od_ids, nd_ids) = (Ids::new(&po, &fo.tables), Ids::new(&pn, &fnw.tables));
+    let impls = std::cell::RefCell::new(BTreeSet::new());
+    let vo = view(&fo.program, &both, &same_units, &|u, i| {
+        impls.borrow_mut().insert(impl_key(u, i, &od_ids));
+        false
+    });
+    let impls = impls.into_inner();
+    let vn = view(&fnw.program, &both, &same_units, &|u, i| {
+        !impls.contains(&impl_key(u, i, &nd_ids))
+    });
+    let inw = Ids::new(&vn, &fnw.tables);
+    let io = Ids::new(&vo, &fo.tables);
     // The program's definitions: the standard library's are the
     // compiler's, the same in both versions (ADR-0092 §1).
     let mut od = defs(&fo.program, &fo.tables, &io);
@@ -1290,7 +1386,8 @@ fn compare(
         let (od1, nd1) = (&od[o], &nd[n]);
         let mut row = Row::new(Some(n), Some(o), Verdict::Same);
         row.matched = how;
-        if let Some(why) = signature_change((od1, &io, &fo.tables), (nd1, &inw, &fnw.tables)) {
+        if let Some(why) = signature_change((od1, &od_ids, &fo.tables), (nd1, &nd_ids, &fnw.tables))
+        {
             row.verdict = Verdict::Signature;
             row.why = Some(why);
             base.push((row, None));
@@ -1382,7 +1479,12 @@ fn compare(
         let compared: BTreeSet<String> = asks.iter().map(|a| a.o.clone()).collect();
         let al = align(&fo, &io, new, &fnw, &inw, &compared);
         let fc = crate::frontend_aligned(&al.files, new.len());
-        let ic = Ids::new(&fc.program, &fc.tables);
+        let back: BTreeMap<&String, &String> = al.units.iter().map(|(o, a)| (a, o)).collect();
+        let vc = view(&fc.program, &both, &back, &|u, i| {
+            let unit = u.split("::").next().unwrap_or_default();
+            !back.contains_key(&unit.to_string()) && !impls.contains(&impl_key(u, i, &nd_ids))
+        });
+        let ic = Ids::new(&vc, &fc.tables);
         let ready = if fc.diags.has_errors() {
             let first = fc
                 .diags
@@ -1416,8 +1518,6 @@ fn compare(
                 };
                 // A spec fn the prover named from `unit`, by its full path
                 // in the version it is from.
-                let back_units: BTreeMap<&String, &String> =
-                    al.units.iter().map(|(o, a)| (a, o)).collect();
                 let full = |name: &str, unit: &str| -> String {
                     let q = if name.contains("::") {
                         name.to_string()
@@ -1425,8 +1525,8 @@ fn compare(
                         format!("{unit}::{name}")
                     };
                     match q.split_once("::") {
-                        Some((u, rest)) if back_units.contains_key(&u.to_string()) => {
-                            format!("{}::{rest}", back_units[&u.to_string()])
+                        Some((u, rest)) if back.contains_key(&u.to_string()) => {
+                            format!("{}::{rest}", back[&u.to_string()])
                         }
                         _ => q,
                     }

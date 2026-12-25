@@ -212,6 +212,33 @@ fn every_definition_gets_its_verdict() {
                 ("m::stricter", "signature", "-", "-", "-"),
             ],
         ),
+        // The new version changes executable functions of `impl`s and default
+        // bodies and has `impl`s of its own: no contract is another one for
+        // that. `Tag`'s own predicate changed. `Left` and `Right` are
+        // declared alike, and so are the traits `Gone` and `Kept`.
+        (
+            "impls",
+            &[
+                ("m::any", "same", "same", "same", "same"),
+                ("m::any_marked", "weakened", "incomparable", "same", "same"),
+                // A type with an `impl` has another name.
+                ("m::any_shown", "same", "same", "same", "same"),
+                ("m::bound", "signature", "-", "-", "-"),
+                ("m::held", "signature", "-", "-", "-"),
+                ("m::item", "same", "same", "same", "same"),
+                ("m::item_more", "weakened", "stronger", "same", "same"),
+                ("m::pair", "same", "same", "same", "same"),
+                ("m::side", "signature", "-", "-", "-"),
+                ("m::tag", "same", "same", "same", "same"),
+                (
+                    "m::tag_marked",
+                    "undecided",
+                    "undecided",
+                    "undecided",
+                    "same",
+                ),
+            ],
+        ),
     ];
     for (c, want) in cases {
         let (_, out) = case(c);
@@ -285,11 +312,25 @@ fn counterexamples_name_the_lost_promise() {
     );
 }
 
+/// A trait the new version has only under another name is that one; a
+/// different trait declared alike is not (`Tiny` of the new version is gone
+/// in the old one, which has `Big` and `Small`).
+#[test]
+fn a_trait_declared_alike_is_another_bound() {
+    let (_, out) = weaken("bounds/new.bmb", "bounds/old.bmb");
+    let got = rows(&out);
+    let of = |def: &str| field(&got[def], "verdict").unwrap();
+    assert_eq!(of("m::other"), "signature", "{out}");
+    assert_eq!(of("m::reordered"), "same", "{out}");
+}
+
 /// The same input gives the same bytes, and a version against itself is the
 /// same everywhere without a query.
 #[test]
 fn deterministic_and_identity_is_free() {
-    for c in ["shapes", "spec", "rename", "consts", "values", "bounds"] {
+    for c in [
+        "shapes", "spec", "rename", "consts", "values", "bounds", "impls",
+    ] {
         assert_eq!(case(c), case(c), "{c}");
         let n = format!("{c}/new.bmb");
         let (code, out) = weaken(&n, &n);

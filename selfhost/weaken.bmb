@@ -170,6 +170,9 @@ mod weaken {
     #[summary("One row of the report (stage0 Row). verdict: 0 same, 1 refined, 2 compatible, 3 weakened, 4 undecided, 5 signature, 6 added, 7 removed. requires, ensures and effects: 0 none, 1 same, 2 weaker, 3 stronger, 4 incomparable, 5 undecided. reader says whether the row is a reader's, with its uses and the revealed spec fns the two contracts reach")]
     struct Row { def: Option<String>, prev: Option<String>, matched: Option<String>, verdict: u8, req: u8, ens: u8, effects: u8, lost: Vec<Clause>, gained: Vec<Clause>, undecided: Vec<Clause>, why: Option<String>, reader: bool, uses: Vec<String>, revealed: Vec<String> }
 
+    #[summary("The identities of the items of a view of a checked program, and their printer")]
+    struct Seen { ids: identity::Ids, pr: fmt::Printer }
+
     #[summary("The variables a function reads (stage0 Vars)")]
     struct Vars { names: Vec<String> }
 
@@ -369,6 +372,35 @@ mod weaken {
         None
     }
 
+    #[summary("The program without its trait impls: the items as they are declared")]
+    #[effects(alloc)]
+    fn bare(p: &ast::Program) -> ast::Program {
+        let mut q: ast::Program = p.clone();
+        let n: usize = q.mods.len();
+        for i in 0..n
+            invariant q.mods.len() == n,
+        {
+            bare_mod(&mut q.mods[i], 1000000);
+        }
+        q
+    }
+
+    #[effects(alloc)]
+    fn bare_mod(m: &mut ast::Mod, f: usize) -> ()
+        decreases f,
+    {
+        if f == 0 {
+            return;
+        }
+        m.trait_impls = Vec::new();
+        let n: usize = m.mods.len();
+        for i in 0..n
+            invariant m.mods.len() == n,
+        {
+            bare_mod(&mut m.mods[i], f - 1);
+        }
+    }
+
     #[summary("The row of a matched pair without the solver")]
     #[effects(alloc)]
     fn base_of(o: &str, n: &str, how: &Option<String>, od: &table::Table<Def>, nd: &table::Table<Def>, ofns: &table::Table<types::FnSig>, nfns: &table::Table<types::FnSig>, io: &mut identity::Ids, opr: &mut fmt::Printer, inw: &mut identity::Ids, npr: &mut fmt::Printer) -> Base {
@@ -499,7 +531,7 @@ mod weaken {
         {
             match made_call(bounds[i].as_str(), fns) {
                 None => out.push(bounds[i].clone()),
-                Some(c) => { let mut tys: Vec<String> = Vec::new(); for a in 0..c.params.len() invariant 0 <= a && a <= c.params.len(), { tys.push(ty_key(&c.params[a], ids, pr, none.as_slice(), 100000)); } out.push(fn_bound(tys.as_slice(), ty_key(&c.ret, ids, pr, none.as_slice(), 100000).as_str())); },
+                Some(c) => { let mut tys: Vec<String> = Vec::new(); for a in 0..c.params.len() invariant 0 <= a && a <= c.params.len(), { tys.push(ty_key(&c.params[a], ids, pr, none.as_slice(), "", 100000)); } out.push(fn_bound(tys.as_slice(), ty_key(&c.ret, ids, pr, none.as_slice(), "", 100000).as_str())); },
             }
         }
         encode_terms::join(decls::sorted(out.as_slice()).as_slice(), " + ")
@@ -554,16 +586,29 @@ mod weaken {
         if ndg.has_errors() {
             return Err(ndg.to_jsonl(&nsm));
         }
-        let mut ow: identity::Walk = identity::Walk { blocks: Vec::new(), traits: Vec::new() };
-        let mut io: identity::Ids = identity::new(&fo.ck.program, &fo.ck.b.c.fns, &fo.ck.b.c.adts, &mut ow);
-        let mut opr: fmt::Printer = fmt::identity(fo.ck.b.c.fns.clone(), fo.ck.b.c.adts.clone(), fo.ck.b.types.clone(), fo.ck.b.const_uses.clone(), ow.traits.clone());
-        let mut nw: identity::Walk = identity::Walk { blocks: Vec::new(), traits: Vec::new() };
-        let mut inw: identity::Ids = identity::new(&fnw.ck.program, &fnw.ck.b.c.fns, &fnw.ck.b.c.adts, &mut nw);
-        let mut npr: fmt::Printer = fmt::identity(fnw.ck.b.c.fns.clone(), fnw.ck.b.c.adts.clone(), fnw.ck.b.types.clone(), fnw.ck.b.const_uses.clone(), nw.traits.clone());
+        let both: table::Table<bool> = declared(&fo.ck, &fnw.ck);
+        let none: table::Table<String> = table::new::<String>();
+        let mut vo: ast::Program = view(&fo.ck.program, &both, &none);
+        let mut vn: ast::Program = view(&fnw.ck.program, &both, &none);
+        let ob: Seen = seen(&bare(&vo), &fo.ck);
+        let mut iob: identity::Ids = ob.ids;
+        let mut pob: fmt::Printer = ob.pr;
+        let nb: Seen = seen(&bare(&vn), &fnw.ck);
+        let mut inb: identity::Ids = nb.ids;
+        let mut pnb: fmt::Printer = nb.pr;
+        let mut impls: table::Table<bool> = table::new::<bool>();
+        impl_keys(&vo, &mut iob, &mut pob, &mut impls);
+        vn = without_new(vn, &mut inb, &mut pnb, &impls, &none);
+        let os: Seen = seen(&vo, &fo.ck);
+        let mut io: identity::Ids = os.ids;
+        let mut opr: fmt::Printer = os.pr;
+        let ns: Seen = seen(&vn, &fnw.ck);
+        let mut inw: identity::Ids = ns.ids;
+        let mut npr: fmt::Printer = ns.pr;
         let od: table::Table<Def> = defs(&fo.ck, &mut io, &mut opr);
         let nd: table::Table<Def> = defs(&fnw.ck, &mut inw, &mut npr);
         let pairs: Vec<Pair> = match_defs(&od, &nd, &body_ids(&fo.ck), &body_ids(&fnw.ck));
-        let base: Vec<Base> = bases(pairs.as_slice(), &od, &nd, &fo.ck.b.c.fns, &fnw.ck.b.c.fns, &mut io, &mut opr, &mut inw, &mut npr);
+        let base: Vec<Base> = bases(pairs.as_slice(), &od, &nd, &fo.ck.b.c.fns, &fnw.ck.b.c.fns, &mut iob, &mut pob, &mut inb, &mut pnb);
         let mut rows: Vec<Row> = Vec::new();
         let mut asks: Vec<Ask> = Vec::new();
         let mut reading: bool = false;
@@ -573,7 +618,7 @@ mod weaken {
         }
         let mut queries: usize = 0;
         if asks.len() > 0 {
-            queries = solve(&mut rows, asks.as_slice(), reading, &fo.ck, &fnw.ck, new, &od, &nd, &mut io, &mut opr, &mut inw, &mut npr);
+            queries = solve(&mut rows, asks.as_slice(), reading, &fo.ck, &fnw.ck, new, &od, &nd, &mut io, &mut opr, &mut inw, &mut npr, &mut inb, &mut pnb, &both, &impls);
         }
         if reading {
             return Ok(Output { rows: rows, diagnostics: String::new(), queries: queries });
@@ -670,6 +715,30 @@ mod weaken {
             }
         }
         n
+    }
+
+    #[summary("The types and traits both versions have at one path, but the made ones (stage0 declared)")]
+    #[effects(alloc)]
+    fn declared(prev: &body::Checked, new: &body::Checked) -> table::Table<bool> {
+        let mut out: table::Table<bool> = table::new::<bool>();
+        for i in 0..prev.b.c.adts.len()
+            invariant 0 <= i,
+        {
+            let k: String = prev.b.c.adts.key(i);
+            if new.b.c.adts.has(k.as_str()) && !has_dollar(k.as_str()) {
+                out.insert(k.as_str(), true);
+            }
+        }
+        let was: Vec<String> = workspace::trait_paths(&prev.program);
+        let now: Vec<String> = workspace::trait_paths(&new.program);
+        for j in 0..was.len()
+            invariant 0 <= j && j <= was.len(),
+        {
+            if types::has(now.as_slice(), was[j].as_str()) && !has_dollar(was[j].as_str()) {
+                out.insert(was[j].as_str(), true);
+            }
+        }
+        out
     }
 
     #[summary("The first definition at path")]
@@ -847,6 +916,14 @@ mod weaken {
         g
     }
 
+    #[effects(pure)]
+    fn has_dollar(s: &str) -> bool {
+        match std::str::find(s, "$") {
+            None => false,
+            Some(_) => true,
+        }
+    }
+
     #[summary("Whether a definition refines in one of the jobs")]
     #[effects(pure)]
     fn has_job(jobs: &[encode_query::Job], path: &str) -> bool {
@@ -884,6 +961,53 @@ mod weaken {
             }
         }
         out
+    }
+
+    #[summary("Which trait an impl block of unit is of and for which type, up to names (stage0 impl_key)")]
+    #[effects(alloc)]
+    fn impl_key(unit: &str, i: &ast::TraitImpl, ids: &mut identity::Ids, pr: &mut fmt::Printer) -> String {
+        let plain: String = fmt::path_str(i.trait_path.as_slice());
+        let tr: String = if i.trait_path.len() == 1 {
+            types::cat3(unit, "::", plain.as_str())
+        } else {
+            plain
+        };
+        let id: String = match ids.get(pr, types::cat2("2:", tr.as_str()).as_str()) {
+            None => tr.clone(),
+            Some(h) => h.id.clone(),
+        };
+        let none: Vec<String> = Vec::new();
+        types::cat3(id.as_str(), " for ", ty_key(&i.self_ty.kind, ids, pr, none.as_slice(), unit, 100000).as_str())
+    }
+
+    #[summary("The keys of the trait impls of p")]
+    #[effects(alloc)]
+    fn impl_keys(p: &ast::Program, ids: &mut identity::Ids, pr: &mut fmt::Printer, out: &mut table::Table<bool>) -> () {
+        for i in 0..p.mods.len()
+            invariant 0 <= i && i <= p.mods.len(),
+        {
+            impl_keys_mod(&p.mods[i], "", ids, pr, out, 1000000);
+        }
+    }
+
+    #[effects(alloc)]
+    fn impl_keys_mod(m: &ast::Mod, prefix: &str, ids: &mut identity::Ids, pr: &mut fmt::Printer, out: &mut table::Table<bool>, f: usize) -> ()
+        decreases f,
+    {
+        if f == 0 {
+            return;
+        }
+        let mp: String = types::cat2(prefix, m.name.name.as_str());
+        for i in 0..m.trait_impls.len()
+            invariant 0 <= i && i <= m.trait_impls.len(),
+        {
+            out.insert(impl_key(mp.as_str(), &m.trait_impls[i], ids, pr).as_str(), true);
+        }
+        for j in 0..m.mods.len()
+            invariant 0 <= j && j <= m.mods.len(),
+        {
+            impl_keys_mod(&m.mods[j], types::cat2(mp.as_str(), "::").as_str(), ids, pr, out, f - 1);
+        }
     }
 
     #[summary("Whether a key is named by a trait's path (the in_trait of stage0 shared): a trait, a trait impl's function, a trait's method")]
@@ -966,6 +1090,15 @@ mod weaken {
         match fns.find(p) {
             None => false,
             Some(at) => body::is_spec(fns.items[at].kind),
+        }
+    }
+
+    #[effects(pure)]
+    fn is_spec_def(d: &ast::FnDef) -> bool {
+        match d.kind {
+            ast::FnKind::Exec => false,
+            ast::FnKind::Spec => true,
+            ast::FnKind::Proof => false,
         }
     }
 
@@ -1052,6 +1185,16 @@ mod weaken {
         }
         let at: usize = fns.find(types::cat2(b, "::call").as_str())?;
         Some(fns.items[at].clone())
+    }
+
+    #[summary("A type or trait that both versions have at path holds the path")]
+    #[effects(alloc)]
+    fn mark(attrs: &mut Vec<ast::Attr>, path: &str, at: source::Span, both: &table::Table<bool>) -> () {
+        if both.has(path) {
+            let mut args: Vec<ast::AttrArg> = Vec::new();
+            args.push(ast::AttrArg::Str(String::from(path), at));
+            attrs.push(ast::Attr { name: ast::Ident { name: String::from("path"), span: at }, args: args, span: at });
+        }
     }
 
     #[summary("Matches the definitions left by a hash unique on both sides (the by of stage0 match_defs): oh and nh give the hash of a path, when it has one; the groups are taken in the order of the hashes")]
@@ -1725,6 +1868,15 @@ mod weaken {
         types::text(&types::subst(&fns.items[so].ret, &sub)) == types::text(&fns.items[sn].ret)
     }
 
+    #[summary("The identities of the program p, which is a view of what ck checked")]
+    #[effects(alloc)]
+    fn seen(p: &ast::Program, ck: &body::Checked) -> Seen {
+        let mut w: identity::Walk = identity::Walk { blocks: Vec::new(), traits: Vec::new() };
+        let ids: identity::Ids = identity::new(p, &ck.b.c.fns, &ck.b.c.adts, &mut w);
+        let pr: fmt::Printer = fmt::identity(ck.b.c.fns.clone(), ck.b.c.adts.clone(), ck.b.types.clone(), ck.b.const_uses.clone(), w.traits.clone());
+        Seen { ids: ids, pr: pr }
+    }
+
     #[summary("Puts #[uses(list)] in place of the #[uses] of the function at path, free or in an impl T block, of unit m or a unit in it (stage0 def_mut and the attribute compare writes): none for an empty list. Whether the function was found. f is the remaining depth")]
     #[effects(alloc)]
     fn set_uses(m: &mut ast::Mod, prefix: &str, path: &str, list: &[String], one: &table::Table<String>, f: usize) -> bool
@@ -1888,24 +2040,19 @@ mod weaken {
         for k in 0..o.params.len()
             invariant 0 <= k && k <= o.params.len(),
         {
-            if k < n.params.len() && ty_key(&o.params[k], io, opr, go.as_slice(), 100000) != ty_key(&n.params[k], inw, npr, gn.as_slice(), 100000) {
-                let mut why: String = types::cat3("parameter ", encode_terms::dec((k as u64).saturating_add(1)).as_str(), ": `");
-                why.push_str(types::text(&o.params[k]).as_str());
-                why.push_str("` -> `");
-                why.push_str(types::text(&n.params[k]).as_str());
-                why.push_str("`");
-                return Some(why);
+            if k < n.params.len() && ty_key(&o.params[k], io, opr, go.as_slice(), "", 100000) != ty_key(&n.params[k], inw, npr, gn.as_slice(), "", 100000) {
+                return Some(types::cat4("parameter ", encode_terms::dec((k as u64).saturating_add(1)).as_str(), ": ", type_change(&o.params[k], &n.params[k]).as_str()));
             }
         }
-        if ty_key(&o.ret, io, opr, go.as_slice(), 100000) != ty_key(&n.ret, inw, npr, gn.as_slice(), 100000) {
-            return Some(types::cat5("result: `", types::text(&o.ret).as_str(), "` -> `", types::text(&n.ret).as_str(), "`"));
+        if ty_key(&o.ret, io, opr, go.as_slice(), "", 100000) != ty_key(&n.ret, inw, npr, gn.as_slice(), "", 100000) {
+            return Some(types::cat2("result: ", type_change(&o.ret, &n.ret).as_str()));
         }
         None
     }
 
     #[summary("The comparisons that need the solver (the second half of stage0 compare): the two versions aligned into one program, which must check and keep every old item's identity, else the rows are undecided with the reason; what each comparison reveals; then round by round, a definition once per round, the refinement obligations of each pair forward and, unless for a reader, backward, and the rows from their answers. Gives the obligations asked")]
     #[effects(alloc, io, nondet)]
-    fn solve(rows: &mut Vec<Row>, asks: &[Ask], reading: bool, prev: &body::Checked, new: &body::Checked, new_files: &[lib::Input], od: &table::Table<Def>, nd: &table::Table<Def>, io: &mut identity::Ids, opr: &mut fmt::Printer, inw: &mut identity::Ids, npr: &mut fmt::Printer) -> usize {
+    fn solve(rows: &mut Vec<Row>, asks: &[Ask], reading: bool, prev: &body::Checked, new: &body::Checked, new_files: &[lib::Input], od: &table::Table<Def>, nd: &table::Table<Def>, io: &mut identity::Ids, opr: &mut fmt::Printer, inw: &mut identity::Ids, npr: &mut fmt::Printer, inb: &mut identity::Ids, pnb: &mut fmt::Printer, both: &table::Table<bool>, impls: &table::Table<bool>) -> usize {
         let mut cmp: Vec<String> = Vec::new();
         for i in 0..asks.len()
             invariant 0 <= i && i <= asks.len(),
@@ -1917,9 +2064,20 @@ mod weaken {
         let mut csm: source::SourceMap = source::SourceMap { files: Vec::new() };
         let mut cdg: diag::Diags = diag::Diags { items: Vec::new(), aliases: Vec::new() };
         let fc: lib::Front = lib::frontend_aligned(al.files.as_slice(), new_files.len(), &mut csm, &mut cdg);
-        let mut cw: identity::Walk = identity::Walk { blocks: Vec::new(), traits: Vec::new() };
-        let mut ic: identity::Ids = identity::new(&fc.ck.program, &fc.ck.b.c.fns, &fc.ck.b.c.adts, &mut cw);
-        let mut cpr: fmt::Printer = fmt::identity(fc.ck.b.c.fns.clone(), fc.ck.b.c.adts.clone(), fc.ck.b.types.clone(), fc.ck.b.const_uses.clone(), cw.traits.clone());
+        let mut private: table::Table<bool> = table::new::<bool>();
+        let mut back: table::Table<String> = table::new::<String>();
+        for u in 0..al.units.len()
+            invariant 0 <= u,
+        {
+            match al.units.nth(u) {
+                None => {},
+                Some(ua) => { private.insert(al.units.items[ua].as_str(), true); back.insert(al.units.items[ua].as_str(), al.units.key(u)); },
+            }
+        }
+        let vc: ast::Program = without_new(view(&fc.ck.program, both, &back), inb, pnb, impls, &back);
+        let cs: Seen = seen(&vc, &fc.ck);
+        let mut ic: identity::Ids = cs.ids;
+        let mut cpr: fmt::Printer = cs.pr;
         let ready: Option<String> = if cdg.has_errors() {
             let first: String = if cdg.items.len() > 0 {
                 types::cat3(cdg.items[0].code.as_str(), ": ", cdg.items[0].message.as_str())
@@ -1942,16 +2100,6 @@ mod weaken {
             match io.get(opr, ok.as_str()) {
                 None => {},
                 Some(h) => old_ids.insert(h.id.as_str(), true),
-            }
-        }
-        let mut private: table::Table<bool> = table::new::<bool>();
-        let mut back: table::Table<String> = table::new::<String>();
-        for u in 0..al.units.len()
-            invariant 0 <= u,
-        {
-            match al.units.nth(u) {
-                None => {},
-                Some(ua) => { private.insert(al.units.items[ua].as_str(), true); back.insert(al.units.items[ua].as_str(), al.units.key(u)); },
             }
         }
         let cdefs: Vec<codegen::Def> = lint::defs_of(&fc.ck);
@@ -2249,9 +2397,9 @@ mod weaken {
         sub
     }
 
-    #[summary("A type with named types by identity and type parameters by position (stage0 ty_key): equal for two versions exactly when the type is the same up to names. f is the remaining depth")]
+    #[summary("A type with named types by identity and type parameters by position (stage0 ty_key): equal for two versions exactly when the type is the same up to names. A name alone is one of unit. f is the remaining depth")]
     #[effects(alloc)]
-    fn ty_key(t: &ast::TypeKind, ids: &mut identity::Ids, pr: &mut fmt::Printer, tparams: &[String], f: usize) -> String
+    fn ty_key(t: &ast::TypeKind, ids: &mut identity::Ids, pr: &mut fmt::Printer, tparams: &[String], unit: &str, f: usize) -> String
         decreases f,
     {
         if f == 0 {
@@ -2265,16 +2413,102 @@ mod weaken {
             ast::TypeKind::Char => types::text(t),
             ast::TypeKind::String => types::text(t),
             ast::TypeKind::Str => types::text(t),
-            ast::TypeKind::Array(e, len) => types::cat5("[", ty_key(&e.kind, ids, pr, tparams, f - 1).as_str(), "; ", encode_terms::dec(*len).as_str(), "]"),
+            ast::TypeKind::Array(e, len) => types::cat5("[", ty_key(&e.kind, ids, pr, tparams, unit, f - 1).as_str(), "; ", encode_terms::dec(*len).as_str(), "]"),
             ast::TypeKind::ArrayN(_, _) => types::text(t),
-            ast::TypeKind::Slice(e) => types::cat3("[", ty_key(&e.kind, ids, pr, tparams, f - 1).as_str(), "]"),
-            ast::TypeKind::Ref(mutable, inner) => { if *mutable { types::cat2("&mut ", ty_key(&inner.kind, ids, pr, tparams, f - 1).as_str()) } else { types::cat2("&", ty_key(&inner.kind, ids, pr, tparams, f - 1).as_str()) } },
-            ast::TypeKind::Named(path, args) => { let whole: String = encode_terms::join(path.as_slice(), "::"); let mut out: String = match ids.get(pr, types::cat2("1:", whole.as_str()).as_str()) { None => whole.clone(), Some(h) => h.id.clone(), }; out.push_str("<"); for i in 0..args.len() invariant 0 <= i && i <= args.len(), { if i > 0 { out.push_str(", "); } out.push_str(ty_key(&args[i].kind, ids, pr, tparams, f - 1).as_str()); } out.push_str(">"); out },
-            ast::TypeKind::Vec(e) => types::cat3("Vec<", ty_key(&e.kind, ids, pr, tparams, f - 1).as_str(), ">"),
-            ast::TypeKind::Box(e) => types::cat3("Box<", ty_key(&e.kind, ids, pr, tparams, f - 1).as_str(), ">"),
+            ast::TypeKind::Slice(e) => types::cat3("[", ty_key(&e.kind, ids, pr, tparams, unit, f - 1).as_str(), "]"),
+            ast::TypeKind::Ref(mutable, inner) => { if *mutable { types::cat2("&mut ", ty_key(&inner.kind, ids, pr, tparams, unit, f - 1).as_str()) } else { types::cat2("&", ty_key(&inner.kind, ids, pr, tparams, unit, f - 1).as_str()) } },
+            ast::TypeKind::Named(path, args) => { let whole: String = encode_terms::join(path.as_slice(), "::"); let mut out: String = match ids.get(pr, types::cat2("1:", whole.as_str()).as_str()) { None => match ids.get(pr, types::cat5("1:", unit, "::", whole.as_str(), "").as_str()) { None => whole.clone(), Some(g) => g.id.clone(), }, Some(h) => h.id.clone(), }; out.push_str("<"); for i in 0..args.len() invariant 0 <= i && i <= args.len(), { if i > 0 { out.push_str(", "); } out.push_str(ty_key(&args[i].kind, ids, pr, tparams, unit, f - 1).as_str()); } out.push_str(">"); out },
+            ast::TypeKind::Vec(e) => types::cat3("Vec<", ty_key(&e.kind, ids, pr, tparams, unit, f - 1).as_str(), ">"),
+            ast::TypeKind::Box(e) => types::cat3("Box<", ty_key(&e.kind, ids, pr, tparams, unit, f - 1).as_str(), ">"),
             ast::TypeKind::Param(n) => { let mut at: usize = tparams.len(); for j in 0..tparams.len() invariant 0 <= j && j <= tparams.len() && at <= tparams.len(), { if at == tparams.len() && tparams[j].as_str() == n.as_str() { at = j; } } if at < tparams.len() { types::cat2("'", encode_terms::dec(at as u64).as_str()) } else { types::cat2("'", n.as_str()) } },
             ast::TypeKind::Never => types::text(t),
             ast::TypeKind::Error => types::text(t),
+        }
+    }
+
+    #[summary("How a type of a signature changed: the two, or for one name that its declaration did")]
+    #[effects(alloc)]
+    fn type_change(o: &ast::TypeKind, n: &ast::TypeKind) -> String {
+        let was: String = types::text(o);
+        let now: String = types::text(n);
+        if was == now {
+            types::cat3("the declaration of `", was.as_str(), "` changed")
+        } else {
+            types::cat5("`", was.as_str(), "` -> `", now.as_str(), "`")
+        }
+    }
+
+    #[summary("The program as the comparison identifies its items (stage0 view, with every impl). A trait's identity holds its impls and a type's the impls for it (ADR-0059 §1), and most of that is no part of a contract: the executable functions of an impl and the default bodies go (no specification names a method's result, ADR-0177). A type or trait in both versions at one path holds the path: it is that one in the other version, not one declared alike. back gives the old units of an aligned program")]
+    #[effects(alloc)]
+    fn view(p: &ast::Program, both: &table::Table<bool>, back: &table::Table<String>) -> ast::Program {
+        let mut q: ast::Program = p.clone();
+        let n: usize = q.mods.len();
+        for i in 0..n
+            invariant q.mods.len() == n,
+        {
+            let was: String = match back.find(q.mods[i].name.name.as_str()) {
+                None => q.mods[i].name.name.clone(),
+                Some(u) => back.items[u].clone(),
+            };
+            view_mod(&mut q.mods[i], was.as_str(), both, 1000000);
+        }
+        q
+    }
+
+    #[effects(alloc)]
+    fn view_mod(m: &mut ast::Mod, was: &str, both: &table::Table<bool>, f: usize) -> ()
+        decreases f,
+    {
+        if f == 0 {
+            return;
+        }
+        let nt: usize = m.types.len();
+        for i in 0..nt
+            invariant m.types.len() == nt,
+        {
+            let path: String = types::cat3(was, "::", m.types[i].name.name.as_str());
+            let at: source::Span = m.types[i].name.span;
+            mark(&mut m.types[i].attrs, path.as_str(), at, both);
+        }
+        let nr: usize = m.traits.len();
+        for j in 0..nr
+            invariant m.traits.len() == nr,
+        {
+            let path: String = types::cat3(was, "::", m.traits[j].name.name.as_str());
+            let at: source::Span = m.traits[j].name.span;
+            mark(&mut m.traits[j].attrs, path.as_str(), at, both);
+            let mut fs: Vec<ast::TraitFn> = Vec::new();
+            for a in 0..m.traits[j].fns.len()
+                invariant 0 <= a && a <= m.traits[j].fns.len(),
+            {
+                let mut g: ast::TraitFn = m.traits[j].fns[a].clone();
+                if !is_spec_def(&g.f) {
+                    g.has_body = false;
+                }
+                fs.push(g);
+            }
+            m.traits[j].fns = fs;
+        }
+        let ni: usize = m.trait_impls.len();
+        for k in 0..ni
+            invariant m.trait_impls.len() == ni,
+        {
+            let mut ds: Vec<ast::FnDef> = Vec::new();
+            for b in 0..m.trait_impls[k].fns.len()
+                invariant 0 <= b && b <= m.trait_impls[k].fns.len(),
+            {
+                if is_spec_def(&m.trait_impls[k].fns[b]) {
+                    ds.push(m.trait_impls[k].fns[b].clone());
+                }
+            }
+            m.trait_impls[k].fns = ds;
+        }
+        let nm: usize = m.mods.len();
+        for l in 0..nm
+            invariant m.mods.len() == nm,
+        {
+            let sub: String = types::cat3(was, "::", m.mods[l].name.name.as_str());
+            view_mod(&mut m.mods[l], sub.as_str(), both, f - 1);
         }
     }
 
@@ -2357,6 +2591,46 @@ mod weaken {
             refs::walk_fn::<OneTrait>(&mut g, here.as_slice(), &mut v);
         }
         g
+    }
+
+    #[summary("The program p without the trait impls whose key is not in impls, except in the units back names: an impl only the new version has changes nothing the old one says. ids identify the new version's items as they are declared")]
+    #[effects(alloc)]
+    fn without_new(p: ast::Program, ids: &mut identity::Ids, pr: &mut fmt::Printer, impls: &table::Table<bool>, back: &table::Table<String>) -> ast::Program {
+        let mut q: ast::Program = p;
+        let n: usize = q.mods.len();
+        for i in 0..n
+            invariant q.mods.len() == n,
+        {
+            if !back.has(q.mods[i].name.name.as_str()) {
+                without_new_mod(&mut q.mods[i], "", ids, pr, impls, 1000000);
+            }
+        }
+        q
+    }
+
+    #[effects(alloc)]
+    fn without_new_mod(m: &mut ast::Mod, prefix: &str, ids: &mut identity::Ids, pr: &mut fmt::Printer, impls: &table::Table<bool>, f: usize) -> ()
+        decreases f,
+    {
+        if f == 0 {
+            return;
+        }
+        let mp: String = types::cat2(prefix, m.name.name.as_str());
+        let mut kept: Vec<ast::TraitImpl> = Vec::new();
+        for i in 0..m.trait_impls.len()
+            invariant 0 <= i && i <= m.trait_impls.len(),
+        {
+            if impls.has(impl_key(mp.as_str(), &m.trait_impls[i], ids, pr).as_str()) {
+                kept.push(m.trait_impls[i].clone());
+            }
+        }
+        m.trait_impls = kept;
+        let n: usize = m.mods.len();
+        for j in 0..n
+            invariant m.mods.len() == n,
+        {
+            without_new_mod(&mut m.mods[j], types::cat2(mp.as_str(), "::").as_str(), ids, pr, impls, f - 1);
+        }
     }
 
     #[summary("The attributes that are no #[uses]")]

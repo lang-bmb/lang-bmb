@@ -1,0 +1,175 @@
+#[summary("What an `impl` adds to a trait and to a type, and declarations that are alike")]
+mod m {
+    trait Counted {
+        #[effects(pure)]
+        fn count(self: &Self) -> i64;
+
+        #[effects(pure)]
+        fn once(self: &Self) -> i64 {
+            1
+        }
+
+        spec fn ready(self: &Self) -> bool;
+
+        #[effects(pure)]
+        fn twice(self: &Self) -> i64 {
+            4
+        }
+    }
+
+    trait Kept {
+        #[effects(pure)]
+        fn size(self: &Self) -> i64;
+    }
+
+    trait Marked {
+        spec fn marked(self: &Self) -> bool;
+    }
+
+    trait Shown {
+        spec fn shown(self: &Self) -> bool;
+    }
+
+    struct Holder { h: Right }
+
+    struct Item { a: i64 }
+
+    impl Counted for Item {
+        #[effects(pure)]
+        fn count(self: &Item) -> (r: i64)
+            ensures r == 7,
+        {
+            7
+        }
+
+        #[effects(pure)]
+        fn once(self: &Item) -> i64 {
+            9
+        }
+
+        spec fn ready(self: &Item) -> bool {
+            self.a > 0
+        }
+    }
+
+    impl Kept for Item {
+        #[effects(pure)]
+        fn size(self: &Item) -> i64 {
+            1
+        }
+    }
+
+    struct Left { a: i64 }
+
+    impl Counted for Left {
+        #[effects(pure)]
+        fn count(self: &Left) -> i64 {
+            1
+        }
+
+        spec fn ready(self: &Left) -> bool {
+            self.a > 5
+        }
+    }
+
+    struct Pair<T> { t: T }
+
+    impl<T> Counted for Pair<T> {
+        #[effects(pure)]
+        fn count(self: &Pair<T>) -> i64 {
+            2
+        }
+
+        spec fn ready(self: &Pair<T>) -> bool {
+            1 == 1
+        }
+    }
+
+    struct Renamed { b: bool }
+
+    impl Shown for Renamed {
+        spec fn shown(self: &Renamed) -> bool {
+            self.b
+        }
+    }
+
+    struct Right { a: i64 }
+
+    struct Tag { a: i64 }
+
+    impl Marked for Tag {
+        spec fn marked(self: &Tag) -> bool {
+            self.a > 1
+        }
+    }
+
+    #[effects(pure)]
+    fn any<T: Counted>(x: &T) -> i64
+        requires x.ready(),
+    {
+        3
+    }
+
+    #[effects(pure)]
+    fn any_marked<T: Marked>(x: &T) -> i64
+        requires x.marked(),
+    {
+        3
+    }
+
+    #[effects(pure)]
+    fn any_shown<T: Shown>(x: &T) -> i64
+        requires x.shown(),
+    {
+        3
+    }
+
+    #[effects(pure)]
+    fn bound<T: Kept>(x: &T) -> i64 {
+        3
+    }
+
+    #[effects(pure)]
+    fn held(x: &Holder) -> i64 {
+        3
+    }
+
+    #[effects(pure)]
+    fn item(x: &Item) -> i64
+        requires x.ready(),
+    {
+        3
+    }
+
+    #[effects(pure)]
+    fn item_more(x: &Item) -> (r: i64)
+        requires x.a > 1,
+        ensures r > 0,
+    {
+        3
+    }
+
+    #[effects(pure)]
+    fn pair(x: &Pair<Item>) -> i64
+        requires x.ready(),
+    {
+        3
+    }
+
+    #[effects(pure)]
+    fn side(x: &Right) -> i64 {
+        3
+    }
+
+    #[effects(pure)]
+    fn tag(x: &Tag) -> i64 {
+        3
+    }
+
+    #[effects(pure)]
+    fn tag_marked(x: &Tag) -> i64
+        requires x.marked(),
+    {
+        3
+    }
+}
