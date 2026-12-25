@@ -1128,6 +1128,10 @@
    "out": "bd9ff1357ad75056",
    "src": "602888977f9d5d0c"
   },
+  "tests/verify/fail/outside_params.bmb": {
+   "out": "69020b3b3c33acd2",
+   "src": "4ff86cce6553055c"
+  },
   "tests/verify/fail/owned_fields.bmb": {
    "out": "ffc834a7f7e0f6e8",
    "src": "2cbd9b42ff15271d"

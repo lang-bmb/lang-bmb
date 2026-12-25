@@ -472,6 +472,20 @@ mod encode_query {
         facts
     }
 
+    #[summary("The comparisons of the conjunction e appended to out, each with the parameter it is about (the walk of stage0 param_bounds)")]
+    #[effects(alloc)]
+    fn bounds_in(e: &encode_terms::Sexp, out: &mut Vec<encode_terms::Pair>, f: usize) -> ()
+        decreases f,
+    {
+        if f == 0 {
+            return;
+        }
+        match e {
+            encode_terms::Sexp::Atom(a) => {},
+            encode_terms::Sexp::List(xs) => { let h: String = head_of(xs.as_slice()); if h.as_str() == "and" { for i in 0..xs.len() invariant 0 <= i && i <= xs.len(), { bounds_in(&xs[i], out, f - 1); } } else if h.as_str() == "<=" { let text: String = encode_terms::print(e, 100000); match find(text.as_str(), "!p", 0) { None => {}, Some(at) => { let before: String = lexer::cut(text.as_str(), 0, at); let from: usize = match encode_decls::last_of(before.as_str(), "|") { None => 0, Some(bar) => bar.saturating_add(1), }; out.push(encode_terms::Pair { a: lexer::cut(before.as_str(), from, before.len()), b: text }); }, } } },
+        }
+    }
+
     #[summary("The reach-point query q (assertions) over the encoder's declarations decls as an exact bit-vector query (stage0 bv_reach over subproof::bit_vector_sat), when every integer constant it uses is asserted in an integer type's range and it names nothing else than constants. The range of a constant is its last assertion of the form `(and (<= lo x) (<= x hi))`")]
     #[effects(alloc)]
     fn bv_reach(decls: &str, q: &str, enc: &mut encode_spec::Enc, pg: &encode_spec::Prog) -> Option<encode_sub::SatQuery> {
@@ -1368,6 +1382,19 @@ mod encode_query {
         }
     }
 
+    #[summary("The bounds a definition's guard puts on its parameters (stage0 param_bounds): each comparison (b) with the name of the parameter (a). None of a recursive definition, which need not have a meaning outside its types")]
+    #[effects(alloc)]
+    fn param_bounds(p: &encode_spec::AxiomParts) -> Vec<encode_terms::Pair> {
+        let mut out: Vec<encode_terms::Pair> = Vec::new();
+        if !p.recursive {
+            match encode_terms::parse(p.guard.as_str()) {
+                None => {},
+                Some(e) => bounds_in(&e, &mut out, 100000),
+            }
+        }
+        out
+    }
+
     #[summary("The terms of every `:pattern (..)` in text (stage0 pattern_terms): from the parenthesis to the one that closes it, bars and strings not read")]
     #[effects(alloc)]
     fn pattern_terms(text: &str) -> Vec<String> {
@@ -1873,16 +1900,22 @@ mod encode_query {
         Some(types::cat2(lexer::cut(orig.as_str(), 1, orig.len() - 1).as_str(), lexer::cut(tok, d, tok.len()).as_str()))
     }
 
-    #[summary("The ground-instance retry of query q (the retry_script closure of stage0 verify_pass): the instances of the definition's revealed definitions three levels deep with their struct facts, over the prefix, the declarations they need and the local declarations. None without instances")]
+    #[summary("The ground-instance retry of query q over the definitions parts (the ground closure of stage0 verify_pass): their instances three levels deep with their struct facts, over the prefix, the declarations they need and the local declarations. None without instances")]
     #[effects(alloc)]
-    fn retry_script(cx: &Ctx, decls: &str, pg: &encode_spec::Prog, q: &str) -> Option<Retry> {
-        let gi: Instances = ground_instances(cx.parts.as_slice(), q, 3);
+    fn retry_over(cx: &Ctx, parts: &[encode_spec::AxiomParts], decls: &str, pg: &encode_spec::Prog, q: &str) -> Option<Retry> {
+        let gi: Instances = ground_instances(parts, q, 3);
         let inst: String = types::cat2(gi.text.as_str(), encode_spec::struct_facts(pg, gi.text.as_str()).as_str());
         if inst.len() == 0 {
             return None;
         }
         let used: String = needed_decls(cx.sds.as_slice(), cx.dts.as_slice(), types::cat4(decls, "\n", inst.as_str(), q).as_str());
         Some(Retry { head: types::cat3(cx.prefix.as_str(), used.as_str(), decls), inst: inst, complete: gi.complete })
+    }
+
+    #[summary("The ground-instance retry of query q (the retry_script closure of stage0 verify_pass): retry_over the definition's revealed definitions")]
+    #[effects(alloc)]
+    fn retry_script(cx: &Ctx, decls: &str, pg: &encode_spec::Prog, q: &str) -> Option<Retry> {
+        retry_over(cx, cx.parts.as_slice(), decls, pg, q)
     }
 
     #[summary("The definitions definition def at path reveals, each by what marks it in a text with its text from encode_spec::axiom, and their parts (the axioms of stage0 verify_pass and of the satisfiability checks)")]

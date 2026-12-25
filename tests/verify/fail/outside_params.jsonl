@@ -1,0 +1,14 @@
+{"code":"E0802","severity":"error","message":"postcondition `sum` may not hold in `out::both`; counterexample: n = 18446744073709551615; the failure rests on `out::sum` applied outside the type of its parameter `a: usize` and on `out::sum` applied outside the type of its parameter `b: usize`, where its value is unknown: state the bounds of what is passed","file":"fail/outside_params.bmb","line":11,"col":17,"end_line":11,"end_col":34}
+{"code":"E0802","severity":"error","message":"postcondition `pieces` may not hold in `out::carry`; counterexample: x = [235, 204, 204, 204, ..] (len 6148914691236517208), u = [] (len 0), t = [] (len 0), n = 6148914691236517207; the failure rests on `out::at` applied outside the type of its parameter `o: usize`, where its value is unknown: state the bounds of what is passed","file":"fail/outside_params.bmb","line":17,"col":17,"end_line":17,"end_col":32}
+{"code":"E0802","severity":"error","message":"postcondition `some` may not hold in `out::field`; counterexample: s = St { a: 4294967295, b: 0 }; the failure rests on `out::some` applied outside the type of its parameter `s: out::St`, where its value is unknown: state the bounds of what is passed","file":"fail/outside_params.bmb","line":28,"col":17,"end_line":28,"end_col":30}
+{"code":"E0802","severity":"error","message":"postcondition `under` may not hold in `out::near`; counterexample: n = 5","file":"fail/outside_params.bmb","line":48,"col":17,"end_line":48,"end_col":29}
+{"code":"E0811","severity":"error","message":"postcondition `n == 0 || halves(n - 2) == 7` may not hold in `out::recursive`: solver could not decide (a model exists for the instantiated definitions only); unconfirmed counterexample: n = 1","file":"fail/outside_params.bmb","line":58,"col":17,"end_line":58,"end_col":45,"obligation":"E0802"}
+{"code":"E0802","severity":"error","message":"postcondition `under` may not hold in `out::wide`; counterexample: n = 9223372036854775808","file":"fail/outside_params.bmb","line":79,"col":17,"end_line":79,"end_col":29}
+{"def":"out::both","status":"failed","obligations":1,"failed":1,"rlimit":590,"rlimit_max":590}
+{"def":"out::carry","status":"failed","obligations":1,"failed":1,"rlimit":609476,"rlimit_max":500484}
+{"def":"out::carry_bounded","status":"verified","obligations":1,"failed":0,"rlimit":6979,"rlimit_max":6979}
+{"def":"out::field","status":"failed","obligations":1,"failed":1,"rlimit":859,"rlimit_max":859}
+{"def":"out::halves","status":"verified","obligations":1,"failed":0,"rlimit":482,"rlimit_max":482}
+{"def":"out::near","status":"failed","obligations":1,"failed":1,"rlimit":510,"rlimit_max":510}
+{"def":"out::recursive","status":"failed","obligations":1,"failed":1,"rlimit":5504438,"rlimit_max":5000147}
+{"def":"out::wide","status":"failed","obligations":1,"failed":1,"rlimit":467,"rlimit_max":467}

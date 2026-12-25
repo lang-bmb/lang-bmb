@@ -316,8 +316,8 @@
         "selfhost/examples.bmb"
       ],
       "pin": {
-        "stage0": "25d198ee7bd7ec55c7120ce4af9f8e9333cf162593b3b39a3bc242b65a9bb536",
-        "port": "b925317f295a3216bdd2b8fef84a99bac684e5afc15f40c4c708f748d04ac5af"
+        "stage0": "ed17abd7cf08be73a5279a0d02f3f592c795f47991304f94baf16a4dff1aad89",
+        "port": "c5b821320e35dcc643e3f2665d9be97bea69a624de4b058f732cb05b6691a0fe"
       },
       "ledger": {
         "session_tokens": null,

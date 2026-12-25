@@ -1,0 +1,81 @@
+#[summary("Counterexamples that rest on a spec fn applied outside the types of its parameters, where its value is unknown: the message names the parameter. `near`, `recursive` and `wide` fail for other reasons, or for a recursive one, and get no such note")]
+mod out {
+    struct St { a: u32, b: u32 }
+
+    spec fn at(b: u8, t: &[u8], o: usize) -> bool {
+        b < 200 ==> o < t.len() && t[o] == b
+    }
+
+    #[uses(sum)]
+    proof fn both(n: usize)
+        ensures sum(2 * n, n + 1),
+    {}
+
+    #[uses(at, kept, pieces)]
+    proof fn carry(x: &[u8], u: &[u8], t: &[u8], n: usize)
+        requires pieces(x, u, n), kept(t, u),
+        ensures pieces(x, t, n),
+    {}
+
+    #[uses(at, kept, pieces)]
+    proof fn carry_bounded(x: &[u8], u: &[u8], t: &[u8], n: usize)
+        requires x.len() <= 1000000, pieces(x, u, n), kept(t, u),
+        ensures pieces(x, t, n),
+    {}
+
+    #[uses(some, step)]
+    proof fn field(s: St)
+        ensures some(step(s)),
+    {}
+
+    spec fn halves(n: usize) -> usize
+        decreases n,
+    {
+        if n == 0 {
+            0
+        } else {
+            halves(n / 2) + 1
+        }
+    }
+
+    spec fn kept(t: &[u8], u: &[u8]) -> bool {
+        u.len() <= t.len() && (forall|k: usize| k < u.len() ==> #[trigger] t[k] == u[k])
+    }
+
+    #[uses(under)]
+    proof fn near(n: usize)
+        requires n < 100,
+        ensures under(2 * n),
+    {}
+
+    spec fn pieces(x: &[u8], t: &[u8], n: usize) -> bool {
+        n <= x.len() && (forall|i: usize| i < n ==> at(#[trigger] x[i], t, 3 * i))
+    }
+
+    #[uses(halves)]
+    proof fn recursive(n: usize)
+        requires n < 2,
+        ensures n == 0 || halves(n - 2) == 7,
+    {}
+
+    spec fn some(s: St) -> bool {
+        s.a + s.b >= 0
+    }
+
+    spec fn step(s: St) -> St {
+        St { a: s.a + 1, b: s.b }
+    }
+
+    spec fn sum(a: usize, b: usize) -> bool {
+        a + b >= a
+    }
+
+    spec fn under(o: usize) -> bool {
+        o < 10
+    }
+
+    #[uses(under)]
+    proof fn wide(n: usize)
+        ensures under(2 * n),
+    {}
+}

@@ -494,6 +494,7 @@ tests/verify/fail/methods.bmb
 tests/verify/fail/mut_match.bmb
 tests/verify/fail/nested_vecs.bmb
 tests/verify/fail/nonlinear.bmb
+tests/verify/fail/outside_params.bmb
 tests/verify/fail/owned_fields.bmb
 tests/verify/fail/proofs.bmb
 tests/verify/fail/ranges.bmb

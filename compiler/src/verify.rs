@@ -10765,8 +10765,8 @@ fn verify_pass(
                 .map(|_| ProofCache::key(&format!("{base}\n{q}")));
             // The ground-instance retry of an obligation: the same text
             // whether it runs or comes from the proof cache.
-            let retry_script = |q: &str| {
-                let (inst, complete) = ground_instances(&axiom_parts, q, 3);
+            let ground = |parts: &[AxiomParts], q: &str| {
+                let (inst, complete) = ground_instances(parts, q, 3);
                 let inst = format!("{inst}{}", prog.struct_facts(&inst));
                 if inst.is_empty() {
                     return None;
@@ -10774,6 +10774,7 @@ fn verify_pass(
                 let used = needed_decls(&spec_decls, &dts, &format!("{decls}\n{inst}{q}"));
                 Some((format!("{prefix}{used}{decls}"), inst, complete))
             };
+            let retry_script = |q: &str| ground(&axiom_parts, q);
             // Bit operations abstracted (ADR-0048 §4): their range facts
             // decide most obligations, and the solver does not bit-blast a
             // definition it does not need. It is tried first; proved there is
@@ -11222,6 +11223,9 @@ fn verify_pass(
                                 }
                             } else if !cex.is_empty() {
                                 msg.push_str(&format!("; counterexample: {cex}"));
+                            }
+                            if !cex.is_empty() && !bounded_found && !refining {
+                                msg.push_str(&outside(sol, &axiom_parts, &q, ground, &prog));
                             }
                             if bounded_found {
                                 msg.push_str(&format!(
@@ -11745,6 +11749,110 @@ struct AxiomParts {
     /// A recursive definition is instantiated at applications outside
     /// quantifiers only (ADR-0075).
     recursive: bool,
+}
+
+/// The bounds a definition's guard puts on its parameters, each a comparison
+/// with the name of the parameter. None of a recursive definition, which
+/// need not have a meaning outside its types.
+fn param_bounds(p: &AxiomParts) -> Vec<(String, String)> {
+    fn walk(e: &smt::Sexp, out: &mut Vec<(String, String)>) {
+        let smt::Sexp::List(xs) = e else { return };
+        let text = smt::print(e);
+        match &xs[0] {
+            smt::Sexp::Atom(a) if a == "and" => xs.iter().for_each(|x| walk(x, out)),
+            smt::Sexp::Atom(a) if a == "<=" => {
+                if let Some((name, _)) = text.split_once("!p") {
+                    out.push((name.rsplit('|').next().unwrap().to_string(), text));
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(e) = smt::parse(&p.guard).filter(|_| !p.recursive) {
+        walk(&e, &mut out);
+    }
+    out
+}
+
+/// What a counterexample does not show by its inputs: outside the type of a
+/// parameter nothing is known of a spec fn. When the obligation `q` is
+/// proved once the bounds of some parameters are dropped from the
+/// definitions, so that these hold for every integer, the failure rests on
+/// an application out there. The text names a least set of such parameters;
+/// it is empty when there is none.
+fn outside(
+    sol: &mut Solver,
+    parts: &[AxiomParts],
+    q: &str,
+    ground: impl Fn(&[AxiomParts], &str) -> Option<(String, String, bool)>,
+    prog: &Prog,
+) -> String {
+    let owner = |p: &AxiomParts| {
+        p.sym
+            .trim_matches('|')
+            .split('.')
+            .next()
+            .unwrap()
+            .to_string()
+    };
+    // Each definition's function and its bounds.
+    let of: Vec<_> = parts.iter().map(|p| (owner(p), param_bounds(p))).collect();
+    let mut proves = |open: &[(String, String)]| {
+        let mut parts = parts.to_vec();
+        for (p, (f, bounds)) in parts.iter_mut().zip(&of) {
+            let dropped = |n: &String| open.iter().any(|(g, x)| g == f && x == n);
+            if bounds.iter().any(|(n, _)| dropped(n)) {
+                let kept = bounds.iter().filter(|(n, _)| !dropped(n));
+                p.guard = and(&kept.map(|(_, b)| b.clone()).collect::<Vec<_>>());
+            }
+        }
+        ground(&parts, q).is_some_and(|(head, inst, _)| {
+            let a = sol
+                .run("(reset)")
+                .and_then(|_| sol.run(&format!("{head}\n{}\n{inst}{q}", probe_limit())))
+                .and_then(|_| sol.check_sat());
+            matches!(a, Ok(Answer::Unsat))
+        })
+    };
+    let mut open: Vec<(String, String)> = Vec::new();
+    for (f, bounds) in &of {
+        for (n, _) in bounds {
+            if !open.contains(&(f.clone(), n.clone())) {
+                open.push((f.clone(), n.clone()));
+            }
+        }
+    }
+    if open.is_empty() || !proves(&open) {
+        return String::new();
+    }
+    for x in open.clone() {
+        let less: Vec<_> = open.iter().filter(|y| **y != x).cloned().collect();
+        if !less.is_empty() && proves(&less) {
+            open = less;
+        }
+    }
+    let each: Vec<String> = open
+        .iter()
+        .map(|(f, x)| {
+            let named = prog
+                .defs
+                .get(f)
+                .zip(prog.t.fns.get(f))
+                .and_then(|(d, sig)| {
+                    let i = d.f.params.iter().position(|p| p.name.name == *x)?;
+                    Some(crate::check::ty_str(&sig.params[i]))
+                });
+            format!(
+                "`{f}` applied outside the type of its parameter `{x}: {}`",
+                named.unwrap_or_default()
+            )
+        })
+        .collect();
+    format!(
+        "; the failure rests on {}, where its value is unknown: state the bounds of what is passed",
+        each.join(" and on ")
+    )
 }
 
 /// Instances of the definitions for the applications occurring in `text`, to
