@@ -235,6 +235,16 @@
    "kind": "result changed",
    "name": "tests/verify/pass/key_const.bmb",
    "reason": "The identity of a definition that names a const now holds the const's type beside its value (`(200: u64)`): `bmb hash` alone changes, once; what is accepted, the diagnostics and the normal form are the same. The keys of proofs and code are made of that text, and without the type a proof and code were reused after the type changed."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/check/err/fn_bound_types.bmb",
+   "reason": "A `&mut` parameter of a spec fn (E0402) had no fix; it now says to take the value or `&T`, as the same mistake in a `proof fn` (E0257) already did. The code, the text and the place are the same, and so is what is accepted."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/check/err/places.bmb",
+   "reason": "A `&mut` parameter of a spec fn (E0402) had no fix; it now says to take the value or `&T`, as the same mistake in a `proof fn` (E0257) already did. The code, the text and the place are the same, and so is what is accepted."
   }
  ],
  "programs": {
@@ -331,7 +341,7 @@
    "src": "7dce6e6e0f383267"
   },
   "tests/check/err/fn_bound_types.bmb": {
-   "out": "943080cdbf965c0d",
+   "out": "bf0874f87e011fa2",
    "src": "12f7a887ffd8b960"
   },
   "tests/check/err/fn_values.bmb": {
@@ -411,7 +421,7 @@
    "src": "e1d3490baec6a757"
   },
   "tests/check/err/places.bmb": {
-   "out": "ffc898da88c0561b",
+   "out": "05433f44836bea87",
    "src": "48d50605711c6707"
   },
   "tests/check/err/proofs.bmb": {

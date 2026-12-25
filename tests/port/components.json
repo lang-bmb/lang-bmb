@@ -181,8 +181,8 @@
         "selfhost/escape.bmb"
       ],
       "pin": {
-        "stage0": "76ed9448180456d996b7cc1512df4b49b228747918fb9feab4a0f6f4274c9bba",
-        "port": "0d0550eaedac99c2622ecdd8255f652952544108d4e039c4d01cfe380c03e962"
+        "stage0": "597fde9801636685913bff120306952eae9c07b618568f0ba8f8b3a76638964c",
+        "port": "527a3bf105eaf9502c0d4eda545701c6eb52879530fbccc2fa5453d697b66a7e"
       },
       "ledger": {
         "session_tokens": null,

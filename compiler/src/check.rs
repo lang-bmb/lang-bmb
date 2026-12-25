@@ -5301,18 +5301,16 @@ impl<'a> Checker<'a> {
     /// A `&mut` parameter of a spec fn (E0402) or a proof fn (E0257: ghost
     /// code changes no state, ADR-0062 §1).
     fn ghost_mut_param(&mut self, span: Span, kind: FnKind) {
-        if kind == FnKind::Proof {
-            self.diags.push(
-                Diag::new(
-                    "E0257",
-                    span,
-                    "a `proof fn` parameter cannot be `&mut`: ghost code changes no executable state",
-                )
-                .fix("take the value or `&T`", None),
-            );
+        let (code, what) = if kind == FnKind::Proof {
+            (
+                "E0257",
+                "a `proof fn` parameter cannot be `&mut`: ghost code changes no executable state",
+            )
         } else {
-            self.err("E0402", span, "spec function parameters cannot be `&mut`");
-        }
+            ("E0402", "spec function parameters cannot be `&mut`")
+        };
+        self.diags
+            .push(Diag::new(code, span, what).fix("take the value or `&T`", None));
     }
 
     /// E0257: ghost code (ADR-0062 §1) reads executable state and never

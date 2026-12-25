@@ -2641,7 +2641,7 @@ mod body {
             if is_proof(kind) {
                 self.c.help("E0257", span, "a `proof fn` parameter cannot be `&mut`: ghost code changes no executable state", "take the value or `&T`");
             } else {
-                self.c.err("E0402", span, "spec function parameters cannot be `&mut`");
+                self.c.help("E0402", span, "spec function parameters cannot be `&mut`", "take the value or `&T`");
             }
         }
 
