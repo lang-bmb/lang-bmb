@@ -498,7 +498,7 @@ pub fn lint_sources_selected(
     );
     let mut callers: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
     for e in model.edges.iter().filter(|e| e.kind == "calls") {
-        if defs.contains_key(&e.from) && (inner(&e.to) || !inner(&e.from)) {
+        if defs.contains_key(&e.from) {
             callers
                 .entry(e.to.as_str())
                 .or_default()
@@ -569,7 +569,7 @@ pub fn lint_sources_selected(
             continue;
         }
         let text = &files[f.span.file as usize].1;
-        plan.push((path, sites(f, text)));
+        plan.push((path, sites(f, text, &fe.tables)));
     }
     // Round-robin over definitions so the cap spreads across them.
     let mut order: Vec<(usize, usize)> = Vec::new();
@@ -593,7 +593,7 @@ pub fn lint_sources_selected(
         apply_site(
             find_mut(&mut prog, f.span).expect("definition exists"),
             text,
-            k,
+            ss[k].k,
         );
         let only: BTreeSet<String> = [(*path).clone()].into();
         let mut diags = Diags::default();
@@ -722,6 +722,8 @@ struct Site {
     /// The text shown before and after the change.
     before: String,
     after: String,
+    /// Its number among the sites of the body (`apply_site`).
+    k: usize,
 }
 
 /// The mutated operator of a binary node, if it has one. `*` becomes `+`
@@ -789,6 +791,7 @@ fn sites_of(e: &Expr, parent: Option<Span>, text: &str) -> Vec<Site> {
                 span: e.span,
                 before: squash(src),
                 after: squash(&format!("{}{i} {} 1{}", &src[..a], op.symbol(), &src[b..])),
+                k: 0,
             })
             .collect();
     }
@@ -835,6 +838,7 @@ fn site_of(e: &Expr, parent: Option<Span>, text: &str) -> Option<Site> {
         span: e.span,
         before,
         after,
+        k: 0,
     })
 }
 
@@ -984,12 +988,22 @@ fn walk_expr(e: &mut Expr, parent: Option<Span>, f: &mut dyn FnMut(&mut Expr, Op
     }
 }
 
-/// The mutation sites of `f`'s body, in visiting order.
-fn sites(f: &FnDef, text: &str) -> Vec<Site> {
+/// The mutation sites of `f`'s body, in visiting order. `/` on `f64` is
+/// none: `%` is not defined there.
+fn sites(f: &FnDef, text: &str, t: &crate::verify::Tables) -> Vec<Site> {
     let mut body = f.body.clone();
     let mut out = Vec::new();
+    let mut k = 0;
     walk_block(&mut body, &mut |e, parent| {
-        out.extend(sites_of(e, parent, text));
+        let ty = t.types.get(&(e.span.file, e.span.lo, e.span.hi));
+        let no_rem =
+            matches!(e.kind, ExprKind::Binary(BinOp::Div, ..)) && ty == Some(&TypeKind::F64);
+        for s in sites_of(e, parent, text) {
+            if !no_rem {
+                out.push(Site { k, ..s });
+            }
+            k += 1;
+        }
     });
     out
 }
@@ -1194,7 +1208,7 @@ pub fn mutate_sources(files: &[(String, String)], defs: &[String]) -> Result<Vec
         };
         let text = &files[f.span.file as usize].1;
         let unit = unit.split("::").next().unwrap_or_default().to_string();
-        let ss = sites(f, text);
+        let ss = sites(f, text, &fe.tables);
         for (k, s) in ss.iter().enumerate() {
             // The change is made in the program as parsed, whose normal
             // form the text is: `f` is of the resolved program, where a
@@ -1229,7 +1243,7 @@ pub fn mutate_sources(files: &[(String, String)], defs: &[String]) -> Result<Vec
                 apply_site(
                     find_mut(&mut prog, f.span).expect("definition exists"),
                     text,
-                    k,
+                    s.k,
                 );
             }
             let mut units = crate::fmt::format_units(&prog);

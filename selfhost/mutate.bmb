@@ -10,7 +10,7 @@ mod mutate {
     struct Mutants { ok: bool, text: String, rows: Vec<Mutant>, trap: bool }
 
     #[summary("One single-node change to an executable body (stage0 Site): the changed node, and the text shown before and after the change")]
-    struct Site { span: source::Span, before: String, after: String }
+    struct Site { span: source::Span, before: String, after: String, k: usize, div: bool }
 
     #[summary("State of one walk over a body, by mode. 0 collects: sites gets every site in visiting order. 1 applies: the k-th site is made in the tree and done is set. 2 applies by position: the k-th site of the node at at is made and done is set, and with put the name at the position of value is first replaced by value (a constant read there, written as its value). 3 finds the value of the constant read that holds the node at at: it is kept in value and found is set. 4 takes the array or data value at at: the node becomes the name in value, value the value that was there, and found is set. i counts the sites passed, bad is set where stage0 would stop")]
     struct Walk { sites: Vec<Site>, mode: u8, k: usize, i: usize, done: bool, bad: bool, at: source::Span, put: bool, value: ast::Expr, found: bool }
@@ -545,16 +545,24 @@ mod mutate {
         }
     }
 
-    #[summary("The mutation sites of the body of d, in visiting order (stage0 sites). bad is set where stage0 would stop")]
+    #[summary("The mutation sites of the body of d, in visiting order (stage0 sites), each with its number there. `/` on f64 is none: `%` is not defined there. bad is set where stage0 would stop")]
     #[effects(alloc)]
-    fn sites(d: &ast::FnDef, text: &str, bad: &mut bool) -> Vec<Site> {
+    fn sites(d: &ast::FnDef, text: &str, b: &body::Body, bad: &mut bool) -> Vec<Site> {
         let mut body: ast::Block = d.body.clone();
         let mut w: Walk = Walk { sites: Vec::new(), mode: 0, k: 0, i: 0, done: false, bad: false, at: source::Span { file: 0, lo: 0, hi: 0 }, put: false, value: nothing(), found: false };
         walk_block(&mut body, text, &mut w, 1000000000);
         if w.bad {
             *bad = true;
         }
-        w.sites
+        let mut out: Vec<Site> = Vec::new();
+        for i in 0..w.sites.len()
+            invariant 0 <= i && i <= w.sites.len(),
+        {
+            if !(w.sites[i].div && types::same(&b.type_at(w.sites[i].span), &ast::TypeKind::F64)) {
+                out.push(w.sites[i].clone());
+            }
+        }
+        out
     }
 
     #[summary("The sites at node e, described against the text of its file, in the order mutate numbers them (stage0 sites_of and site_of). parent is the position of the enclosing operator node when e is an operand, shown as context for a changed literal. An index node has two, `a[i + 1]` then `a[i - 1]`, unless it is a subslice `a[lo..hi]` or its index lies outside it; a literal past the largest that can be counted up in every integer type (i64::MAX - 1) has none")]
@@ -568,16 +576,16 @@ mod mutate {
             ast::ExprKind::ByteStr(_) => {},
             ast::ExprKind::StrLit(_) => {},
             ast::ExprKind::CharLit(_) => {},
-            ast::ExprKind::Bool(flag) => { if *flag { out.push(Site { span: e.span, before: String::from("true"), after: String::from("false") }); } else { out.push(Site { span: e.span, before: String::from("false"), after: String::from("true") }); } },
+            ast::ExprKind::Bool(flag) => { if *flag { out.push(Site { span: e.span, before: String::from("true"), after: String::from("false"), k: 0, div: false }); } else { out.push(Site { span: e.span, before: String::from("false"), after: String::from("true"), k: 0, div: false }); } },
             ast::ExprKind::Unit => {},
             ast::ExprKind::Var(_) => {},
             ast::ExprKind::Call(_) => {},
             ast::ExprKind::Method(_) => {},
-            ast::ExprKind::Index(base, index) => { if !(ast::tag(&index.kind) == 33 || index.span.lo < e.span.lo || e.span.hi < index.span.hi) { let src: String = part(text, e.span.lo as usize, e.span.hi as usize, bad); if index.span.hi < e.span.lo { *bad = true; } else { let a: usize = (index.span.lo - e.span.lo) as usize; let b: usize = (index.span.hi - e.span.lo) as usize; let i: String = part(src.as_str(), a, b, bad); let head: String = part(src.as_str(), 0, a, bad); let tail: String = part(src.as_str(), b, src.len(), bad); out.push(Site { span: e.span, before: squash(src.as_str()), after: squash(types::cat4(head.as_str(), i.as_str(), " + 1", tail.as_str()).as_str()) }); out.push(Site { span: e.span, before: squash(src.as_str()), after: squash(types::cat4(head.as_str(), i.as_str(), " - 1", tail.as_str()).as_str()) }); } } },
+            ast::ExprKind::Index(base, index) => { if !(ast::tag(&index.kind) == 33 || index.span.lo < e.span.lo || e.span.hi < index.span.hi) { let src: String = part(text, e.span.lo as usize, e.span.hi as usize, bad); if index.span.hi < e.span.lo { *bad = true; } else { let a: usize = (index.span.lo - e.span.lo) as usize; let b: usize = (index.span.hi - e.span.lo) as usize; let i: String = part(src.as_str(), a, b, bad); let head: String = part(src.as_str(), 0, a, bad); let tail: String = part(src.as_str(), b, src.len(), bad); out.push(Site { span: e.span, before: squash(src.as_str()), after: squash(types::cat4(head.as_str(), i.as_str(), " + 1", tail.as_str()).as_str()), k: 0, div: false }); out.push(Site { span: e.span, before: squash(src.as_str()), after: squash(types::cat4(head.as_str(), i.as_str(), " - 1", tail.as_str()).as_str()), k: 0, div: false }); } } },
             ast::ExprKind::Unary(_, _) => {},
-            ast::ExprKind::Binary(op, l, r) => { match swap_op(op) { None => {}, Some(new) => { let sym: String = symbol(op); let new_sym: String = symbol(&new); let mut at: Option<usize> = None; if l.span.hi <= r.span.lo { let between: String = part(text, l.span.hi as usize, r.span.lo as usize, bad); at = std::str::find(between.as_str(), sym.as_str()); } let inside: bool = e.span.lo <= l.span.hi && r.span.hi <= e.span.hi; match at { None => out.push(Site { span: e.span, before: sym, after: new_sym }), Some(k) => { if inside && k < 4294967295 - l.span.hi as usize && sym.len() < 8 { let lo: u32 = l.span.hi + k as u32; if lo < 4294967295 - 8 { out.push(splice(text, e.span, lo, lo + sym.len() as u32, new_sym.as_str(), e.span, bad)); } else { *bad = true; } } else if inside { *bad = true; } else { out.push(Site { span: e.span, before: sym, after: new_sym }); } }, } }, } },
+            ast::ExprKind::Binary(op, l, r) => { match swap_op(op) { None => {}, Some(new) => { let sym: String = symbol(op); let new_sym: String = symbol(&new); let mut at: Option<usize> = None; if l.span.hi <= r.span.lo { let between: String = part(text, l.span.hi as usize, r.span.lo as usize, bad); at = std::str::find(between.as_str(), sym.as_str()); } let inside: bool = e.span.lo <= l.span.hi && r.span.hi <= e.span.hi; match at { None => out.push(Site { span: e.span, before: sym, after: new_sym, k: 0, div: false }), Some(k) => { if inside && k < 4294967295 - l.span.hi as usize && sym.len() < 8 { let lo: u32 = l.span.hi + k as u32; if lo < 4294967295 - 8 { out.push(splice(text, e.span, lo, lo + sym.len() as u32, new_sym.as_str(), e.span, bad)); } else { *bad = true; } } else if inside { *bad = true; } else { out.push(Site { span: e.span, before: sym, after: new_sym, k: 0, div: false }); } }, } }, } let n: usize = out.len(); if n > 0 && symbol(op) == "/" { out[n - 1].div = true; } },
             ast::ExprKind::Ref(_, _) => {},
-            ast::ExprKind::If(ife) => { let shown: String = squash(part(text, ife.cond.span.lo as usize, ife.cond.span.hi as usize, bad).as_str()); out.push(Site { span: e.span, before: shown.clone(), after: types::cat3("!(", shown.as_str(), ")") }); },
+            ast::ExprKind::If(ife) => { let shown: String = squash(part(text, ife.cond.span.lo as usize, ife.cond.span.hi as usize, bad).as_str()); out.push(Site { span: e.span, before: shown.clone(), after: types::cat3("!(", shown.as_str(), ")"), k: 0, div: false }); },
             ast::ExprKind::Block(_) => {},
             ast::ExprKind::Array(_) => {},
             ast::ExprKind::Repeat(_) => {},
@@ -637,7 +645,7 @@ mod mutate {
                 None => table[at].unit.clone(),
                 Some(cut) => lexer::cut(table[at].unit.as_str(), 0, cut),
             };
-            let ss: Vec<Site> = sites(&table[at].d, files[file].text.as_str(), &mut bad);
+            let ss: Vec<Site> = sites(&table[at].d, files[file].text.as_str(), &fe.ck.b, &mut bad);
             if bad {
                 return Mutants { ok: true, text: String::new(), rows: rows, trap: true };
             }
@@ -664,7 +672,7 @@ mod mutate {
                 }
                 if !made {
                     prog = fe.ck.program.clone();
-                    let mut whole: Edit = change(def, 2, k);
+                    let mut whole: Edit = change(def, 2, ss[k].k);
                     if !edit(&mut prog, &mut whole, files[file].text.as_str()) {
                         return Mutants { ok: true, text: String::new(), rows: rows, trap: true };
                     }
@@ -691,13 +699,13 @@ mod mutate {
         let c: String = part(text, ctx.lo as usize, ctx.hi as usize, bad);
         if lo < ctx.lo || hi < ctx.lo {
             *bad = true;
-            return Site { span: at, before: String::new(), after: String::new() };
+            return Site { span: at, before: String::new(), after: String::new(), k: 0, div: false };
         }
         let a: usize = (lo - ctx.lo) as usize;
         let b: usize = (hi - ctx.lo) as usize;
         let head: String = part(c.as_str(), 0, a, bad);
         let tail: String = part(c.as_str(), b, c.len(), bad);
-        Site { span: at, before: squash(c.as_str()), after: squash(types::cat3(head.as_str(), new, tail.as_str()).as_str()) }
+        Site { span: at, before: squash(c.as_str()), after: squash(types::cat3(head.as_str(), new, tail.as_str()).as_str()), k: 0, div: false }
     }
 
     #[summary("Text with each run of white space as one space and none at its ends (stage0 squash)")]
@@ -793,7 +801,11 @@ mod mutate {
                 w.done = true;
             }
         } else {
-            ast::append::<Site>(&mut w.sites, ss);
+            for s in 0..n
+                invariant 0 <= s && s <= n && n == ss.len(),
+            {
+                w.sites.push(Site { span: ss[s].span, before: ss[s].before.clone(), after: ss[s].after.clone(), k: w.i.saturating_add(s), div: ss[s].div });
+            }
         }
         w.i = w.i.saturating_add(n);
     }

@@ -813,6 +813,22 @@ pub fn exprs_mut(p: &mut Program, f: &mut dyn FnMut(&mut Expr)) {
     }
 }
 
+/// A call's type arguments all on its last segment: `T::<A>::f::<B>` as
+/// `T::f::<A, B>`, how the function of a generic `impl` is called when it is
+/// a free one.
+pub fn flat_targs(e: &mut Expr) {
+    if let ExprKind::Call { path, targs, .. } = &mut e.kind
+        && !targs.is_empty()
+    {
+        let args = std::mem::take(targs).into_iter().flat_map(|t| t.args);
+        *targs = vec![TArgs {
+            seg: path.len() - 1,
+            args: args.collect(),
+            span: e.span,
+        }];
+    }
+}
+
 /// Every expression of every `const`'s initializer (ADR-0052).
 pub fn const_exprs_mut(p: &mut Program, f: &mut dyn FnMut(&mut Expr)) {
     fn module(m: &mut Mod, f: &mut dyn FnMut(&mut Expr)) {

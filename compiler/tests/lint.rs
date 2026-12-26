@@ -2158,3 +2158,90 @@ fn functions_of_impls_are_mutated() {
     let (ok, out) = mutate("p::Q::n");
     assert!(!ok && out.contains("not an executable function"), "{out}");
 }
+
+/// A postcondition that only a method's proof uses is used.
+#[test]
+fn callers_in_impls_count() {
+    let src = |own: &str| {
+        format!(
+            r#"#[summary("callers")]
+mod c {{
+    struct Z {{ v: i64 }}
+
+    impl Z {{
+        #[effects(pure)]
+        fn k(self: &Z) -> (r: i64)
+            ensures r < 201,
+        {{
+            {own}
+        }}
+    }}
+
+    #[effects(pure)]
+    fn low(x: i64) -> (r: i64)
+        requires x >= 0, x < 100,
+        ensures r < 200,
+    {{
+        x + 1
+    }}
+
+    #[effects(pure)]
+    fn other() -> i64 {{
+        low(5)
+    }}
+}}
+"#
+        )
+    };
+    let codes = |own: &str| {
+        let args = ["lint", "--select", "W0903"];
+        let (_, out) = cli::run(&args, &one("c.bmb", &src(own)));
+        (rows(&out).iter())
+            .filter(|d| d.get("code").is_some())
+            .map(|d| s(d, "message").to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(codes("low(3) + 1"), Vec::<String>::new());
+    // Not used by either caller: both are counted.
+    let got = codes("low(3) * 0 + 1");
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(
+        got[0].contains("`r < 200`") && got[0].contains("2 callers"),
+        "{got:?}"
+    );
+}
+
+/// `/` on `f64` has no `%`: it is no mutation site, and the sites after it
+/// keep their places.
+#[test]
+fn division_of_floats_is_not_mutated() {
+    let src = r#"#[summary("floats")]
+mod h {
+    #[effects(pure)]
+    fn half(x: f64, n: i64) -> (r: i64)
+        requires n >= 0, n < 100,
+        ensures true,
+    {
+        let y: f64 = x / 2.0 + 1.0;
+        n / 3 + 1
+    }
+}
+"#;
+    let input = one("h.bmb", src);
+    let (ok, out) = cli::run(&["mutate", "--def", "h::half"], &input);
+    assert!(ok, "{out}");
+    let mut ms = rows(&out);
+    ms.pop();
+    let after: Vec<&str> = ms.iter().map(|m| s(m, "after")).collect();
+    assert_eq!(
+        after,
+        ["x / 2.0 - 1.0", "n / 3 - 1", "n % 3", "n / 4", "n / 3 + 2"]
+    );
+    for m in &ms {
+        let (ok, diags) = cli::run(&["check"], &one("h.bmb", s(m, "text")));
+        assert!(ok, "{diags}");
+        assert!(s(m, "text").contains(s(m, "after")), "{}", s(m, "text"));
+    }
+    let out = lint_sources(&input).unwrap();
+    assert_eq!((out.mutants, out.surviving), (5, 5));
+}

@@ -370,7 +370,7 @@ mod lint {
             for e in 0..ix.edges.items.len()
                 invariant 0 <= e && e <= ix.edges.items.len(),
             {
-                if ix.edges.items[e].kind == "calls" && defs.has(ix.edges.items[e].from.as_str()) && (is_inner(&fe.ck.b.c.fns, ix.edges.items[e].to.as_str()) || !is_inner(&fe.ck.b.c.fns, ix.edges.items[e].from.as_str())) {
+                if ix.edges.items[e].kind == "calls" && defs.has(ix.edges.items[e].from.as_str()) {
                     match callers.find(ix.edges.items[e].to.as_str()) {
                         None => { let mut from: Vec<String> = Vec::new(); from.push(ix.edges.items[e].from.clone()); callers.insert(ix.edges.items[e].to.as_str(), from); },
                         Some(known) => callers.items[known].push(ix.edges.items[e].from.clone()),
@@ -402,7 +402,7 @@ mod lint {
                 one.push(path.clone());
                 match defs.find(path.as_str()) {
                     None => {},
-                    Some(di) => { if defs.items[di].post.len() > 0 && !types::has(unsat.as_slice(), path.as_str()) && !types::has(fe.ck.b.external.as_slice(), path.as_str()) && clean(statuses.as_slice(), diags.items.as_slice(), &spans, one.as_slice()) { let file: usize = defs.items[di].span.file as usize; if file < files.len() { let ss: Vec<mutate::Site> = mutate::sites(&defs.items[di], files[file].text.as_str(), &mut trap); if ss.len() > rounds { rounds = ss.len(); } plan.push(Plan { path: path.clone(), file: file, def: defs.items[di].span, inner: x >= own, sites: ss }); } else { trap = true; } } },
+                    Some(di) => { if defs.items[di].post.len() > 0 && !types::has(unsat.as_slice(), path.as_str()) && !types::has(fe.ck.b.external.as_slice(), path.as_str()) && clean(statuses.as_slice(), diags.items.as_slice(), &spans, one.as_slice()) { let file: usize = defs.items[di].span.file as usize; if file < files.len() { let ss: Vec<mutate::Site> = mutate::sites(&defs.items[di], files[file].text.as_str(), &fe.ck.b, &mut trap); if ss.len() > rounds { rounds = ss.len(); } plan.push(Plan { path: path.clone(), file: file, def: defs.items[di].span, inner: x >= own, sites: ss }); } else { trap = true; } } },
                 }
             }
             if !trap {
@@ -425,7 +425,7 @@ mod lint {
                             } else if plan[i].file < files.len() {
                                 total = total + 1;
                                 let mut changed: body::Checked = fe.ck.clone();
-                                let mut ed: mutate::Edit = mutate::change(plan[i].def, 2, k);
+                                let mut ed: mutate::Edit = mutate::change(plan[i].def, 2, plan[i].sites[k].k);
                                 if !mutate::edit(&mut changed.program, &mut ed, files[plan[i].file].text.as_str()) {
                                     trap = true;
                                 }

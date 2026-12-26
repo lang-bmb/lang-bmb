@@ -1,0 +1,77 @@
+#[summary("Methods of a generic type, their callers with and without written type arguments")]
+mod g {
+    struct Cell<T: Copy> { v: T, n: i64 }
+
+    struct Two<A: Copy + Small, B: Copy> { a: A, b: B }
+
+    trait Small {
+        spec fn small(self: &Self) -> bool;
+    }
+
+    impl Small for i64 {
+        spec fn small(self: &i64) -> bool { *self < 10 }
+    }
+
+    spec fn low(n: i64) -> bool { n < 100 }
+
+    impl<T: Copy> Cell<T> {
+        #[effects(pure)]
+        fn new(v: T) -> (r: Cell<T>)
+            ensures r.n == 0,
+        {
+            Cell { v: v, n: 0 }
+        }
+
+        #[effects(pure)]
+        fn put(self: &mut Cell<T>, x: T) -> ()
+            requires self.n < 100,
+            ensures self.n >= 0,
+        {
+            self.v = x;
+            self.n = 1;
+        }
+
+        #[effects(pure)]
+        fn swap<U: Copy>(self: &Cell<T>, u: U) -> (r: Cell<U>)
+            requires low(self.n),
+            ensures r.n == self.n,
+        {
+            Cell { v: u, n: self.n }
+        }
+
+        #[effects(pure)]
+        fn again(self: &Cell<T>) -> (r: Cell<T>)
+            ensures r.n == 0,
+        {
+            Cell::<T>::new(self.v)
+        }
+    }
+
+    impl<A: Copy + Small, B: Copy> Two<A, B> {
+        #[effects(pure)]
+        fn left(self: &Two<A, B>) -> (r: A)
+            requires self.a.small(),
+            ensures r.small(),
+        {
+            self.a
+        }
+
+        #[effects(pure)]
+        fn mk(a: A, b: B) -> (r: Two<A, B>)
+            ensures r.a == a, r.b == b,
+        {
+            Two { a: a, b: b }
+        }
+    }
+
+    #[effects(pure)]
+    fn user() -> (r: i64)
+        ensures r == 0,
+    {
+        let c: Cell<i64> = Cell::<i64>::new(5);
+        let d: Cell<u8> = Cell::<i64>::swap::<u8>(&c, 7);
+        let e: Two<i64, bool> = Two::<i64, bool>::mk(1, true);
+        let f: i64 = e.left();
+        d.n
+    }
+}

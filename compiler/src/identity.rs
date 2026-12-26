@@ -151,6 +151,8 @@ pub struct Ids<'p> {
     /// Indices into `impls`: by the type they are for, by trait.
     impls_of_type: BTreeMap<String, Vec<usize>>,
     impls_of_trait: BTreeMap<String, Vec<usize>>,
+    /// See `flat`.
+    flat: bool,
     edges: RefCell<BTreeMap<Key, Vec<Key>>>,
     done: RefCell<BTreeMap<Key, Done>>,
 }
@@ -307,6 +309,7 @@ impl<'p> Ids<'p> {
             impls: Vec::new(),
             impls_of_type: BTreeMap::new(),
             impls_of_trait: BTreeMap::new(),
+            flat: false,
             edges: RefCell::default(),
             done: RefCell::default(),
         };
@@ -511,6 +514,16 @@ impl<'p> Ids<'p> {
         out
     }
 
+    /// The identities in which a function of a generic `impl T` is the free
+    /// function with the `impl`'s type parameters before its own, as
+    /// `weaken::align` makes it, and calls have their type arguments
+    /// together (`ast::flat_targs`): no program's `id`s, only for comparing two
+    /// programs read this way.
+    pub fn flat(mut self) -> Self {
+        self.flat = true;
+        self
+    }
+
     /// One trait `impl` as a line: `impl<..> #trait for <type> { #trait#k =
     /// #fn, .. }`.
     fn impl_line(&self, info: &ImplInfo, res: &dyn Resolve) -> String {
@@ -553,9 +566,18 @@ impl<'p> Ids<'p> {
         match &self.ents[key] {
             Ent::Def { unit, f, ctx } => {
                 let mut pr = Printer::identity(res, self.t, &self.traits, unit);
+                let mut f = std::borrow::Cow::Borrowed(*f);
+                if self.flat {
+                    crate::ast::fn_exprs_mut(f.to_mut(), &mut crate::ast::flat_targs);
+                }
                 // The `impl` a function is checked in: its type parameters
                 // and, for a trait's, the trait method it defines (ADR-0046).
                 let head = match ctx {
+                    Ctx::Impl(i) if self.flat => {
+                        let own = f.to_mut();
+                        own.generics.splice(0..0, i.generics.iter().cloned());
+                        None
+                    }
                     Ctx::Impl(i) if !i.generics.is_empty() => {
                         let g = pr.generics(&i.generics);
                         Some(format!("impl{g} {}", pr.applied_ty(&i.ty.name, &i.ty_args)))
@@ -578,10 +600,10 @@ impl<'p> Ids<'p> {
                     pr.out = format!("{h}\n");
                 }
                 if part == Part::Caller {
-                    let g = crate::fmt::without_uses(f);
+                    let g = crate::fmt::without_uses(&f);
                     pr.function(&g, 0, Some("_"), false);
                 } else {
-                    pr.function(f, 0, Some("_"), part == Part::Body);
+                    pr.function(&f, 0, Some("_"), part == Part::Body);
                 }
                 pr.out
             }

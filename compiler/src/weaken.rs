@@ -30,8 +30,8 @@
 //! sort. When several new items have the `id`, only the one of the same
 //! path is taken; a trait and its `impl` functions only under the same
 //! path. The changed `impl` functions of a shared type become functions of
-//! the old unit (`T__f`); a type whose generic `impl` changed is not
-//! shared. A compared definition always keeps its old copy, and anything
+//! the old unit (`T__f`, with the `impl`'s type parameters before its
+//! own). A compared definition always keeps its old copy, and anything
 //! that refers to an unshared item is unshared too. The aligned
 //! program must check and every old item must keep its `id` there; else
 //! the compared definitions are `undecided` with the reason.
@@ -763,33 +763,24 @@ fn shared(
     }
     // The `impl T` functions of each old type, and whether their block
     // has type parameters.
-    let impl_fns: Vec<(String, String, bool)> = ot
+    let impl_fns: Vec<(String, String)> = ot
         .fns
         .iter()
         .filter(|(p, s)| s.in_impl && !p.starts_with('<') && !s.builtin)
-        .filter_map(|(p, s)| {
-            Some((
-                p.rsplit_once("::")?.0.to_string(),
-                p.clone(),
-                s.impl_generics > 0,
-            ))
-        })
+        .filter_map(|(p, _)| Some((p.rsplit_once("::")?.0.to_string(), p.clone())))
         .collect();
     loop {
         let before = share.len();
         // An `impl` function goes with its type, into the shared type's
         // `impl`. A changed one of a shared type becomes a function of the
-        // old unit (`align`), which a generic `impl` cannot give.
-        for (ty, f, generic) in &impl_fns {
+        // old unit (`align`).
+        for (ty, f) in &impl_fns {
             let ok = match (share.get(ty), share.get(f)) {
                 (Some(nt), Some(nf)) => nf.rsplit_once("::").is_some_and(|(h, _)| h == nt),
                 _ => false,
             };
             if !ok {
                 share.remove(f);
-                if *generic {
-                    share.remove(ty);
-                }
             }
         }
         // Nothing that refers to an unshared item.
@@ -921,6 +912,8 @@ fn align(
                         this: &this,
                     },
                 );
+                // In a signature's order: the `impl`'s, then its own.
+                f.generics.splice(0..0, i.generics.iter().cloned());
                 f.name.name = name.clone();
                 conv.insert(path, format!("{mp}::{name}"));
                 m.fns.push(f);
@@ -960,6 +953,14 @@ fn align(
     for m in &mut prog.mods {
         m.name.name = units[&m.name.name].clone();
     }
+    // `T::<A>::f::<B>` of a function made free is `T__f::<A, B>`.
+    let free: BTreeSet<String> = conv.values().map(|c| private(c)).collect();
+    crate::ast::exprs_mut(&mut prog, &mut |e| {
+        if matches!(&e.kind, ExprKind::Call { path, .. } if free.contains(&crate::fmt::path_str(path)))
+        {
+            flat_targs(e);
+        }
+    });
     let mut files = new_files.to_vec();
     for (unit, text) in crate::fmt::format_units(&prog) {
         files.push((format!("<old>/{unit}.bmb"), text));
@@ -1497,7 +1498,13 @@ fn compare(
                 "the two versions could not be checked as one program ({first})"
             ))
         } else {
-            audit(&io, &ic, &al)
+            let of_generic = |p: &String| fo.tables.fns[p].impl_generics > 0;
+            if al.moved.keys().any(of_generic) {
+                let ic = Ids::new(&vc, &fc.tables).flat();
+                audit(&Ids::new(&vo, &fo.tables).flat(), &ic, &al)
+            } else {
+                audit(&io, &ic, &al)
+            }
         };
         match ready {
             Err(why) => {

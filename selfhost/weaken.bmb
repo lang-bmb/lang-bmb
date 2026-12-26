@@ -56,7 +56,7 @@ mod weaken {
     struct Found { path: String, n: usize }
 
     #[summary("An impl function of an old type: the type's path, the function's, and whether the block has type parameters")]
-    struct ImplFn { ty: String, f: String, generic: bool }
+    struct ImplFn { ty: String, f: String }
 
     #[summary("An impl T function made a function of T's unit (stage0 ImplToFree): Self is T, the receiver self is this")]
     struct ImplToFree { ty: String, this: String }
@@ -192,7 +192,7 @@ mod weaken {
         }
     }
 
-    #[summary("Builds the aligned program (stage0 align): the old program without the items it shares with the new version and without `main`, its method calls written by path, the changed impl functions of a shared type made functions of their unit (`T__f`, with Self written T and the receiver renamed), every reference rewritten to where its target is, and its units under private names (`old_u`), as files after the new version's")]
+    #[summary("Builds the aligned program (stage0 align): the old program without the items it shares with the new version and without `main`, its method calls written by path, the changed impl functions of a shared type made functions of their unit (`T__f`, with Self written T, the receiver renamed and the type parameters of the impl before their own), every reference rewritten to where its target is, and its units under private names (`old_u`), as files after the new version's")]
     #[effects(alloc)]
     fn align(prev: &body::Checked, io: &mut identity::Ids, opr: &mut fmt::Printer, new_files: &[lib::Input], new: &body::Checked, inw: &mut identity::Ids, npr: &mut fmt::Printer, compared: &[String]) -> Aligned {
         let share: table::Table<String> = shared(&prev.b.c.fns, io, opr, inw, npr, &new.b.c.fns, compared);
@@ -239,6 +239,16 @@ mod weaken {
         consts_back(&mut prog, &prev.b.const_uses);
         let mut a: Align = Align { fns: prev.b.c.fns.clone(), adts: prev.b.c.adts.clone(), traits: traits.clone(), conv: conv.clone(), share: share.clone(), units: units.clone() };
         refs::walk::<Align>(&mut prog, &mut a);
+        let mut free: identity::Flat = identity::Flat { all: false, free: table::new::<bool>() };
+        for w in 0..conv.len()
+            invariant 0 <= w,
+        {
+            match conv.nth(w) {
+                None => {},
+                Some(cw) => free.free.insert(private(conv.items[cw].as_str(), &units).as_str(), true),
+            }
+        }
+        ast::exprs_mut::<identity::Flat>(&mut prog, &mut free);
         let walked: usize = prog.mods.len();
         for q in 0..walked
             invariant prog.mods.len() == walked,
@@ -1510,6 +1520,9 @@ mod weaken {
                         let mut itf: ImplToFree = ImplToFree { ty: ty.clone(), this: this.clone() };
                         refs::walk_fn::<ImplToFree>(&mut g, unit.as_slice(), &mut itf);
                         g.name.name = name.clone();
+                        let mut gs: Vec<ast::TypeParam> = m.impls[b].generics.clone();
+                        ast::append::<ast::TypeParam>(&mut gs, g.generics.clone());
+                        g.generics = gs;
                         conv.insert(path.as_str(), types::cat3(mp.as_str(), "::", name.as_str()));
                         fns.push(g);
                     }
@@ -1959,7 +1972,7 @@ mod weaken {
         {
             match ot.nth(f) {
                 None => {},
-                Some(fa) => { let fp: String = ot.key(f); if ot.items[fa].in_impl && !encode_terms::starts_at(fp.as_str(), 0, "<") && !ot.items[fa].builtin { match lint_syntax::rfind(fp.as_str(), "::") { None => {}, Some(cut) => impl_fns.push(ImplFn { ty: lexer::cut(fp.as_str(), 0, cut), f: fp.clone(), generic: ot.items[fa].impl_generics > 0 }), } } },
+                Some(fa) => { let fp: String = ot.key(f); if ot.items[fa].in_impl && !encode_terms::starts_at(fp.as_str(), 0, "<") && !ot.items[fa].builtin { match lint_syntax::rfind(fp.as_str(), "::") { None => {}, Some(cut) => impl_fns.push(ImplFn { ty: lexer::cut(fp.as_str(), 0, cut), f: fp.clone() }), } } },
             }
         }
         let mut fuel: usize = share.len().saturating_add(2);
@@ -1977,9 +1990,6 @@ mod weaken {
                 };
                 if !fine {
                     drop_path(&mut share, impl_fns[i].f.as_str());
-                    if impl_fns[i].generic {
-                        drop_path(&mut share, impl_fns[i].ty.as_str());
-                    }
                 }
             }
             let mut gone: Vec<String> = Vec::new();
@@ -2086,7 +2096,22 @@ mod weaken {
             };
             Some(types::cat3("the two versions could not be checked as one program (", first.as_str(), ")"))
         } else {
-            audit(io, opr, &mut ic, &mut cpr, &al)
+            let mut of_generic: bool = false;
+            for v in 0..al.moved.len()
+                invariant 0 <= v,
+            {
+                match prev.b.c.fns.find(al.moved.key(v).as_str()) {
+                    None => {},
+                    Some(g) => { if prev.b.c.fns.items[g].impl_generics > 0 { of_generic = true; } },
+                }
+            }
+            if of_generic {
+                let mut fio: identity::Ids = identity::flat(io);
+                let mut fic: identity::Ids = identity::flat(&ic);
+                audit(&mut fio, opr, &mut fic, &mut cpr, &al)
+            } else {
+                audit(io, opr, &mut ic, &mut cpr, &al)
+            }
         };
         match ready {
             None => {},

@@ -88,7 +88,7 @@
         "selfhost/ast.bmb"
       ],
       "pin": {
-        "stage0": "42ea46608ca98f22400bc9a5c178daec402a395f4d7a88f2e56a656ebfd349fa",
+        "stage0": "525e1eb5db6b03a480b83bc4243ea6b83677d5ce51140a64da28eef102c08d68",
         "port": "50a39c56c69168c06e6e206bbf80b5ba5a45c7efa510023b4064c271811cb55e"
       },
       "ledger": {
@@ -109,7 +109,16 @@
           "Porting found a code generation defect in stage0: the temporary of an `else if` condition was dropped where the whole `if` ended, so a fully proved program died of a double free. stage0 was fixed and `tests/run/else_if_temp` was added",
           "The warnings for input aliases (W0912~W0914) and their fix text do not appear in `dump parse`, so they could not be compared: they are compared when `lint` is ported (after P3)"
         ]
-      }
+      },
+      "stage0_only": [
+        {
+          "stage0_before": "42ea46608ca98f22400bc9a5c178daec402a395f4d7a88f2e56a656ebfd349fa",
+          "stage0_after": "525e1eb5db6b03a480b83bc4243ea6b83677d5ce51140a64da28eef102c08d68",
+          "port_before": "50a39c56c69168c06e6e206bbf80b5ba5a45c7efa510023b4064c271811cb55e",
+          "port_after": "50a39c56c69168c06e6e206bbf80b5ba5a45c7efa510023b4064c271811cb55e",
+          "reason": "fmt.rs only makes path_str visible to the crate, and the port of ast.rs flat_targs is the visitor Flat of selfhost/identity.bmb, whose component is repinned with it"
+        }
+      ]
     },
     {
       "id": "C3",
@@ -124,8 +133,8 @@
         "selfhost/identity.bmb"
       ],
       "pin": {
-        "stage0": "b8c3fb0883cdcc458b9b0143179c09a3e709885bc7a0bd6049d5eb9584478d37",
-        "port": "92abd661b7221a125fc943f950344c9aec3f675dd0713860cca54f542e9336cd"
+        "stage0": "f2b657fa37110d1cb327c33530e51838f991582d58908bf1fb10761470b23ee6",
+        "port": "ddc180c775ad84955eae07638f8f4035dd5ee41c7901bd1c2090d1934a87ae42"
       },
       "ledger": {
         "session_tokens": null,
@@ -623,8 +632,8 @@
         "selfhost/lib.bmb"
       ],
       "pin": {
-        "stage0": "caa39977714b05da946f5b64239ab35b79b9f7461c45e61e7b703162082c6281",
-        "port": "fb810610ff3d5c24c1c86b389b5ff5c48952b9c152b5e36d7a65ed2f96f61a04"
+        "stage0": "786ab98f6d51cb44fb00c3c8c1d1d818c04bfb5e6389f0a3371ab60d84cec3ac",
+        "port": "074df0b8743011277a1903f46d81f67e5a893e395819d6f5b678258ae898b5e5"
       },
       "ledger": {
         "session_tokens": null,

@@ -17,6 +17,53 @@ mod identity {
 
     enum EntKind { Def(ast::FnDef, Ctx), Type(ast::TypeDef), Trait(ast::TraitDef) }
 
+    #[summary("Writes the type arguments of a call all on its last segment (stage0 ast::flat_targs), `T::<A>::f::<B>` as `T::f::<A, B>`: how the function of a generic impl is called when it is a free one. all: of every call, else of the calls of the functions in free")]
+    struct Flat { all: bool, free: table::Table<bool> }
+
+    impl ast::ExprFn for Flat {
+        #[effects(alloc)]
+        fn expr(self: &mut Flat, e: &mut ast::Expr) -> () {
+            let span: source::Span = e.span;
+            match &mut e.kind {
+                ast::ExprKind::Int(_, _) => {},
+                ast::ExprKind::Float(_) => {},
+                ast::ExprKind::ByteLit(_) => {},
+                ast::ExprKind::ByteStr(_) => {},
+                ast::ExprKind::StrLit(_) => {},
+                ast::ExprKind::CharLit(_) => {},
+                ast::ExprKind::Bool(_) => {},
+                ast::ExprKind::Unit => {},
+                ast::ExprKind::Var(_) => {},
+                ast::ExprKind::Call(c) => { if c.targs.len() > 0 && (self.all || self.free.has(fmt::path_str(c.path.as_slice()).as_str())) { let mut args: Vec<ast::Type> = Vec::new(); for i in 0..c.targs.len() invariant 0 <= i && i <= c.targs.len(), { ast::append::<ast::Type>(&mut args, c.targs[i].args.clone()); } let mut one: Vec<ast::TArgs> = Vec::new(); one.push(ast::TArgs { seg: c.path.len().saturating_sub(1), args: args, span: span }); c.targs = one; } },
+                ast::ExprKind::Method(_) => {},
+                ast::ExprKind::Index(_, _) => {},
+                ast::ExprKind::Unary(_, _) => {},
+                ast::ExprKind::Binary(_, _, _) => {},
+                ast::ExprKind::Ref(_, _) => {},
+                ast::ExprKind::If(_) => {},
+                ast::ExprKind::Block(_) => {},
+                ast::ExprKind::Array(_) => {},
+                ast::ExprKind::Repeat(_) => {},
+                ast::ExprKind::Old(_) => {},
+                ast::ExprKind::Quant(_) => {},
+                ast::ExprKind::Trigger(_) => {},
+                ast::ExprKind::Closure(_) => {},
+                ast::ExprKind::StructLit(_) => {},
+                ast::ExprKind::Path(_) => {},
+                ast::ExprKind::Deref(_) => {},
+                ast::ExprKind::Field(_, _) => {},
+                ast::ExprKind::Match(_) => {},
+                ast::ExprKind::Return(_) => {},
+                ast::ExprKind::Try(_) => {},
+                ast::ExprKind::Loop(_) => {},
+                ast::ExprKind::Break(_) => {},
+                ast::ExprKind::Continue(_) => {},
+                ast::ExprKind::Range(_) => {},
+                ast::ExprKind::Error => {},
+            }
+        }
+    }
+
     #[summary("One frame of Tarjan: node, its successors, the next successor to visit")]
     struct Frame { v: String, succ: Vec<String>, next: usize }
 
@@ -558,6 +605,25 @@ mod identity {
             None => false,
             Some(at) => t.items[at],
         }
+    }
+
+    #[summary("The identities in which a function of a generic impl is the free function with the impl's type parameters before its own, as weaken::align makes it, and calls have their type arguments together (stage0 Ids::flat): no program's ids, only for comparing two programs read this way")]
+    #[effects(alloc)]
+    fn flat(ids: &Ids) -> Ids {
+        let mut ents: table::Table<Ent> = ids.ents.clone();
+        let mut v: Flat = Flat { all: true, free: table::new::<bool>() };
+        let n: usize = ents.items.len();
+        for i in 0..n
+            invariant ents.items.len() == n,
+        {
+            let kind: EntKind = match &ents.items[i].kind {
+                EntKind::Def(d, c) => { let mut g: ast::FnDef = d.clone(); let ctx: Ctx = match c { Ctx::Free => Ctx::Free, Ctx::Impl(h) => { let mut gs: Vec<ast::TypeParam> = h.generics.clone(); ast::append::<ast::TypeParam>(&mut gs, g.generics.clone()); g.generics = gs; Ctx::Free }, Ctx::TraitImpl(th) => c.clone(), Ctx::Default(tr) => c.clone(), }; ast::fn_exprs_mut::<Flat>(&mut g, &mut v, true, 1000000000); EntKind::Def(g, ctx) },
+                EntKind::Type(td) => EntKind::Type(td.clone()),
+                EntKind::Trait(t) => EntKind::Trait(t.clone()),
+            };
+            ents.items[i].kind = kind;
+        }
+        Ids { ents: ents, impls: ids.impls.clone(), impls_of_type: ids.impls_of_type.clone(), impls_of_trait: ids.impls_of_trait.clone(), edges: table::new::<Vec<String>>(), done: table::new::<Done>() }
     }
 
     #[summary("Setup for printing a new text: unit unit, empty text, no bound names (stage0 builds a new printer per text)")]

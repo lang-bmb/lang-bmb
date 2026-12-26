@@ -239,6 +239,20 @@ fn every_definition_gets_its_verdict() {
                 ),
             ],
         ),
+        // Methods of generic types: an edit of a body changes no contract,
+        // of the method or of the callers that write its type arguments.
+        (
+            "generics",
+            &[
+                ("g::Cell::again", "same", "same", "same", "same"),
+                ("g::Cell::new", "same", "same", "same", "same"),
+                ("g::Cell::put", "same", "same", "same", "same"),
+                ("g::Cell::swap", "weakened", "stronger", "same", "same"),
+                ("g::Two::left", "same", "same", "same", "same"),
+                ("g::Two::mk", "weakened", "same", "weaker", "same"),
+                ("g::user", "same", "same", "same", "same"),
+            ],
+        ),
     ];
     for (c, want) in cases {
         let (_, out) = case(c);
@@ -329,7 +343,7 @@ fn a_trait_declared_alike_is_another_bound() {
 #[test]
 fn deterministic_and_identity_is_free() {
     for c in [
-        "shapes", "spec", "rename", "consts", "values", "bounds", "impls",
+        "shapes", "spec", "rename", "consts", "values", "bounds", "impls", "generics",
     ] {
         assert_eq!(case(c), case(c), "{c}");
         let n = format!("{c}/new.bmb");

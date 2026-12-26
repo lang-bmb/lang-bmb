@@ -319,7 +319,7 @@ pub fn type_str(t: &Type) -> String {
     crate::check::ty_str(&t.kind)
 }
 
-fn path_str(p: &[Ident]) -> String {
+pub(crate) fn path_str(p: &[Ident]) -> String {
     p.iter()
         .map(|i| i.name.as_str())
         .collect::<Vec<_>>()
