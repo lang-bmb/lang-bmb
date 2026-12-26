@@ -6016,7 +6016,10 @@ impl<'a> Checker<'a> {
                 }
                 let t = self.expr(cx, init, Some(&lty), mode.operand());
                 if !self.deref_fix(&t, &lty, init) {
+                    // In a specification it widens, as a result does (ADR-0099).
+                    let widen = std::mem::replace(&mut self.spec_widen, mode != Mode::Exec);
                     self.expect_ty(&t, &lty, init.span);
+                    self.spec_widen = widen;
                 }
                 self.declare(cx, name, lty, *mutable, false);
             }
@@ -9298,6 +9301,11 @@ impl<'a> Checker<'a> {
             ExprKind::Index { .. } | ExprKind::Field { .. } | ExprKind::Deref(_)
                 if scalar && !bound.iter().any(|b| mentions(e, b)) =>
             {
+                None
+            }
+            ExprKind::Method { recv, .. } if scalar && conv_call(recv).is_some() => {
+                let (_, args) = conv_call(recv).unwrap();
+                args.iter().for_each(|a| self.bit_vector_terms(a, bound));
                 None
             }
             ExprKind::Method { recv, .. }

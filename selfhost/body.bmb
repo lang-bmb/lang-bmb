@@ -688,7 +688,7 @@ mod body {
                 ast::ExprKind::Unit => { what = 6; },
                 ast::ExprKind::Var(q4_ek_var0) => { if !scalar { what = 6; } },
                 ast::ExprKind::Call(c) => { if scalar { for j in 0..c.args.len() invariant 0 <= j && j <= c.args.len(), { self.bit_vector_terms(&c.args[j], bound, f - 1); } } else { what = 6; } },
-                ast::ExprKind::Method(m) => { if scalar { if types::is_scalar(&self.type_at(m.recv.span)) || any_bound(e, bound.as_slice()) { self.bit_vector_terms(&*m.recv, bound, f - 1); for i in 0..m.args.len() invariant 0 <= i && i <= m.args.len(), { self.bit_vector_terms(&m.args[i], bound, f - 1); } } } else { what = 6; } },
+                ast::ExprKind::Method(m) => { if scalar { match codegen::conv_parts(&*m.recv) { None => {}, Some(cv) => { self.bit_vector_terms(&cv.arg, bound, f - 1); return; }, } if types::is_scalar(&self.type_at(m.recv.span)) || any_bound(e, bound.as_slice()) { self.bit_vector_terms(&*m.recv, bound, f - 1); for i in 0..m.args.len() invariant 0 <= i && i <= m.args.len(), { self.bit_vector_terms(&m.args[i], bound, f - 1); } } } else { what = 6; } },
                 ast::ExprKind::Index(q4_ek_index0, q4_ek_index1) => { if !scalar || any_bound(e, bound.as_slice()) { what = 1; } },
                 ast::ExprKind::Unary(q4_op, x) => { if scalar { self.bit_vector_terms(&**x, bound, f - 1); } else { what = 6; } },
                 ast::ExprKind::Binary(q4_bop, a, b) => { if scalar { self.bit_vector_terms(&**a, bound, f - 1); self.bit_vector_terms(&**b, bound, f - 1); } else { what = 6; } },
@@ -3033,7 +3033,7 @@ mod body {
             }
         }
 
-        #[summary("let with a written type")]
+        #[summary("let with a written type. In a specification the value widens to it (ADR-0099)")]
         #[effects(alloc)]
         fn let_typed(self: &mut Body, cx: &mut FnCtx, l: &ast::Let, mode: Mode, f: usize) -> ()
             decreases f * 3,
@@ -3056,7 +3056,10 @@ mod body {
             let want: Option<ast::TypeKind> = Some(lty.clone());
             let t: ast::TypeKind = self.expr(cx, &l.init, &want, operand(mode), f - 1);
             if !self.deref_fix(&t, &lty, &l.init) {
+                let widen: bool = self.spec_widen;
+                self.spec_widen = !exec_mode(mode);
                 self.expect_ty(&t, &lty, l.init.span);
+                self.spec_widen = widen;
             }
             self.declare(cx, &l.name, lty, l.mutable, false);
         }

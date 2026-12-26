@@ -6122,7 +6122,10 @@ impl<'p, 'q> Enc<'p, 'q> {
     ) -> Expr {
         let read = match &e.kind {
             ExprKind::Index { .. } | ExprKind::Field { .. } | ExprKind::Deref(_) => true,
-            ExprKind::Method { recv, .. } => !crate::check::is_scalar(&self.ty(recv)),
+            // A widening conversion is its operand's own value.
+            ExprKind::Method { recv, .. } => {
+                crate::check::conv_call(recv).is_none() && !crate::check::is_scalar(&self.ty(recv))
+            }
             _ => false,
         };
         if read

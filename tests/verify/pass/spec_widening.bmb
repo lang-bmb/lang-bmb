@@ -40,4 +40,27 @@ mod sw {
         assert(0 - x > -340282366920938463463374607431768211455);
         x
     }
+
+    // A `let` with a written type widens its value, at the top of a body as
+    // inside a branch, and so does one of ghost code.
+    spec fn moved(y: i32) -> i64 {
+        let a: i64 = y + 1;
+        if y < 0 { let b: i64 = y; b } else { a }
+    }
+
+    #[summary("After a `let` with a written type the result still widens")]
+    spec fn after(y: i32, c: bool) -> i64 {
+        if c { let b: i64 = y; y } else { 0 }
+    }
+
+    #[effects(pure)]
+    fn move_on(y: i32) -> (r: i64)
+        ensures r == moved(y),
+    {
+        proof {
+            let wide: i64 = y;
+            assert(wide <= 2147483647);
+        }
+        if y < 0 { y as i64 } else { y as i64 + 1 }
+    }
 }

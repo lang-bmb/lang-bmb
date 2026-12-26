@@ -1,8 +1,14 @@
-#[summary("What is not integer widening in specs (ADR-0099): narrowing and arms whose ranges do not overlap are E0401, a narrowing conversion is E0513")]
+#[summary("What is not integer widening in specs (ADR-0099): narrowing and arms whose ranges do not overlap are E0401, a narrowing conversion is E0513, and a `let` of executable code does not widen (E0401)")]
 mod swe {
     spec fn small(x: u64) -> u8 { x }
 
     spec fn cut(x: u64) -> u8 { x as u8 }
 
     spec fn mixed(c: bool, a: i64, b: u64) -> u64 { if c { a } else { b } }
+
+    #[effects(pure)]
+    fn code(y: u32) -> i64 {
+        let x: i64 = y;
+        x
+    }
 }

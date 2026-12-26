@@ -303,4 +303,18 @@ mod bvp {
         assert(s.len() >> 1 == s.len() / 2) by (bit_vector);
         s.len() >> 1
     }
+
+    // A widening conversion is its operand's own value, not a variable of
+    // its own: of a variable, of an element and of a `let` of the assertion.
+    #[effects(pure)]
+    fn widened(y: u32, s: &[u8]) -> (r: u64)
+        requires s.len() > 0,
+        ensures r < 4294967296,
+    {
+        assert((y as u64) & 4294967296 == 0) by (bit_vector);
+        assert((s[0] as u32) >> 8 == 0 && (s[0] as u32) & 15 == s[0] & 15) by (bit_vector);
+        assert({ let j: u8 = s[0] ^ 1; (j as u16) < 256 }) by (bit_vector);
+        assert((y as u64).wrapping_mul(4294967296) >> 32 == y) by (bit_vector);
+        y as u64
+    }
 }

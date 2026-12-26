@@ -40,7 +40,7 @@ mod encode_exec {
             ast::Block { stmts: stmts, tail: tail, span: b.span }
         }
 
-        #[summary("e with each scalar read of another value (an element, a field, a value behind a reference, a method of a non-scalar receiver) that names no `let` of the assertion replaced by a variable, one per distinct read by its text, listed in reads with the read (stage0 Enc::abstract_reads). The variable keeps the read's span, so it has the read's type. The read's text names it, which no local's name can be; a text that an SMT quoted symbol cannot hold (`|`, `\\`) is named by its number")]
+        #[summary("e with each scalar read of another value (an element, a field, a value behind a reference, a method of a non-scalar receiver, but not a widening conversion, which is its operand's own value) that names no `let` of the assertion replaced by a variable, one per distinct read by its text, listed in reads with the read (stage0 Enc::abstract_reads). The variable keeps the read's span, so it has the read's type. The read's text names it, which no local's name can be; a text that an SMT quoted symbol cannot hold (`|`, `\\`) is named by its number")]
         #[effects(alloc)]
         fn abstract_reads(self: &Exec, e: &ast::Expr, bound: &mut Vec<String>, reads: &mut Vec<Read>, pg: &encode_spec::Prog, f: usize) -> ast::Expr
             decreases f,
@@ -59,7 +59,7 @@ mod encode_exec {
                 ast::ExprKind::Unit => false,
                 ast::ExprKind::Var(_) => false,
                 ast::ExprKind::Call(_) => false,
-                ast::ExprKind::Method(rm) => !types::is_scalar(&self.enc.ty(&*rm.recv, pg)),
+                ast::ExprKind::Method(rm) => !body::conv_call(&*rm.recv) && !types::is_scalar(&self.enc.ty(&*rm.recv, pg)),
                 ast::ExprKind::Index(_, _) => true,
                 ast::ExprKind::Unary(_, _) => false,
                 ast::ExprKind::Binary(_, _, _) => false,
