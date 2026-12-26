@@ -3,7 +3,8 @@
 code, over edits of what a key reads of others.
 
   scripts/key_audit.py [--jobs N] [--groups a,b,..] [--bmb BMB] [--per-file N] [--rows FILE]
-                       [--kinds a,b,..] [PROGRAM ..]
+                       [--kinds a,b,..] [--shard I/N] [--tables FILE] [PROGRAM ..]
+  scripts/key_audit.py --joined FILE ..
 
 The per-definition cache reuses a definition's verdict when its proof key is
 the same (DESIGN.md §8.1): the key must hold everything the definition's
@@ -172,7 +173,11 @@ are not to be crowded out, up to 2 of each kind of the second list and of
 `trust` and `exec`, and 4 of each of the third and of `text` (8 of
 `capture` and `generics`, which few programs have). With
 `--per-file` k times 24 these bounds are k times as wide.
-`--kinds` keeps the edits of the kinds named. Each group's line counts the
+`--kinds` keeps the edits of the kinds named. `--shard I/N` audits the Ith of
+N parts of the files: every file is in one part, the large ones spread over
+them. A part says nothing of the tables no edit changes, so it writes its
+count of edits by table with `--tables FILE`, and `--joined` with the files of
+all the parts asks it of them together, and fails when a part is missing. Each group's line counts the
 audited edits by kind, and over its runs the definitions with unchanged rows
 (`keys_clean`) and the others whose entry was found under their own path by
 the keys written (`keys_dirty_unchanged`: what the rows being wider than the
@@ -867,6 +872,34 @@ def table_gaps(tables):
     return out
 
 
+def add_tables(into, tables):
+    """Adds the counts of edits by table and kind of `tables` to `into`."""
+    for table, by in tables.items():
+        all_of = into.setdefault(table, {})
+        for kind, n in by.items():
+            all_of[kind] = all_of.get(kind, 0) + n
+
+
+def part_of(files, shard):
+    """The part `I/N` of `files`, which are in the order of their size."""
+    i, n = (int(x) for x in shard.split("/"))
+    if not 1 <= i <= n:
+        sys.exit(f"key_audit: no part {shard}")
+    return files[i - 1::n]
+
+
+def joined(paths):
+    """What is wrong with the parts written with `--tables`, taken together."""
+    parts = [json.loads(Path(p).read_text()) for p in paths]
+    n = len(parts)
+    if sorted(p["shard"] for p in parts) != sorted(f"{i}/{n}" for i in range(1, n + 1)):
+        return [f"the parts are not 1 to {n} of {n}: {', '.join(p['shard'] for p in parts)}"]
+    tables = {}
+    for p in parts:
+        add_tables(tables, p["tables"])
+    return table_gaps(tables)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
@@ -875,8 +908,15 @@ def main():
     ap.add_argument("--per-file", type=int, default=24)
     ap.add_argument("--rows", help="write every difference found to FILE as JSONL")
     ap.add_argument("--kinds", help="only the edits of these kinds")
+    ap.add_argument("--shard", default="1/1", help="only the Ith of N parts of the files: I/N")
+    ap.add_argument("--tables", help="write the count of edits by table to FILE, for --joined")
+    ap.add_argument("--joined", nargs="+", metavar="FILE", help="check the tables of all the parts together, and nothing else")
     ap.add_argument("programs", nargs="*", metavar="PROGRAM", help="these in place of the groups: FILE or FILE+FILE..")
     a = ap.parse_args()
+    if a.joined:
+        if gaps := joined(a.joined):
+            sys.exit("\n".join(f"key_audit: {g}" for g in gaps))
+        return
     a.programs = ["+".join(str(Path(f).resolve()) for f in p.split("+")) for p in a.programs]
     kinds = set(a.kinds.split(",")) if a.kinds else None
     a.bmb = str(Path(a.bmb).resolve())
@@ -890,6 +930,7 @@ def main():
             with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
                 # The largest first: the last to end then holds up least.
                 files.sort(key=lambda f: -sum((ROOT / part).stat().st_size for part in f.split("+")))
+                files = part_of(files, a.shard)
                 got = list(ex.map(lambda f: audit_file(a.bmb, tool, f, a.per_file, work, kinds), files))
             rows = [r for rs, _, _, _ in got for r in rs]
             by_kind = {}
@@ -904,13 +945,12 @@ def main():
                               "differences": len(rows)}), flush=True)
             bad += rows
             for _, _, _, ts in got:
-                for table, by in ts.items():
-                    for kind, n in by.items():
-                        all_of = tables.setdefault(table, {})
-                        all_of[kind] = all_of.get(kind, 0) + n
+                add_tables(tables, ts)
     print(json.dumps({"edits_by_table": {t: dict(sorted(by.items())) for t, by in sorted(tables.items())}}))
-    # A part of the groups or the kinds says nothing of the tables.
-    if not kinds and not a.programs and set(a.groups.split(",")) == set(GROUPS):
+    if a.tables:
+        Path(a.tables).write_text(json.dumps({"shard": a.shard, "tables": tables}))
+    # A part of the files, the groups or the kinds says nothing of the tables.
+    if a.shard == "1/1" and not kinds and not a.programs and set(a.groups.split(",")) == set(GROUPS):
         bad += [{"table": g} for g in table_gaps(tables)]
     for r in bad:
         print(json.dumps(r))

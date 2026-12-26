@@ -130,6 +130,24 @@ def test_the_key_audit_asks_for_every_table_of_the_checker():
         del key_audit.UNREAD["targs"]
 
 
+def test_the_parts_of_the_key_audit_are_the_whole():
+    """Every file is in one part; a table that one part changes is asked of
+    the parts together, and a part that is not there does not pass."""
+    files = [str(i) for i in range(7)]
+    parts = [key_audit.part_of(files, f"{i}/3") for i in (1, 2, 3)]
+    assert sorted(sum(parts, [])) == files and all(parts), parts
+    said = [re.search(r"the table `(\w+)`", g).group(1) for g in key_audit.table_gaps({})]
+    with tempfile.TemporaryDirectory() as d:
+        one, two = Path(d) / "1.json", Path(d) / "2.json"
+        one.write_text(json.dumps({"shard": "1/2", "tables": {t: {"spec": 1} for t in said[1:]}}))
+        two.write_text(json.dumps({"shard": "2/2", "tables": {said[0]: {"rename": 1}}}))
+        assert key_audit.joined([one, two]) == []
+        two.write_text(json.dumps({"shard": "2/2", "tables": {}}))
+        assert len(key_audit.joined([one, two])) == 1
+        assert "the parts are not" in key_audit.joined([one])[0]
+        assert "the parts are not" in key_audit.joined([one, one])[0]
+
+
 def test_the_key_audit_names_a_key_that_stayed():
     """A definition reused under the key it had, of which a row it reads
     changed: of the proof not for a rename, of the code for one too."""
@@ -234,6 +252,7 @@ def test_the_full_chain_is_a_gate_job_and_stage2_runs_the_gate_every_night():
     missing = sorted(g for g in gate if renamed.get(g, g) is not None and renamed.get(g, g) not in twins)
     assert missing == [], f"stage2_gate.sh has no job for: {missing}"
     assert "--cargo-json" in s2 and "port difftest $i/$port_shards" in s2
+    assert "key audit $i/$audit_shards" in s2 and '--joined "${audit_parts[@]}"' in s2
     assert re.search(r'--job "port proof=[^"]*port_proof\.py --bmb \$stage2 ', s2), "stage2 proves the port"
 
 

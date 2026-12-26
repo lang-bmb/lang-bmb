@@ -69,17 +69,32 @@ for i in $(seq 1 "$port_shards"); do
   port_jobs+=(--job "port difftest $i/$port_shards=python3 scripts/difftest.py run tests/port/cases.json --bmb $rust --built target/stage2-build --shard $i/$port_shards")
 done
 
+# The key audit as audit_shards jobs, each a part of its programs: whole, it
+# was the longest job and passed the time limit on a slow machine. What only
+# all the parts tell together, a table of the checker that no edit changes,
+# is asked after the jobs.
+audit_shards=2
+audit_jobs=()
+audit_parts=()
+rm -rf target/stage2-key-audit
+mkdir -p target/stage2-key-audit
+for i in $(seq 1 "$audit_shards"); do
+  audit_parts+=("target/stage2-key-audit/$i.json")
+  audit_jobs+=(--job "key audit $i/$audit_shards=python3 scripts/key_audit.py --jobs 2 --bmb $stage2 --shard $i/$audit_shards --tables target/stage2-key-audit/$i.json")
+done
+
 step "tests left out"
 python3 scripts/stage2_skips.py check --rust "$rust" --port "$stage2" --cargo-json "$built"
 
 step "jobs through stage2 (concurrent)"
 export BMB_UNDER_TEST="$stage2" BMB="$stage2"
-python3 scripts/gate_jobs.py --prefix "stage2 " --cargo-json "$built" --skips tests/port/stage2_skips.json "${port_jobs[@]}" \
+python3 scripts/gate_jobs.py --prefix "stage2 " --cargo-json "$built" --skips tests/port/stage2_skips.json "${port_jobs[@]}" "${audit_jobs[@]}" \
   --job "port proof=python3 scripts/port_proof.py --bmb $stage2 target/stage2-self selfhost/*.bmb > /dev/null && $stage2 verify --cache target/stage2-self selfhost/*.bmb > $built.port && python3 scripts/trusted_steps.py rows $built.port" \
   --job "port checks=python3 scripts/std_units.py check > /dev/null && python3 scripts/codegen_text.py check > /dev/null && python3 scripts/builtins.py check > /dev/null && $stage2 fmt --check selfhost/*.bmb && $stage2 fmt --check lib/std/*.bmb" \
   --job "surface fingerprint=python3 scripts/surface.py check --bmb $stage2" \
   --job "early fixed point=python3 scripts/bootstrap.py run --bmb $stage2 > /dev/null" \
   --job "query equivalence=python3 scripts/query_equiv.py --jobs 2 --bmb $stage2" \
-  --job "key audit=python3 scripts/key_audit.py --jobs 2 --bmb $stage2" \
   --job "conformance suite=python3 scripts/conformance.py run --bmb $stage2"
+step "key audit, all parts"
+python3 scripts/key_audit.py --joined "${audit_parts[@]}"
 echo "all jobs passed through stage2"
