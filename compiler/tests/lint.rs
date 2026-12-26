@@ -532,7 +532,7 @@ mod d {
 /// constant is read by its name, as the source reads it. Written by value,
 /// an array constant read by index no longer checks (its elements are read
 /// as `i64`), and then no mutant of the unit is a program. A change inside
-/// an array constant's value is a new constant of the same type that the
+/// the value of an array constant or of a `u8` one is a new constant of the same type that the
 /// changed function reads.
 #[test]
 fn mutant_text_reads_constants_by_name() {
@@ -580,6 +580,11 @@ fn mutant_text_reads_constants_by_name() {
             // (`cap` and every other function read what they read).
             let made = format!("    const DIGITS__m: [u8; 4] = {};", values[k - 2]);
             assert_eq!(b.remove(3), made, "{k}");
+        } else if k >= 8 {
+            // So is a change of the `u8` constant's: written in place, `5`
+            // would be an `i64` where nothing else gives its type.
+            let made = b.iter().position(|l| l == "    const LIMIT__m: u8 = 5;");
+            b.remove(made.unwrap());
         }
         // One line of the normal form differs, in the changed function.
         assert_eq!(a.len(), b.len(), "{k}");
@@ -597,10 +602,9 @@ fn mutant_text_reads_constants_by_name() {
             assert!(changed[0].contains(s(m, "after")), "{k}: {changed:?}");
         }
     }
-    // A change of a scalar constant's value is written where the function
-    // reads the constant: that reading alone is the changed value.
-    assert_eq!(lines(s(&ms[8], "text"))[10].trim(), "if x < 5 {");
-    assert_eq!(lines(s(&ms[9], "text"))[13].trim(), "5");
+    // That one reading of the constant is the changed value.
+    assert_eq!(lines(s(&ms[8], "text"))[11].trim(), "if x < LIMIT__m {");
+    assert_eq!(lines(s(&ms[9], "text"))[14].trim(), "LIMIT__m");
 }
 
 /// Constants that are data, read from another unit, and names the new
@@ -2244,4 +2248,81 @@ mod h {
     }
     let out = lint_sources(&input).unwrap();
     assert_eq!((out.mutants, out.surviving), (5, 5));
+}
+
+/// The `false` the struct of a closure holds has no text: it is no mutation
+/// site. A literal of the source beside it is one.
+#[test]
+fn the_false_of_a_closure_is_no_site() {
+    let src = r#"#[summary("a closure beside a literal of the source")]
+mod c {
+    #[effects(pure)]
+    fn apply<F: Fn(i64) -> i64>(f: F, x: i64) -> i64
+        requires f.requires(x),
+    {
+        f(x)
+    }
+
+    #[effects(pure)]
+    fn six() -> i64 {
+        let b: bool = false;
+        apply::<_>(|x: i64| -> (y: i64) requires x == 5, { x }, 5)
+    }
+}
+"#;
+    let input = one("c.bmb", src);
+    let (ok, out) = cli::run(&["mutate", "--def", "c::six"], &input);
+    assert!(ok, "{out}");
+    let mut ms = rows(&out);
+    ms.pop();
+    let changes: Vec<(&str, &str)> = ms.iter().map(|m| (s(m, "before"), s(m, "after"))).collect();
+    assert_eq!(changes, [("false", "true"), ("5", "6")]);
+    for m in &ms {
+        let (ok, diags) = cli::run(&["check"], &one("c.bmb", s(m, "text")));
+        assert!(ok, "{diags}");
+    }
+}
+
+/// A changed constant keeps its type: where nothing else gives a literal
+/// its type (the receiver of a method), `201` would be an `i64`. A `bool` and
+/// an `i64` are written in place.
+#[test]
+fn a_changed_constant_keeps_its_type() {
+    let src = r#"#[summary("constants as receivers")]
+mod k {
+    const FLAG: bool = false;
+    const FLAGS: [bool; 1] = [false];
+    const STEP: u64 = 200;
+    const WIDE: i64 = 7;
+
+    #[effects(pure)]
+    fn all(x: usize) -> u64
+        requires x == 0,
+    {
+        let f: bool = FLAG;
+        let g: bool = FLAGS[x];
+        let w: i64 = WIDE;
+        STEP.wrapping_add(1)
+    }
+}
+"#;
+    let (ok, out) = cli::run(&["mutate", "--def", "k::all"], &one("k.bmb", src));
+    assert!(ok, "{out}");
+    let mut ms = rows(&out);
+    ms.pop();
+    let want = [
+        "let f: bool = true;",
+        "const FLAGS__m: [bool; 1] = [true];",
+        "let w: i64 = 8;",
+        "const STEP__m: u64 = 201;",
+        "STEP.wrapping_add(2)",
+    ];
+    for w in want {
+        let made = ms.iter().filter(|m| s(m, "text").contains(w)).count();
+        assert_eq!(made, 1, "{w}: {out}");
+    }
+    for m in &ms {
+        let (ok, diags) = cli::run(&["check"], &one("k.bmb", s(m, "text")));
+        assert!(ok, "{diags}");
+    }
 }

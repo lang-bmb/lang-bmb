@@ -827,7 +827,12 @@ fn site_of(e: &Expr, parent: Option<Span>, text: &str) -> Option<Site> {
                 .unwrap_or(e.span);
             splice(ctx, e.span.lo, e.span.hi, &radix.text(c + 1))
         }
-        ExprKind::Bool(b) => (b.to_string(), (!b).to_string()),
+        // The `false` a closure's struct holds has no text (`closures`).
+        ExprKind::Bool(b)
+            if e.span.lo < e.span.hi || e.span.file == crate::source::CONST_VALUES =>
+        {
+            (b.to_string(), (!b).to_string())
+        }
         ExprKind::If { cond, .. } => {
             let c = squash(src(cond.span));
             (c.clone(), format!("!({c})"))
@@ -1098,11 +1103,7 @@ fn lift_value(p: &mut Program, def: Span, at: Span, name: &str, ty: &TypeKind) -
     };
     let mut value = None;
     walk_block(&mut f.body, &mut |e, _| {
-        let data = matches!(
-            e.kind,
-            ExprKind::Array(_) | ExprKind::Call { .. } | ExprKind::StructLit { .. }
-        );
-        if value.is_none() && e.span == at && data {
+        if value.is_none() && e.span == at {
             let read = ExprKind::Var(Ident {
                 name: name.to_string(),
                 span: at,
@@ -1222,19 +1223,20 @@ pub fn mutate_sources(files: &[(String, String)], defs: &[String]) -> Result<Vec
             if !made {
                 // A site in the value of a constant: the parsed program
                 // has a name there. That one reading is written as the
-                // value, with the change: a scalar in place, an array or
-                // data value as a new constant of the constant's type that
-                // this function alone reads.
+                // value, with the change: an `i64`, `bool` or `char` in
+                // place, any other as a new constant of the constant's type
+                // that this function alone reads.
                 made = const_reading(f, s.span).is_some_and(|v| {
                     let at = v.span;
                     let put = find_mut(&mut prog, f.span)
                         .is_some_and(|g| apply_at(g, text, s.span, j, Some(&v)));
-                    if !put || s.span.file != crate::source::CONST_VALUES {
+                    let ty = fe.tables.types.get(&(at.file, at.lo, at.hi));
+                    let typed = matches!(ty, Some(TypeKind::Int(t)) if *t != IntTy::I64);
+                    if !put || !(typed || s.span.file == crate::source::CONST_VALUES) {
                         return put;
                     }
                     let read = text.get(at.lo as usize..at.hi as usize).unwrap_or_default();
                     let name = lifted_name(read, files);
-                    let ty = fe.tables.types.get(&(at.file, at.lo, at.hi));
                     lift_value(&mut prog, f.span, at, &name, ty.unwrap_or(&TypeKind::Error))
                 });
             }

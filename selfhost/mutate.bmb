@@ -12,7 +12,7 @@ mod mutate {
     #[summary("One single-node change to an executable body (stage0 Site): the changed node, and the text shown before and after the change")]
     struct Site { span: source::Span, before: String, after: String, k: usize, div: bool }
 
-    #[summary("State of one walk over a body, by mode. 0 collects: sites gets every site in visiting order. 1 applies: the k-th site is made in the tree and done is set. 2 applies by position: the k-th site of the node at at is made and done is set, and with put the name at the position of value is first replaced by value (a constant read there, written as its value). 3 finds the value of the constant read that holds the node at at: it is kept in value and found is set. 4 takes the array or data value at at: the node becomes the name in value, value the value that was there, and found is set. i counts the sites passed, bad is set where stage0 would stop")]
+    #[summary("State of one walk over a body, by mode. 0 collects: sites gets every site in visiting order. 1 applies: the k-th site is made in the tree and done is set. 2 applies by position: the k-th site of the node at at is made and done is set, and with put the name at the position of value is first replaced by value (a constant read there, written as its value). 3 finds the value of the constant read that holds the node at at: it is kept in value and found is set. 4 takes the value at at: the node becomes the name in value, value the value that was there, and found is set. i counts the sites passed, bad is set where stage0 would stop")]
     struct Walk { sites: Vec<Site>, mode: u8, k: usize, i: usize, done: bool, bad: bool, at: source::Span, put: bool, value: ast::Expr, found: bool }
 
     #[summary("Applies the j-th site of the node of the body of d at position at (stage0 apply_at). With put, the name at the position of value is first replaced by value. False when no such node has that site")]
@@ -280,48 +280,6 @@ mod mutate {
         }
     }
 
-    #[summary("Whether e is an array or data value as a constant is written (stage0 consts::literal_tree): an array, a variant with its arguments, a struct")]
-    #[effects(pure)]
-    fn is_data(e: &ast::Expr) -> bool {
-        match &e.kind {
-            ast::ExprKind::Int(_, _) => false,
-            ast::ExprKind::Float(_) => false,
-            ast::ExprKind::ByteLit(_) => false,
-            ast::ExprKind::ByteStr(_) => false,
-            ast::ExprKind::StrLit(_) => false,
-            ast::ExprKind::CharLit(_) => false,
-            ast::ExprKind::Bool(_) => false,
-            ast::ExprKind::Unit => false,
-            ast::ExprKind::Var(_) => false,
-            ast::ExprKind::Call(_) => true,
-            ast::ExprKind::Method(_) => false,
-            ast::ExprKind::Index(_, _) => false,
-            ast::ExprKind::Unary(_, _) => false,
-            ast::ExprKind::Binary(_, _, _) => false,
-            ast::ExprKind::Ref(_, _) => false,
-            ast::ExprKind::If(_) => false,
-            ast::ExprKind::Block(_) => false,
-            ast::ExprKind::Array(_) => true,
-            ast::ExprKind::Repeat(_) => false,
-            ast::ExprKind::Old(_) => false,
-            ast::ExprKind::Quant(_) => false,
-            ast::ExprKind::Trigger(_) => false,
-            ast::ExprKind::Closure(_) => false,
-            ast::ExprKind::StructLit(_) => true,
-            ast::ExprKind::Path(_) => false,
-            ast::ExprKind::Deref(_) => false,
-            ast::ExprKind::Field(_, _) => false,
-            ast::ExprKind::Match(_) => false,
-            ast::ExprKind::Return(_) => false,
-            ast::ExprKind::Try(_) => false,
-            ast::ExprKind::Loop(_) => false,
-            ast::ExprKind::Break(_) => false,
-            ast::ExprKind::Continue(_) => false,
-            ast::ExprKind::Range(_) => false,
-            ast::ExprKind::Error => false,
-        }
-    }
-
     #[summary("Whether the definition is an executable function")]
     #[effects(pure)]
     fn is_exec(d: &ast::FnDef) -> bool {
@@ -565,7 +523,7 @@ mod mutate {
         out
     }
 
-    #[summary("The sites at node e, described against the text of its file, in the order mutate numbers them (stage0 sites_of and site_of). parent is the position of the enclosing operator node when e is an operand, shown as context for a changed literal. An index node has two, `a[i + 1]` then `a[i - 1]`, unless it is a subslice `a[lo..hi]` or its index lies outside it; a literal past the largest that can be counted up in every integer type (i64::MAX - 1) has none")]
+    #[summary("The sites at node e, described against the text of its file, in the order mutate numbers them (stage0 sites_of and site_of). parent is the position of the enclosing operator node when e is an operand, shown as context for a changed literal. An index node has two, `a[i + 1]` then `a[i - 1]`, unless it is a subslice `a[lo..hi]` or its index lies outside it; the `false` that the struct of a closure holds has no text and is none; a literal past the largest that can be counted up in every integer type (i64::MAX - 1) has none")]
     #[effects(alloc)]
     fn sites_of(e: &ast::Expr, has_parent: bool, parent: source::Span, text: &str, bad: &mut bool) -> Vec<Site> {
         let mut out: Vec<Site> = Vec::new();
@@ -576,7 +534,7 @@ mod mutate {
             ast::ExprKind::ByteStr(_) => {},
             ast::ExprKind::StrLit(_) => {},
             ast::ExprKind::CharLit(_) => {},
-            ast::ExprKind::Bool(flag) => { if *flag { out.push(Site { span: e.span, before: String::from("true"), after: String::from("false"), k: 0, div: false }); } else { out.push(Site { span: e.span, before: String::from("false"), after: String::from("true"), k: 0, div: false }); } },
+            ast::ExprKind::Bool(flag) => { if e.span.lo >= e.span.hi && e.span.file != source::CONST_VALUES { return out; } if *flag { out.push(Site { span: e.span, before: String::from("true"), after: String::from("false"), k: 0, div: false }); } else { out.push(Site { span: e.span, before: String::from("false"), after: String::from("true"), k: 0, div: false }); } },
             ast::ExprKind::Unit => {},
             ast::ExprKind::Var(_) => {},
             ast::ExprKind::Call(_) => {},
@@ -667,7 +625,7 @@ mod mutate {
                 if !made {
                     match const_reading(&table[at].d, files[file].text.as_str(), ss[k].span) {
                         None => {},
-                        Some(value) => { site.put = true; site.value = value.clone(); made = edit(&mut prog, &mut site, files[file].text.as_str()); if made && ss[k].span.file == source::CONST_VALUES { let mut unread: bool = false; let read: String = part(files[file].text.as_str(), value.span.lo as usize, value.span.hi as usize, &mut unread); let name: String = lifted_name(read.as_str(), files); let mut lift: Edit = change(def, 4, 0); lift.at = value.span; lift.name = name; lift.ty = fe.ck.b.type_at(value.span); made = edit(&mut prog, &mut lift, files[file].text.as_str()); } },
+                        Some(value) => { site.put = true; site.value = value.clone(); made = edit(&mut prog, &mut site, files[file].text.as_str()); let ty: ast::TypeKind = fe.ck.b.type_at(value.span); let typed: bool = types::is_int(&ty) && !types::same(&ty, &ast::TypeKind::Int(ast::IntTy::I64)); if made && (typed || ss[k].span.file == source::CONST_VALUES) { let mut unread: bool = false; let read: String = part(files[file].text.as_str(), value.span.lo as usize, value.span.hi as usize, &mut unread); let name: String = lifted_name(read.as_str(), files); let mut lift: Edit = change(def, 4, 0); lift.at = value.span; lift.name = name; lift.ty = ty.clone(); made = edit(&mut prog, &mut lift, files[file].text.as_str()); } },
                     }
                 }
                 if !made {
@@ -770,7 +728,7 @@ mod mutate {
             return;
         }
         if w.mode == 4 {
-            if same_span(e.span, w.at) && is_data(e) {
+            if same_span(e.span, w.at) {
                 let taken: ast::ExprKind = e.kind.clone();
                 e.kind = w.value.kind.clone();
                 w.value = ast::Expr { kind: taken, span: w.at };
