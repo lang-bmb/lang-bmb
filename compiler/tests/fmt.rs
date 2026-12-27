@@ -798,6 +798,7 @@ fn runtime_dump_lists_the_constant_texts() {
             "text_cmp",
             "text_grow",
             "text_utf8",
+            "vec_more",
             "sys_args",
             "sys_child",
             "sys_clock",

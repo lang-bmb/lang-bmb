@@ -74,6 +74,7 @@ tests/conformance/03/owned_types_run.bmb
 tests/conformance/03/scalar_types_accepted.bmb
 tests/conformance/03/struct_and_match_values.bmb
 tests/conformance/03/text_operations.bmb
+tests/conformance/03/vec_many_elements.bmb
 tests/conformance/04/assert_statement.bmb
 tests/conformance/04/block_values.bmb
 tests/conformance/04/builtin_method_before_trait.bmb
