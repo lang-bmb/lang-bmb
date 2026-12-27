@@ -3,7 +3,7 @@ mod sat {
     #[summary("What a satisfiability check cost the solver (stage0 SatCost): the resource units of every query it sent, and the functions or points it left undecided")]
     struct Cost { rlimit: u64, undecided: usize }
 
-    #[summary("Whether the result of one function is fixed by its contract (stage0 Determinacy, with None): kind 0 one result for every input, 1 two results for one input (the input and each result, as a counterexample shows them), 2 undecided or not judged")]
+    #[summary("Whether the result of one function is fixed by its contract (stage0 Determinacy, with None): kind 0 one result for every input, 1 two results for one input (the input and each result, as a counterexample shows them), 2 undecided, 3 it has no ensures")]
     struct Det { path: String, span: source::Span, kind: u8, input: String, first: String, second: String }
 
     #[summary("The determinacy check of every function it judges, in path order, and what it cost")]
@@ -23,6 +23,18 @@ mod sat {
 
     #[summary("The solver one check holds from one function to the next (stage0's solver and solver_down of a check), whether it is down (it could not start, or the version check failed), and the resource units spent")]
     struct Solving { slot: Option<solver::Solver>, down: bool, spent: u64 }
+
+    #[summary("The disjunction of parts (stage0 any_of): false when there is none")]
+    #[effects(alloc)]
+    fn any_of(parts: &[String]) -> String {
+        if parts.len() == 0 {
+            String::from("false")
+        } else if parts.len() == 1 {
+            parts[0].clone()
+        } else {
+            types::cat3("(or ", encode_terms::join(parts, " ").as_str(), ")")
+        }
+    }
 
     #[summary("Adds the units a query spent, when it says")]
     #[effects(pure)]
@@ -53,7 +65,7 @@ mod sat {
         encode_query::Ctx { header: head, prefix: prefix, decls: encode_terms::join(decls, "\n"), limit: limit, axioms: shown.axioms.clone(), parts: shown.parts.clone(), valid: vs, sds: encode_query::to_decls(sds), dts: encode_query::to_dts(dts), consts: Vec::new(), own: table::new::<bool>() }
     }
 
-    #[summary("Whether each executable function's contract fixes its result (stage0 results_determined, W0918): without the body, can its requires and its ensures of two results that differ hold together? The query is the precondition check's with two results. Only functions with a named result of a scalar or struct type, ensures clauses and no &mut parameter (whose new values would be results too). A clause through a spec fn seen by name only allows any result of it, so such a function is not judged. who asks, query is the resource limit of a full query and rlimit the gate's")]
+    #[summary("Whether each executable function's contract fixes what it gives back (stage0 results_determined, W0918): the value returned and the new value behind each &mut parameter. Only functions that give something back, in path order. who asks, query is the resource limit of a full query and rlimit the gate's")]
     #[effects(alloc, io, nondet)]
     fn determined(ck: &body::Checked, pg: &encode_spec::Prog, sds: &[encode_spec::SpecDecl], dts: &[encode_decls::Decl], z3: &mut toolchain::Z3, who: solver::Asker, query: u64, rlimit: u64) -> Dets {
         let mut st: Solving = Solving { slot: None, down: is_err(&toolchain::check_z3(z3)), spent: 0 };
@@ -63,7 +75,7 @@ mod sat {
         {
             match pg.defs.nth(n) {
                 None => {},
-                Some(at) => { let path: String = pg.defs.key(n); let def: encode_spec::Def = pg.defs.items[at].clone(); match &def.d.ret.name { None => {}, Some(rn) => { if !def.inst && is_exec(def.d.kind) && def.d.post.len() > 0 && !has_mut_param(&def.d) { match pg.pr.t.fns.find(path.as_str()) { None => {}, Some(si) => { let sig: types::FnSig = pg.pr.t.fns.items[si].clone(); let span: source::Span = def.d.post[0].span.to(def.d.post[def.d.post.len() - 1].span); let shown: encode_query::Revealed = encode_query::revealed_axioms(pg, path.as_str(), &def); let mut ex: encode_exec::Exec = encode_exec::new_exec(pg, path.as_str(), def.unit.as_str()); ex.entry_params(&def.d, pg); let inputs: Vec<encode_spec::Shown> = ex.inputs.clone(); let req: Vec<String> = ex.entry_requires(&def.d, pg); encode_exec::extend(&mut ex.enc.pc, req.as_slice()); let env: table::Table<encode_terms::Val> = ex.vars.clone(); let was: table::Table<encode_terms::Val> = ex.was.clone(); let ret: ast::TypeKind = ex.ret_ty(pg); let r1: encode_terms::Val = ex.enc.fresh_val("result.one", &ret, pg, 100000); let r2: encode_terms::Val = ex.enc.fresh_val("result.two", &ret, pg, 100000); match differ(&r1, &r2, 100000) { None => {}, Some(neq) => { two_results(&mut ex, &def.d, rn.name.as_str(), &r1, &ret, &env, &was, pg); two_results(&mut ex, &def.d, rn.name.as_str(), &r2, &ret, &env, &was, pg); ex.enc.pc.push(neq); let mut text: String = encode_terms::join(ex.enc.pc.as_slice(), "\n"); for k in 0..shown.axioms.len() invariant 0 <= k && k <= shown.axioms.len(), { text.push_str(shown.axioms[k].b.as_str()); } let hidden: Vec<String> = prove::hidden_predicates(pg, shown.axioms.as_slice(), text.as_str(), def.unit.as_str()); if hidden.len() > 0 || st.down { rows.push(Det { path: path.clone(), span: span, kind: 2, input: String::new(), first: String::new(), second: String::new() }); } else { let cx: encode_query::Ctx = ctx(&sig, ex.enc.fr.decls.as_slice(), &shown, ex.valid_defs.as_slice(), sds, dts, query, rlimit); let verdict: u8 = sat_of(&mut st, z3, who, &cx, pg, ex.enc.pc.as_slice()); rows.push(witness(&mut st, verdict, path.as_str(), span, inputs.as_slice(), rn.name.as_str(), &r1, &r2, &ret, ck, pg)); } }, } }, } } }, } },
+                Some(at) => { let path: String = pg.defs.key(n); let def: encode_spec::Def = pg.defs.items[at].clone(); match pg.pr.t.fns.find(path.as_str()) { None => {}, Some(si) => { let sig: types::FnSig = pg.pr.t.fns.items[si].clone(); if !def.inst && is_exec(def.d.kind) && (has_mut_param(&def.d) || !is_unit(&sig.ret)) { rows.push(judged(&mut st, path.as_str(), &def, &sig, ck, pg, sds, dts, z3, who, query, rlimit)); } }, } },
             }
         }
         prove::let_go(&mut st.slot);
@@ -78,21 +90,64 @@ mod sat {
         Dets { rows: rows, cost: Cost { rlimit: st.spent, undecided: undecided } }
     }
 
-    #[summary("`a != b` of two values of one type (stage0 differ): for scalars and structs of them, false for a struct of no fields; None for arrays and slices, which have no extensional disequality here")]
+    #[summary("`a != b` of two values of one type, to assert (stage0 differ): an array differs in its length or at an index within it, one new constant each; false for a struct of no fields and the unit value")]
     #[effects(alloc)]
-    fn differ(a: &encode_terms::Val, b: &encode_terms::Val, f: usize) -> Option<String>
+    fn differ(fr: &mut encode_terms::Fresh, a: &encode_terms::Val, b: &encode_terms::Val, f: usize) -> String
         decreases f,
     {
         if f == 0 {
-            return None;
+            return String::from("true");
         }
         match a {
-            encode_terms::Val::S(x) => match b { encode_terms::Val::S(y) => Some(types::cat5("(not (= ", x.as_str(), " ", y.as_str(), "))")), encode_terms::Val::A(e1, l1) => None, encode_terms::Val::Unit => None, encode_terms::Val::Struct(s1) => None, encode_terms::Val::Arr(r1, n1) => None, },
-            encode_terms::Val::A(e2, l2) => None,
-            encode_terms::Val::Unit => None,
-            encode_terms::Val::Struct(xs) => match b { encode_terms::Val::S(y2) => None, encode_terms::Val::A(e3, l3) => None, encode_terms::Val::Unit => None, encode_terms::Val::Struct(ys) => { if xs.len() != ys.len() { return None; } let mut parts: Vec<String> = Vec::new(); for i in 0..xs.len() invariant 0 <= i && i <= xs.len(), { if i < ys.len() { parts.push(differ(&xs[i], &ys[i], f - 1)?); } } if parts.len() == 0 { Some(String::from("false")) } else if parts.len() == 1 { Some(parts[0].clone()) } else { Some(types::cat3("(or ", encode_terms::join(parts.as_slice(), " ").as_str(), ")")) } }, encode_terms::Val::Arr(r2, n2) => None, },
-            encode_terms::Val::Arr(r3, n3) => None,
+            encode_terms::Val::S(x) => { match b { encode_terms::Val::S(y) => { return types::cat5("(not (= ", x.as_str(), " ", y.as_str(), "))"); }, encode_terms::Val::A(_, _) => {}, encode_terms::Val::Unit => {}, encode_terms::Val::Struct(_) => {}, encode_terms::Val::Arr(_, _) => {}, } },
+            encode_terms::Val::A(e1, l1) => { match b { encode_terms::Val::S(_) => {}, encode_terms::Val::A(e2, l2) => { let at: String = encode_terms::fresh(fr, "differ.at", "Int"); let p: encode_terms::Val = encode_terms::Val::S(types::cat5("(select ", e1.as_str(), " ", at.as_str(), ")")); let q: encode_terms::Val = encode_terms::Val::S(types::cat5("(select ", e2.as_str(), " ", at.as_str(), ")")); let inside: String = differ(fr, &p, &q, f - 1); return differ_at(at.as_str(), l1.as_str(), l2.as_str(), inside.as_str()); }, encode_terms::Val::Unit => {}, encode_terms::Val::Struct(_) => {}, encode_terms::Val::Arr(_, _) => {}, } },
+            encode_terms::Val::Unit => {},
+            encode_terms::Val::Struct(xs) => { match b { encode_terms::Val::S(_) => {}, encode_terms::Val::A(_, _) => {}, encode_terms::Val::Unit => {}, encode_terms::Val::Struct(ys) => { let mut parts: Vec<String> = Vec::new(); for i in 0..xs.len() invariant 0 <= i && i <= xs.len(), { if i < ys.len() { parts.push(differ(fr, &xs[i], &ys[i], f - 1)); } } return any_of(parts.as_slice()); }, encode_terms::Val::Arr(_, _) => {}, } },
+            encode_terms::Val::Arr(r1, n1) => { match b { encode_terms::Val::S(_) => {}, encode_terms::Val::A(_, _) => {}, encode_terms::Val::Unit => {}, encode_terms::Val::Struct(_) => {}, encode_terms::Val::Arr(r2, n2) => { let at2: String = encode_terms::fresh(fr, "differ.at", "Int"); let p2: encode_terms::Val = encode_terms::select_val(&**r1, at2.as_str(), 100000); let q2: encode_terms::Val = encode_terms::select_val(&**r2, at2.as_str(), 100000); let inside2: String = differ(fr, &p2, &q2, f - 1); return differ_at(at2.as_str(), n1.as_str(), n2.as_str(), inside2.as_str()); }, } },
         }
+        String::from("false")
+    }
+
+    #[summary("Two arrays of lengths m and n differ: in length, or at the index at, where inside says that their elements differ")]
+    #[effects(alloc)]
+    fn differ_at(at: &str, m: &str, n: &str, inside: &str) -> String {
+        types::cat7("(or (not (= ", m, " ", n, types::cat5(")) (and (<= 0 ", at, ") (< ", at, " ").as_str(), m, types::cat3(") ", inside, "))").as_str())
+    }
+
+    #[summary("What a call of d may leave (one result of stage0 results_determined): a new value behind each &mut parameter and the value returned, valid, with the ensures clauses assumed of them. which names their constants, env is the entry state and was the values of old")]
+    #[effects(alloc)]
+    fn given_back(ex: &mut encode_exec::Exec, d: &ast::FnDef, path: &str, which: &str, env: &table::Table<encode_terms::Val>, was: &table::Table<encode_terms::Val>, pg: &encode_spec::Prog) -> Vec<encode_spec::Shown> {
+        let mut e: table::Table<encode_terms::Val> = env.clone();
+        let mut out: Vec<encode_spec::Shown> = Vec::new();
+        for i in 0..d.params.len()
+            invariant 0 <= i && i <= d.params.len(),
+        {
+            if encode_exec::mut_ref(&d.params[i].ty.kind) {
+                let n: String = d.params[i].name.name.clone();
+                match env.find(n.as_str()) {
+                    None => {},
+                    Some(at) => { let ty: ast::TypeKind = ex.enc.local_ty(n.as_str(), pg); let grows: bool = ex.is_vec_local(n.as_str(), pg); let v: encode_terms::Val = ex.behind_mut_after(types::cat3(n.as_str(), ".", which).as_str(), &env.items[at], &ty, grows, pg); ex.assume_valid(&v, &ty, pg); if encode_exec::text_at(pg, path, i) { ex.assume_text(&v); } e.insert(n.as_str(), v.clone()); out.push(encode_spec::Shown { name: n, v: v, ty: ty }); },
+                }
+            }
+        }
+        let ret: ast::TypeKind = ex.ret_ty(pg);
+        let r: encode_terms::Val = ex.enc.fresh_val(types::cat2("result.", which).as_str(), &ret, pg, 100000);
+        ex.assume_valid(&r, &ret, pg);
+        if encode_exec::text_ret(pg, path) {
+            ex.assume_text(&r);
+        }
+        let name: String = match &d.ret.name {
+            None => String::from("result"),
+            Some(rn) => { e.insert(rn.name.as_str(), r.clone()); rn.name.clone() },
+        };
+        out.push(encode_spec::Shown { name: name, v: r, ty: ret });
+        for k in 0..d.post.len()
+            invariant 0 <= k && k <= d.post.len(),
+        {
+            let g: String = encode_terms::scalar_of(&ex.enc.spec_expr(&d.post[k], &e, was, pg, 100000));
+            ex.enc.pc.push(g);
+        }
+        out
     }
 
     #[summary("Whether any parameter of d is a &mut")]
@@ -121,6 +176,75 @@ mod sat {
     #[effects(pure)]
     fn is_exec(k: ast::FnKind) -> bool {
         !body::is_spec(k) && !body::is_proof(k)
+    }
+
+    #[summary("Whether t is the unit type")]
+    #[effects(pure)]
+    fn is_unit(t: &ast::TypeKind) -> bool {
+        match t {
+            ast::TypeKind::Int(_) => false,
+            ast::TypeKind::F64 => false,
+            ast::TypeKind::Bool => false,
+            ast::TypeKind::Unit => true,
+            ast::TypeKind::Char => false,
+            ast::TypeKind::String => false,
+            ast::TypeKind::Str => false,
+            ast::TypeKind::Array(_, _) => false,
+            ast::TypeKind::ArrayN(_, _) => false,
+            ast::TypeKind::Slice(_) => false,
+            ast::TypeKind::Ref(_, _) => false,
+            ast::TypeKind::Named(_, _) => false,
+            ast::TypeKind::Vec(_) => false,
+            ast::TypeKind::Box(_) => false,
+            ast::TypeKind::Param(_) => false,
+            ast::TypeKind::Never => false,
+            ast::TypeKind::Error => false,
+        }
+    }
+
+    #[summary("The determinacy of one function (one round of stage0 results_determined): without the body, can its requires and its ensures of two results that differ hold together? The query is the precondition check's with two results. A clause through a spec fn seen by name only allows any result of it: two results would be the uninterpreted symbol's and are not judged, one for any value of it is one")]
+    #[effects(alloc, io, nondet)]
+    fn judged(st: &mut Solving, path: &str, def: &encode_spec::Def, sig: &types::FnSig, ck: &body::Checked, pg: &encode_spec::Prog, sds: &[encode_spec::SpecDecl], dts: &[encode_decls::Decl], z3: &mut toolchain::Z3, who: solver::Asker, query: u64, rlimit: u64) -> Det {
+        let last: usize = def.d.post.len();
+        if last == 0 {
+            return Det { path: String::from(path), span: def.d.span, kind: 3, input: String::new(), first: String::new(), second: String::new() };
+        }
+        let span: source::Span = def.d.post[0].span.to(def.d.post[last - 1].span);
+        let shown: encode_query::Revealed = encode_query::revealed_axioms(pg, path, def);
+        let mut ex: encode_exec::Exec = encode_exec::new_exec(pg, path, def.unit.as_str());
+        ex.entry_params(&def.d, pg);
+        let inputs: Vec<encode_spec::Shown> = ex.inputs.clone();
+        let req: Vec<String> = ex.entry_requires(&def.d, pg);
+        encode_exec::extend(&mut ex.enc.pc, req.as_slice());
+        let env: table::Table<encode_terms::Val> = ex.vars.clone();
+        let was: table::Table<encode_terms::Val> = ex.was.clone();
+        let one: Vec<encode_spec::Shown> = given_back(&mut ex, &def.d, path, "one", &env, &was, pg);
+        let two: Vec<encode_spec::Shown> = given_back(&mut ex, &def.d, path, "two", &env, &was, pg);
+        let mut parts: Vec<String> = Vec::new();
+        for i in 0..one.len()
+            invariant 0 <= i && i <= one.len(),
+        {
+            if i < two.len() {
+                parts.push(differ(&mut ex.enc.fr, &one[i].v, &two[i].v, 100000));
+            }
+        }
+        ex.enc.pc.push(any_of(parts.as_slice()));
+        let mut text: String = encode_terms::join(ex.enc.pc.as_slice(), "\n");
+        for k in 0..shown.axioms.len()
+            invariant 0 <= k && k <= shown.axioms.len(),
+        {
+            text.push_str(shown.axioms[k].b.as_str());
+        }
+        let hidden: Vec<String> = prove::hidden_predicates(pg, shown.axioms.as_slice(), text.as_str(), def.unit.as_str());
+        let mut verdict: u8 = 2;
+        if !st.down {
+            let cx: encode_query::Ctx = ctx(sig, ex.enc.fr.decls.as_slice(), &shown, ex.valid_defs.as_slice(), sds, dts, query, rlimit);
+            verdict = sat_of(st, z3, who, &cx, pg, ex.enc.pc.as_slice());
+            if verdict == 1 && hidden.len() > 0 {
+                verdict = 2;
+            }
+        }
+        witness(st, verdict, path, span, inputs.as_slice(), one.as_slice(), two.as_slice(), ck, pg)
     }
 
     #[summary("Whether the preconditions of every executable function that has any can hold together (stage0 preconditions_satisfiable, W0901). The query is the prover's own encoding of the function's entry state: parameter range facts and type invariants (ADR-0060), the definitions its #[uses] reveals, and the clauses. Per function with clauses, in path order: its path, the span from the first to the last clause, and its verdict (0: they cannot hold together, so the function can never be called and every proof about it is vacuous; 1: they can; 2: undecided, or the solver could not run). who asks, query is the resource limit of a full query and rlimit the gate's")]
@@ -296,20 +420,6 @@ mod sat {
         last
     }
 
-    #[summary("Assumes result r of type ret valid and each ensures clause of d with the result named name bound to r (one result of stage0 results_determined)")]
-    #[effects(alloc)]
-    fn two_results(ex: &mut encode_exec::Exec, d: &ast::FnDef, name: &str, r: &encode_terms::Val, ret: &ast::TypeKind, env: &table::Table<encode_terms::Val>, was: &table::Table<encode_terms::Val>, pg: &encode_spec::Prog) -> () {
-        ex.assume_valid(r, ret, pg);
-        let mut e: table::Table<encode_terms::Val> = env.clone();
-        e.insert(name, r.clone());
-        for i in 0..d.post.len()
-            invariant 0 <= i && i <= d.post.len(),
-        {
-            let g: String = encode_terms::scalar_of(&ex.enc.spec_expr(&d.post[i], &e, was, pg, 100000));
-            ex.enc.pc.push(g);
-        }
-    }
-
     #[summary("The points of each definition that its own encoding makes unreachable (stage0 vacuous_ends, the reach points of verify_pass): each loop exit and the end of each executable body, with the path condition there refuted by the solver. In a verified function with satisfiable preconditions this cannot happen honestly, so a refuted point means the proofs after it hold vacuously. Each point is asked in turn: the probe, its exact bit-vector form, the definitions as recursive functions (each at the probe's share and taken when it answers), the full query under the reach limit, and the ground instances; an undecided point is counted. The pass is the first of the proof gate, without trusted facts in a program with escapes (ADR-0029 §2). who asks, query is the resource limit of a full query and rlimit the gate's")]
     #[effects(alloc, io, nondet)]
     fn vacuous(ck: &body::Checked, pg: &encode_spec::Prog, sds: &[encode_spec::SpecDecl], dts: &[encode_decls::Decl], z3: &mut toolchain::Z3, who: solver::Asker, query: u64, rlimit: u64) -> Points {
@@ -336,14 +446,14 @@ mod sat {
 
     #[summary("The row of a determinacy check from its verdict: one result when the two cannot differ; two, with the input and each result as a counterexample shows them from the solver's model, when they can; undecided otherwise")]
     #[effects(alloc, io, nondet)]
-    fn witness(st: &mut Solving, verdict: u8, path: &str, span: source::Span, inputs: &[encode_spec::Shown], name: &str, r1: &encode_terms::Val, r2: &encode_terms::Val, ret: &ast::TypeKind, ck: &body::Checked, pg: &encode_spec::Prog) -> Det {
+    fn witness(st: &mut Solving, verdict: u8, path: &str, span: source::Span, inputs: &[encode_spec::Shown], one: &[encode_spec::Shown], two: &[encode_spec::Shown], ck: &body::Checked, pg: &encode_spec::Prog) -> Det {
         if verdict == 0 {
             return Det { path: String::from(path), span: span, kind: 0, input: String::new(), first: String::new(), second: String::new() };
         }
         if verdict == 1 {
             match &mut st.slot {
                 None => {},
-                Some(sol) => { let input: String = model::counterexample(sol, inputs, &pg.pr.t, &ck.names); let mut one: Vec<encode_spec::Shown> = Vec::new(); one.push(encode_spec::Shown { name: String::from(name), v: r1.clone(), ty: ret.clone() }); let first: String = model::counterexample(sol, one.as_slice(), &pg.pr.t, &ck.names); let mut other: Vec<encode_spec::Shown> = Vec::new(); other.push(encode_spec::Shown { name: String::from(name), v: r2.clone(), ty: ret.clone() }); let second: String = model::counterexample(sol, other.as_slice(), &pg.pr.t, &ck.names); return Det { path: String::from(path), span: span, kind: 1, input: input, first: first, second: second }; },
+                Some(sol) => { let input: String = model::counterexample(sol, inputs, &pg.pr.t, &ck.names); let first: String = model::counterexample(sol, one, &pg.pr.t, &ck.names); let second: String = model::counterexample(sol, two, &pg.pr.t, &ck.names); return Det { path: String::from(path), span: span, kind: 1, input: input, first: first, second: second }; },
             }
         }
         Det { path: String::from(path), span: span, kind: 2, input: String::new(), first: String::new(), second: String::new() }

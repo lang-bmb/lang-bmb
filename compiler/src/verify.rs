@@ -9219,8 +9219,10 @@ pub fn preconditions_satisfiable(
     (out, cost)
 }
 
-/// What a function's contract says of its result (W0918).
+/// What a function's contract says of what it gives back (W0918).
 pub enum Determinacy {
+    /// Nothing: it has no `ensures`.
+    Unsaid,
     /// One result for every input the `requires` admit.
     One,
     /// An input with two results the `ensures` both allow: the input and
@@ -9232,32 +9234,49 @@ pub enum Determinacy {
     },
 }
 
-/// `a != b` of two values of one type, for scalars and structs of them;
-/// `None` for arrays and slices (no extensional disequality here).
-fn differ(a: &Val, b: &Val) -> Option<String> {
-    match (a, b) {
-        (Val::S(x), Val::S(y)) => Some(format!("(not (= {x} {y}))")),
-        (Val::Struct(xs), Val::Struct(ys)) if xs.len() == ys.len() => {
-            let parts: Option<Vec<String>> = xs.iter().zip(ys).map(|(x, y)| differ(x, y)).collect();
-            let parts = parts?;
-            Some(match parts.len() {
-                0 => "false".to_string(),
-                1 => parts[0].clone(),
-                _ => format!("(or {})", parts.join(" ")),
-            })
+/// `a != b` of two values of one type, to assert: an array differs in its
+/// length or at an index within it, one new constant each.
+fn differ(enc: &mut Enc, a: &Val, b: &Val) -> String {
+    let (at, x, y, m, n) = match (a, b) {
+        (Val::S(x), Val::S(y)) => return format!("(not (= {x} {y}))"),
+        (Val::Struct(xs), Val::Struct(ys)) => {
+            let parts: Vec<String> = xs.iter().zip(ys).map(|(x, y)| differ(enc, x, y)).collect();
+            return any_of(&parts);
         }
-        _ => None,
+        (Val::A { elems: x, len: m }, Val::A { elems: y, len: n }) => {
+            let at = enc.fresh("differ.at", "Int");
+            let one = |e: &String| Val::S(format!("(select {e} {at})"));
+            let (x, y) = (one(x), one(y));
+            (at, x, y, m, n)
+        }
+        (Val::Arr { elem: x, len: m }, Val::Arr { elem: y, len: n }) => {
+            let at = enc.fresh("differ.at", "Int");
+            let (x, y) = (select_val(x, &at), select_val(y, &at));
+            (at, x, y, m, n)
+        }
+        _ => return "false".to_string(),
+    };
+    let inside = differ(enc, &x, &y);
+    format!("(or (not (= {m} {n})) (and (<= 0 {at}) (< {at} {m}) {inside}))")
+}
+
+/// The disjunction of `parts`.
+fn any_of(parts: &[String]) -> String {
+    match parts {
+        [] => "false".to_string(),
+        [one] => one.clone(),
+        _ => format!("(or {})", parts.join(" ")),
     }
 }
 
-/// Whether each executable function's contract fixes its result (AI-user feedback P7): without the body, can
+/// Whether each executable function's contract fixes what it gives back (AI-user feedback P7): without the body, can
 /// `requires(x) ∧ ensures(x, r1) ∧ ensures(x, r2) ∧ r1 ≠ r2` hold? The
 /// query is W0901's (the entry state, the revealed definitions, the pinned
-/// seed and `rlimit`) with two results. Only functions with a named result
-/// of a scalar or struct type, `ensures` clauses and no `&mut` parameter
-/// (whose new values would be results too). Per such function, in path
-/// order: its path, the span of its `ensures`, and `Some(One)`,
-/// `Some(Two {..})` or `None` (undecided, or the solver could not run).
+/// seed and `rlimit`) with two results: the value returned and the new value
+/// behind each `&mut` parameter. Per function that gives something back, in
+/// path order: its path, the span of its `ensures`, and `Some(Unsaid)` (it
+/// has none), `Some(One)`, `Some(Two {..})` or `None` (undecided, or the
+/// solver could not run).
 pub fn results_determined(
     p: &Program,
     t: &Tables,
@@ -9279,14 +9298,15 @@ pub fn results_determined(
         .collect();
     for (path, d) in &prog.defs {
         let f = d.f;
-        let Some(rn) = &f.ret.name else { continue };
-        if d.inst
-            || f.kind != FnKind::Exec
-            || f.ensures.is_empty()
-            || f.params
-                .iter()
-                .any(|p| matches!(p.ty.kind, TypeKind::Ref { mutable: true, .. }))
-        {
+        let ret = &t.fns[path].ret;
+        let muts: Vec<usize> = (0..f.params.len())
+            .filter(|&i| matches!(f.params[i].ty.kind, TypeKind::Ref { mutable: true, .. }))
+            .collect();
+        if d.inst || f.kind != FnKind::Exec || (*ret == TypeKind::Unit && muts.is_empty()) {
+            continue;
+        }
+        if f.ensures.is_empty() {
+            out.push((path.clone(), f.span, Some(Determinacy::Unsaid)));
             continue;
         }
         let span = f.ensures[0].span.to(f.ensures[f.ensures.len() - 1].span);
@@ -9303,37 +9323,51 @@ pub fn results_determined(
         let req = enc.entry_requires(f);
         enc.pc.extend(req);
         let (env, old) = enc.cur_env();
-        let ret = crate::check::subst(&t.fns[path].ret, &enc.tsub);
-        let (r1, r2) = (
-            enc.fresh_val("result.one", &ret),
-            enc.fresh_val("result.two", &ret),
-        );
-        let Some(neq) = differ(&r1, &r2) else {
-            continue;
-        };
-        for r in [&r1, &r2] {
-            enc.assume_valid(r, &ret);
+        let ret = crate::check::subst(ret, &enc.tsub);
+        let mut results: [Vec<(String, Val, TypeKind)>; 2] = Default::default();
+        for (given, which) in results.iter_mut().zip(["one", "two"]) {
             let mut e = env.clone();
-            e.insert(rn.name.clone(), r.clone());
+            for &i in &muts {
+                let n = f.params[i].name.name.clone();
+                let (ty, grows) = (enc.local_ty(&n), enc.is_vec_local(&n));
+                let v = enc.behind_mut_after(&format!("{n}.{which}"), &env[&n], &ty, grows);
+                enc.assume_valid(&v, &ty);
+                if enc.text_at(path, Some(i)) {
+                    enc.assume_text(&v);
+                }
+                e.insert(n.clone(), v.clone());
+                given.push((n, v, ty));
+            }
+            let r = enc.fresh_val(&format!("result.{which}"), &ret);
+            enc.assume_valid(&r, &ret);
+            if enc.text_at(path, None) {
+                enc.assume_text(&r);
+            }
+            let n = f.ret.name.as_ref().map(|n| n.name.clone());
+            if let Some(n) = &n {
+                e.insert(n.clone(), r.clone());
+            }
+            given.push((n.unwrap_or("result".to_string()), r, ret.clone()));
             for en in &f.ensures {
                 let g = enc.spec(en, &e, &old).s();
                 enc.pc.push(g);
             }
         }
-        enc.pc.push(neq);
+        let [one, two] = &results;
+        let parts: Vec<String> = (one.iter().zip(two))
+            .map(|(a, b)| differ(&mut enc, &a.1, &b.1))
+            .collect();
+        enc.pc.push(any_of(&parts));
         // A clause through a spec fn seen by name only allows any result
-        // of it: the answer would be the uninterpreted symbol's, not the
-        // contract's. Not judged.
+        // of it: two results would be the uninterpreted symbol's, not the
+        // contract's, and are not judged; one for any value of it is one.
         // The revealed definitions' bodies count: a spec fn they name is not
         // revealed with them (ADR-0096).
         let mut text = enc.pc.join("\n");
         for (_, ax) in &axioms {
             text.push_str(ax);
         }
-        if !hidden_predicates(&spec_syms, &axioms, &text, &d.mod_path).is_empty() {
-            out.push((path.clone(), span, None));
-            continue;
-        }
+        let hidden = !hidden_predicates(&spec_syms, &axioms, &text, &d.mod_path).is_empty();
         if solver_down {
             out.push((path.clone(), span, None));
             continue;
@@ -9354,13 +9388,11 @@ pub fn results_determined(
         });
         let det = match verdict {
             Some(false) => Some(Determinacy::One),
-            Some(true) => solver.as_mut().map(|sol| {
-                let one = |v: &Val| vec![(rn.name.clone(), v.clone(), ret.clone())];
-                Determinacy::Two {
-                    input: counterexample(sol, &inputs, t),
-                    first: counterexample(sol, &one(&r1), t),
-                    second: counterexample(sol, &one(&r2), t),
-                }
+            Some(true) if hidden => None,
+            Some(true) => solver.as_mut().map(|sol| Determinacy::Two {
+                input: counterexample(sol, &inputs, t),
+                first: counterexample(sol, one, t),
+                second: counterexample(sol, two, t),
             }),
             None => None,
         };

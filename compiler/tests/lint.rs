@@ -224,7 +224,7 @@ fn each_report_and_nothing_else() {
         line.starts_with(
             "{\"summary\":true,\"defs\":5,\"reports\":3,\"verifications\":6,\"skipped\":0,\"mutants\":2,\"surviving\":0,\"mutants_skipped\":0,\"pre_rlimit\":"
         ) && line.contains(",\"pre_undecided\":0,\"reach_rlimit\":")
-            && line.ends_with(",\"reach_undecided\":0,\"det_rlimit\":null,\"det_undecided\":null}"),
+            && line.ends_with(",\"reach_undecided\":0,\"det_rlimit\":null,\"det_undecided\":null,\"det\":null}"),
         "{line}"
     );
     for k in ["pre_rlimit", "reach_rlimit"] {
@@ -1844,9 +1844,11 @@ mod w {
 /// W0918: asked by `--select`, a contract that fixes its
 /// result says nothing; one that bounds it shows an input and two results
 /// its postconditions both allow; a clause through a spec fn seen by name
-/// only (`huge`, which `big`'s body names, ADR-0096) is not judged (counted
-/// undecided), nor a function with a `&mut` parameter. A plain
-/// run does not ask.
+/// only (`huge`, which `big`'s body names, ADR-0096) that would allow two is
+/// not judged (counted undecided), and fixes the result when it would not
+/// whatever it says (`named`). The new value behind a `&mut` parameter is a
+/// result too, and arrays differ by length or element. The summary row lists
+/// what each contract was found to be. A plain run does not ask.
 #[test]
 fn determinacy_shows_two_results_on_request() {
     let src = r#"#[summary("t")]
@@ -1886,12 +1888,61 @@ mod d {
         *a = *a + 1;
         0
     }
+
+    #[effects(pure)]
+    fn bump_to(a: &mut i64) -> ()
+        requires *a < 1000,
+        ensures *a == *old(a) + 1,
+    {
+        *a = *a + 1;
+    }
+
+    spec fn far(x: i64) -> i64 { near(x) }
+
+    spec fn near(x: i64) -> i64 { x }
+
+    #[effects(pure)]
+    #[uses(near)]
+    fn named(x: i64) -> (r: i64)
+        ensures r == near(x) || r == near(x) && far(x) == 0,
+    {
+        x
+    }
+
+    spec fn blank(v: &[u8]) -> bool { forall|i: usize| i < v.len() ==> #[trigger] v[i] == 0 }
+
+    #[effects(alloc)]
+    fn zeros(n: usize) -> (r: Vec<u8>)
+        ensures r.len() == n, blank(r.as_slice()),
+    {
+        let mut v: Vec<u8> = Vec::new();
+        while v.len() < n
+            invariant v.len() <= n, blank(v.as_slice()),
+            decreases n - v.len(),
+        {
+            v.push(0);
+        }
+        v
+    }
+
+    #[effects(alloc)]
+    fn some_bytes(n: usize) -> (r: Vec<u8>)
+        ensures r.len() == n,
+    {
+        zeros(n)
+    }
+
+    #[effects(pure)]
+    fn silent(x: i64) -> i64 { x }
+
+    #[effects(pure)]
+    fn nothing(x: i64) -> () {}
 }
 "#;
     let files = one("d.bmb", src);
     let out = lint_args(&["lint", "--select", "W0918"], &files).unwrap();
     let ds = rows(&out.diagnostics);
-    assert_eq!(ds.len(), 1, "{}", out.diagnostics);
+    assert_eq!(ds.len(), 3, "{}", out.diagnostics);
     assert_eq!(s(&ds[0], "code"), "W0918");
     let msg = s(&ds[0], "message");
     assert!(
@@ -1905,6 +1956,8 @@ mod d {
     assert_eq!((n(&ds[0], "line"), n(&ds[0], "col")), (18, 17));
     let last = rows(&out.report()).pop().unwrap();
     assert_eq!(n(&last, "det_undecided"), 1, "{}", out.report());
+    let det = r#""det":{"fixed":["d::bump_to","d::named","d::twice","d::zeros"],"open":["d::above","d::bump","d::opaque","d::some_bytes"],"none":["d::silent"]}}"#;
+    assert!(out.report().trim_end().ends_with(det), "{}", out.report());
     let plain = lint_sources(&files).unwrap();
     assert!(
         !plain.diagnostics.contains("W0918"),

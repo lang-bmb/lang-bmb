@@ -140,13 +140,17 @@ pub struct LintOutput {
     pub reach_cost: Option<SatCost>,
     /// What the determinacy check (W0918) cost, if it ran.
     pub det_cost: Option<SatCost>,
+    /// What it found, if it ran: the functions whose contract fixes what
+    /// they give back, those not shown to, and those that say nothing.
+    pub det: Option<[Vec<String>; 3]>,
     /// False when the proof gate could not run.
     pub ok: bool,
 }
 
 impl LintOutput {
     /// JSONL: the diagnostics, then
-    /// `{"summary":true,"defs","reports","verifications","skipped","mutants","surviving","mutants_skipped","pre_rlimit","pre_undecided","reach_rlimit","reach_undecided","det_rlimit","det_undecided"}`.
+    /// `{"summary":true,"defs","reports","verifications","skipped","mutants","surviving","mutants_skipped","pre_rlimit","pre_undecided","reach_rlimit","reach_undecided","det_rlimit","det_undecided","det"}`;
+    /// `det` is `null` or `{"fixed":[..],"open":[..],"none":[..]}`, paths in order.
     pub fn report(&self) -> String {
         let cost = |c: Option<SatCost>| {
             c.map_or(("null".to_string(), "null".to_string()), |c| {
@@ -156,8 +160,19 @@ impl LintOutput {
         let (pre_rlimit, pre_undecided) = cost(self.pre_cost);
         let (reach_rlimit, reach_undecided) = cost(self.reach_cost);
         let (det_rlimit, det_undecided) = cost(self.det_cost);
+        let det = self
+            .det
+            .as_ref()
+            .map_or("null".to_string(), |[fixed, open, none]| {
+                let list = |ps: &[String]| {
+                    let qs: Vec<String> = ps.iter().map(|p| format!("\"{p}\"")).collect();
+                    qs.join(",")
+                };
+                let (fixed, open, none) = (list(fixed), list(open), list(none));
+                format!("{{\"fixed\":[{fixed}],\"open\":[{open}],\"none\":[{none}]}}")
+            });
         format!(
-            "{}{{\"summary\":true,\"defs\":{},\"reports\":{},\"verifications\":{},\"skipped\":{},\"mutants\":{},\"surviving\":{},\"mutants_skipped\":{},\"pre_rlimit\":{pre_rlimit},\"pre_undecided\":{pre_undecided},\"reach_rlimit\":{reach_rlimit},\"reach_undecided\":{reach_undecided},\"det_rlimit\":{det_rlimit},\"det_undecided\":{det_undecided}}}\n",
+            "{}{{\"summary\":true,\"defs\":{},\"reports\":{},\"verifications\":{},\"skipped\":{},\"mutants\":{},\"surviving\":{},\"mutants_skipped\":{},\"pre_rlimit\":{pre_rlimit},\"pre_undecided\":{pre_undecided},\"reach_rlimit\":{reach_rlimit},\"reach_undecided\":{reach_undecided},\"det_rlimit\":{det_rlimit},\"det_undecided\":{det_undecided},\"det\":{det}}}\n",
             self.diagnostics,
             self.defs,
             self.reports,
@@ -384,16 +399,23 @@ pub fn lint_sources_selected(
 
     // W0918: a contract that allows two results for one input. Information, not an error: the freedom may be meant (any
     // index of a maximum); the witness is the example a reader checks.
-    let mut det_cost = None;
+    let (mut det_cost, mut widths) = (None, None);
     if runs("W0918") {
         let (rows, cost) = crate::smt::advisory(crate::smt::Advisory::Refutations, || {
             crate::verify::results_determined(&fe.program, &fe.tables)
         });
         det_cost = Some(cost);
+        let lists = widths.insert([const { Vec::new() }; 3]);
         for (path, span, det) in rows {
             if unsat.contains(&path) || !defs.contains_key(&path) {
                 continue;
             }
+            let at = match det {
+                Some(crate::verify::Determinacy::One) => 0,
+                Some(crate::verify::Determinacy::Unsaid) => 2,
+                _ => 1,
+            };
+            lists[at].push(path.clone());
             if let Some(crate::verify::Determinacy::Two {
                 input,
                 first,
@@ -709,6 +731,7 @@ pub fn lint_sources_selected(
         pre_cost,
         reach_cost,
         det_cost,
+        det: widths,
         ok,
     })
 }

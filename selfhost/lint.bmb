@@ -156,6 +156,21 @@ mod lint {
         defs
     }
 
+    #[summary("The paths of the rows of kind kind, quoted, for the list of the summary row (kind 1 takes the undecided ones too: a contract not shown to fix the result); of the linted functions defs whose preconditions are not refuted")]
+    #[effects(alloc)]
+    fn det_paths(rows: &[sat::Det], kind: u8, unsat: &[String], defs: &table::Table<ast::FnDef>) -> String {
+        let mut out: Vec<String> = Vec::new();
+        for i in 0..rows.len()
+            invariant 0 <= i && i <= rows.len(),
+        {
+            let p: String = rows[i].path.clone();
+            if (rows[i].kind == kind || kind == 1 && rows[i].kind == 2) && !types::has(unsat, p.as_str()) && defs.has(p.as_str()) {
+                out.push(types::cat3("\"", p.as_str(), "\""));
+            }
+        }
+        encode_terms::join(out.as_slice(), ",")
+    }
+
     #[summary("Two lowercase hexadecimal digits at most of a byte, without leading zeros (Rust's {:x})")]
     #[effects(alloc)]
     fn hex(c: u8) -> String {
@@ -310,6 +325,7 @@ mod lint {
             pre_cost = Some(pres.cost);
         }
         let mut det_cost: Option<sat::Cost> = None;
+        let mut det_text: String = String::from("null");
         if types::has(select, "W0918") {
             let dets: sat::Dets = sat::determined(&fe.ck, &pg, sds.as_slice(), dts.as_slice(), &mut z3, solver::Asker::Refutations, advisory, gate);
             for i in 0..dets.rows.len()
@@ -327,6 +343,7 @@ mod lint {
                     out.push(diag::fix(diag::new("W0918", dets.rows[i].span, msg.as_str()), "if one result is meant, state what tells them apart; if the freedom is meant, this is information", None));
                 }
             }
+            det_text = types::cat7("{\"fixed\":[", det_paths(dets.rows.as_slice(), 0, unsat.as_slice(), &defs).as_str(), "],\"open\":[", det_paths(dets.rows.as_slice(), 1, unsat.as_slice(), &defs).as_str(), "],\"none\":[", det_paths(dets.rows.as_slice(), 3, unsat.as_slice(), &defs).as_str(), "]}");
             det_cost = Some(dets.cost);
         }
         let mut reach_cost: Option<sat::Cost> = None;
@@ -529,6 +546,8 @@ mod lint {
         cost_fields(&mut text, "pre", &pre_cost);
         cost_fields(&mut text, "reach", &reach_cost);
         cost_fields(&mut text, "det", &det_cost);
+        text.push_str(",\"det\":");
+        text.push_str(det_text.as_str());
         text.push_str("}\n");
         Linted { checked: true, ok: ok, text: text, trap: trap }
     }
