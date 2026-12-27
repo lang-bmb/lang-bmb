@@ -73,6 +73,12 @@ enum Op {
     Lit(Vec<u8>, u8),
     /// `v.copy_within(lo..hi, d);` (ADR-0083)
     CopyWithin(usize, usize, usize),
+    /// `w.extend_from_slice(b"..");` (ADR-0199)
+    WExtend(Vec<u8>),
+    /// `v.extend_from_within(lo..hi);`
+    Within(usize, usize),
+    /// `v.resize(n, e);`
+    Resize(usize, E),
 }
 
 /// A byte as a `b'..'` literal.
@@ -130,12 +136,29 @@ fn gen_vfunc(rng: &mut Rng, k: usize) -> VFunc {
     let mut wlen = 0usize;
     let mut ops = Vec::new();
     for j in 0..2 + rng.below(6) {
-        let op = match rng.below(15) {
+        let op = match rng.below(18) {
             // Bounds sometimes past the end: an obligation fails.
             14 => {
                 let lo = rng.below(len + 2);
                 let hi = lo + rng.below(len + 2 - lo.min(len + 1));
                 Op::CopyWithin(lo, hi, rng.below(len + 2))
+            }
+            15 => {
+                let s: Vec<u8> = (0..rng.below(20)).map(|_| gen_byte(rng)).collect();
+                wlen += s.len();
+                Op::WExtend(s)
+            }
+            16 => {
+                let lo = rng.below(len + 1);
+                let hi = lo + rng.below(len + 2 - lo);
+                len += hi - lo;
+                Op::Within(lo, hi)
+            }
+            // Past 16 more elements the proof reads one quantified fact.
+            17 => {
+                let most = if rng.chance(30) { 40 } else { 6 };
+                len = rng.below(most);
+                Op::Resize(len, gen_e(rng, &vars, 1))
             }
             11 => {
                 wlen += 1;
@@ -279,6 +302,15 @@ impl VFunc {
                     byte_lit(*d)
                 ),
                 Op::CopyWithin(lo, hi, d) => format!("v.copy_within({lo}..{hi}, {d});"),
+                Op::WExtend(s) => format!("w.extend_from_slice({});", bytes_lit(s)),
+                Op::Within(lo, hi) => {
+                    len += hi - lo;
+                    format!("v.extend_from_within({lo}..{hi});")
+                }
+                Op::Resize(n, e) => {
+                    len = *n;
+                    format!("v.resize({n}, {});", e_text(e))
+                }
             };
             let _ = writeln!(t, "        {line}");
         }
@@ -322,6 +354,17 @@ impl VFunc {
                         return Err(Fault);
                     }
                     v.copy_within(*lo..*hi, *d);
+                }
+                Op::WExtend(s) => w.extend_from_slice(s),
+                Op::Within(lo, hi) => {
+                    if lo > hi || *hi > v.len() {
+                        return Err(Fault);
+                    }
+                    v.extend_from_within(*lo..*hi);
+                }
+                Op::Resize(n, e) => {
+                    let x = e_eval(e, &env)?;
+                    v.resize(*n, x);
                 }
             }
         }

@@ -144,7 +144,7 @@ A reference type is used only as the type of a parameter.
 
 ## Writable places
 
-The left side of an assignment, a `&mut` argument, the receiver of a mutating method (`push`, `pop`, `truncate`, `push_str`, `copy_within`), and the receiver of a method whose receiver is `self: &mut T` must be a writable place. Otherwise it is an E0408 error.
+The left side of an assignment, a `&mut` argument, the receiver of a mutating method (`push`, `pop`, `truncate`, `push_str`, `copy_within`, `extend_from_slice`, `extend_from_within`, `resize`), and the receiver of a method whose receiver is `self: &mut T` must be a writable place. Otherwise it is an E0408 error.
 
 - A writable place is a `let mut` local, the value a `&mut` parameter points to, and the paths of fields, elements and `*b` below them.
 - Not writable: a `let` local, a value parameter (a `mut` parameter is E0210: copy it into a `let mut` local), the value a `&` parameter points to, the variable of a `for`, a binding of a shared-reference `match`.

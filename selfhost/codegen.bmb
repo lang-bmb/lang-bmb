@@ -933,6 +933,14 @@ mod codegen {
             self.emit(line.as_str());
         }
 
+        #[summary("Copies n elements from src to dst, which do not overlap (stage0 copy_elems)")]
+        #[effects(alloc)]
+        fn copy_elems(self: &mut Gen, dst: &str, src: &str, n: &str, el: &ast::TypeKind) -> () {
+            let bytes: String = self.t();
+            self.emit(types::cat5(bytes.as_str(), " = mul nuw i64 ", n, ", ", size_of(el).as_str()).as_str());
+            self.emit(types::cat7("call void @llvm.memcpy.p0.p0.i64(ptr ", dst, ", ptr ", src, ", i64 ", bytes.as_str(), ", i1 false)").as_str());
+        }
+
         #[summary("a.copy_within(lo..hi, dest) (stage0 copy_within, ADR-0083): checks the ranges and does one memmove (overlap is fine)")]
         #[effects(alloc)]
         fn copy_within(self: &mut Gen, e: &ast::Expr, mc: &ast::Method, ck: &body::Checked, tb: &lowered::Tables, f: usize) -> CVal
@@ -1293,6 +1301,48 @@ mod codegen {
                 ast::ExprKind::Range(ex_range0) => self.todo_expr("an expression not lowered yet", e),
                 ast::ExprKind::Error => self.todo_expr("an expression not lowered yet", e),
             }
+        }
+
+        #[summary("v.extend_from_within(lo..hi) of the Vec at hdr (stage0 vec_method, ADR-0199): the bounds check the proof did not discharge, the growth, and one copy from where the growth left the part")]
+        #[effects(alloc)]
+        fn extend_within(self: &mut Gen, e: &ast::Expr, mc: &ast::Method, hdr: &str, el: &ast::TypeKind, ck: &body::Checked, tb: &lowered::Tables, f: usize) -> CVal
+            decreases f,
+        {
+            if f == 0 || mc.args.len() != 1 {
+                return self.todo_expr("an `extend_from_within` without one argument", e);
+            }
+            let r: ast::Range = match range_of(&mc.args[0]) {
+                None => { return self.todo_expr("an `extend_from_within` whose argument is not a range", e); },
+                Some(found) => found,
+            };
+            let lo: String = imm(&self.expr(&*r.lo, ck, tb, f - 1));
+            let hi: String = imm(&self.expr(&*r.hi, ck, tb, f - 1));
+            let proved: bool = self.proved("E0805", e);
+            if !proved {
+                let lp: String = self.vec_field(hdr, 1);
+                let len: String = self.t();
+                let a: String = self.t();
+                let b: String = self.t();
+                let c: String = self.t();
+                self.emit(types::cat3(len.as_str(), " = load i64, ptr ", lp.as_str()).as_str());
+                self.emit(types::cat5(a.as_str(), " = icmp ule i64 ", lo.as_str(), ", ", hi.as_str()).as_str());
+                self.emit(types::cat5(b.as_str(), " = icmp ule i64 ", hi.as_str(), ", ", len.as_str()).as_str());
+                self.emit(types::cat5(c.as_str(), " = and i1 ", a.as_str(), ", ", b.as_str()).as_str());
+                self.check(c.as_str(), "`extend_from_within` range may be out of bounds");
+            }
+            let n: String = self.t();
+            let mut first: String = types::cat5(n.as_str(), " = sub nuw i64 ", hi.as_str(), ", ", lo.as_str());
+            if proved {
+                first.push_str(" ; proved E0805");
+            }
+            self.emit(first.as_str());
+            let dst: String = self.vec_more(hdr, n.as_str(), el);
+            let buf: String = self.t();
+            let src: String = self.t();
+            self.emit(types::cat3(buf.as_str(), " = load ptr, ptr ", hdr).as_str());
+            self.emit(types::cat7(src.as_str(), " = getelementptr inbounds ", mem_ty(el).as_str(), ", ptr ", buf.as_str(), ", i64 ", lo.as_str()).as_str());
+            self.copy_elems(dst.as_str(), src.as_str(), n.as_str(), el);
+            CVal::Unit
         }
 
         #[summary("f64::from(x) (stage0 f64_from), e the call: a 64-bit integer is checked against the range that converts exactly (up to 2^53) unless the obligation at e is proved")]
@@ -2546,6 +2596,53 @@ mod codegen {
             }
         }
 
+        #[summary("v.resize(m, x) of the Vec at hdr (stage0 vec_method, ADR-0199): one growth and a loop that writes x, or the length cut. The value is read first: it may be an element of this Vec")]
+        #[effects(alloc)]
+        fn resize(self: &mut Gen, mc: &ast::Method, hdr: &str, el: &ast::TypeKind, ck: &body::Checked, tb: &lowered::Tables, f: usize) -> CVal
+            decreases f,
+        {
+            if f == 0 || mc.args.len() != 2 {
+                return CVal::Never;
+            }
+            let m: String = imm(&self.expr(&mc.args[0], ck, tb, f - 1));
+            let x0: CVal = self.expr(&mc.args[1], ck, tb, f - 1);
+            let x: CVal = self.detach(x0);
+            let lp: String = self.vec_field(hdr, 1);
+            let len: String = self.t();
+            let up: String = self.t();
+            let n: String = self.t();
+            self.emit(types::cat3(len.as_str(), " = load i64, ptr ", lp.as_str()).as_str());
+            self.emit(types::cat5(up.as_str(), " = icmp ugt i64 ", m.as_str(), ", ", len.as_str()).as_str());
+            let grow: String = self.l("more");
+            let cut: String = self.l("less");
+            let end: String = self.l("sized");
+            self.emit(types::cat7("br i1 ", up.as_str(), ", label %", grow.as_str(), ", label %", cut.as_str(), "").as_str());
+            self.block(grow.as_str());
+            self.emit(types::cat5(n.as_str(), " = sub nuw i64 ", m.as_str(), ", ", len.as_str()).as_str());
+            let dst: String = self.vec_more(hdr, n.as_str(), el);
+            let i: String = self.alloca("i64");
+            self.emit(types::cat2("store i64 0, ptr ", i.as_str()).as_str());
+            let fill: String = self.l("fill");
+            self.emit(types::cat2("br label %", fill.as_str()).as_str());
+            self.block(fill.as_str());
+            let k: String = self.t();
+            let p: String = self.t();
+            let k2: String = self.t();
+            let c: String = self.t();
+            self.emit(types::cat3(k.as_str(), " = load i64, ptr ", i.as_str()).as_str());
+            self.emit(types::cat7(p.as_str(), " = getelementptr inbounds ", mem_ty(el).as_str(), ", ptr ", dst.as_str(), ", i64 ", k.as_str()).as_str());
+            self.put(&x, p.as_str(), el);
+            self.emit(types::cat4(k2.as_str(), " = add nuw i64 ", k.as_str(), ", 1").as_str());
+            self.emit(types::cat4("store i64 ", k2.as_str(), ", ptr ", i.as_str()).as_str());
+            self.emit(types::cat5(c.as_str(), " = icmp ult i64 ", k2.as_str(), ", ", n.as_str()).as_str());
+            self.emit(types::cat7("br i1 ", c.as_str(), ", label %", fill.as_str(), ", label %", end.as_str(), "").as_str());
+            self.block(cut.as_str());
+            self.emit(types::cat4("store i64 ", m.as_str(), ", ptr ", lp.as_str()).as_str());
+            self.emit(types::cat2("br label %", end.as_str()).as_str());
+            self.block(end.as_str());
+            CVal::Unit
+        }
+
         #[summary("Function that the call's path refers to (stage0 resolve): those of its own unit come first")]
         #[effects(alloc)]
         fn resolve(self: &Gen, path: &[ast::Ident], tb: &lowered::Tables) -> String {
@@ -3305,6 +3402,18 @@ mod codegen {
                 self.emit(types::cat7("call void @bmb_vec_clone(ptr ", dst.as_str(), ", ptr ", hdr.as_str(), ", i64 ", size_of(&el).as_str(), ")").as_str());
                 return CVal::Ptr(dst, vt);
             }
+            if m == "extend_from_slice" && mc.args.len() == 1 {
+                let sv: CVal = self.text_view(&mc.args[0], ck, tb, f - 1);
+                let to: String = self.vec_more(hdr.as_str(), arr_len(&sv).as_str(), &el);
+                self.copy_elems(to.as_str(), arr_ptr(&sv).as_str(), arr_len(&sv).as_str(), &el);
+                return CVal::Unit;
+            }
+            if m == "extend_from_within" && mc.args.len() == 1 {
+                return self.extend_within(e, mc, hdr.as_str(), &el, ck, tb, f - 1);
+            }
+            if m == "resize" && mc.args.len() == 2 {
+                return self.resize(mc, hdr.as_str(), &el, ck, tb, f - 1);
+            }
             if m == "truncate" && mc.args.len() == 1 {
                 let n: String = imm(&self.expr(&mc.args[0], ck, tb, f - 1));
                 let lp2: String = self.vec_field(hdr.as_str(), 1);
@@ -3402,6 +3511,14 @@ mod codegen {
                 return CVal::Ptr(out, ot);
             }
             self.todo_expr("a `Vec` method that is not ported", e)
+        }
+
+        #[summary("The address of n more elements at the end of the Vec at hdr (stage0 vec_more, ADR-0199)")]
+        #[effects(alloc)]
+        fn vec_more(self: &mut Gen, hdr: &str, n: &str, el: &ast::TypeKind) -> String {
+            let dst: String = self.t();
+            self.emit(types::cat7(dst.as_str(), " = call ptr @bmb_vec_more(ptr ", hdr, ", i64 ", n, ", i64 ", types::cat2(size_of(el).as_str(), ")").as_str()).as_str());
+            dst
         }
 
         #[summary("Vec::new() and Vec::with_capacity(n), String's too (stage0 vec_new): checks that the capacity is within the maximum length and allocates the buffer")]
@@ -4259,6 +4376,9 @@ mod codegen {
         }
         if called.has("bmb_str_append") || called.has("bmb_str_push_char") {
             add_text(&mut ir, &mut called, codegen_text::text_grow().as_str());
+        }
+        if called.has("bmb_vec_more") {
+            ir.push_str(codegen_text::vec_more().as_str());
         }
         if called.has("bmb_utf8_valid") {
             ir.push_str(codegen_text::text_utf8().as_str());

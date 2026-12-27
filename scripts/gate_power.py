@@ -568,8 +568,8 @@ MUTANTS = [
     # The effect check (ADR-0030): a missed effect makes a
     # definition look free of what it does (no test reason, wrong `impact`).
     ("k-push-not-alloc", "effects", K,
-     '''if mode == Mode::Exec && matches!(m, "push" | "clone") {''',
-     '''if mode == Mode::Exec && matches!(m, "clone") {''',
+     '''"push" | "clone" | "extend_from_slice" | "extend_from_within" | "resize"''',
+     '''"clone" | "extend_from_slice" | "extend_from_within" | "resize"''',
      "`Vec::push` is not an `alloc` source: a `pure` function may grow a vector"),
     ("k-callee-effects-ignored", "effects", K,
      '''cx.need(sig.effect, || format!("a call of `{name}`"));''',
@@ -697,6 +697,26 @@ MUTANTS = [
      '''(ite {inside} (select {o} (+ (- k {dest}) {lo})) (select {o} k))''',
      '''(ite {inside} (select {o} k) (select {o} k))''',
      "the prover sees the array unchanged after a copy: claims about the old values are proved"),
+    # Many elements at once (ADR-0199): the source forgets its place, the
+    # source's end is not asked, or a loop keeps the length from before a
+    # `resize`.
+    ("v-extend-within-from-start", "unsound", V,
+     '''select_val(&elems, &format!("(+ {i} {lo})"))''',
+     '''select_val(&elems, i)''',
+     "the prover takes the start of the `Vec` for the part that is appended: claims about other elements are proved"),
+    ("v-extend-within-end-unasked", "unsound", V,
+     '''                    "`extend_from_within` range may be out of bounds",
+                    format!("(and (<= {lo} {hi}) (<= {hi} {len}))"),''',
+     '''                    "`extend_from_within` range may be out of bounds",
+                    format!("(<= {lo} {hi})"),''',
+     "a part past the end is proved: the copy reads out of bounds"),
+    ("k-resize-keeps-receiver", "unsound", K,
+     '''    "extend_from_within",
+    "resize",
+];''',
+     '''    "extend_from_within",
+];''',
+     "a loop that `resize`s a `Vec` keeps the length before it: what follows the loop is proved of the old length"),
     # Method calls (ADR-0051): the type's own function comes
     # before a trait's of the same name, as in Rust.
     ("k-method-trait-before-inherent", "miscompile", K,
@@ -712,9 +732,9 @@ MUTANTS = [
     ("k-push-str-keeps-receiver", "unsound", K,
      '''    "copy_within",
     "push_str",
-];''',
+''',
      '''    "copy_within",
-];''',
+''',
      "a loop that `push_str`s to a `String` keeps the length before it: an invariant of the length makes the code after the loop unreachable"),
     # A `String` type argument compares as text.
     ("v-text-targ-not-text", "unsound", VT,

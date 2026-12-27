@@ -249,3 +249,4 @@ appears as (a), (b), (c), or as (i), (ii), (iii) where the record already used L
 | [0196](0196-the-bindings-of-a-mut-match-are-written-back-wherever-control-leaves-the-arm.md) | The bindings of a `&mut` match are written back wherever control leaves the arm | Accepted |
 | [0197](0197-chains-of-operators-below-one-another-are-bounded.md) | Chains of operators below one another are bounded | Accepted |
 | [0198](0198-the-solver-s-answers-to-queries-that-proved-nothing-are-kept.md) | The solver's answers to queries that proved nothing are kept | Accepted |
+| [0199](0199-many-elements-are-appended-to-a-vec-at-once.md) | Many elements are appended to a `Vec` at once | Accepted |

@@ -144,6 +144,9 @@ pub const RECEIVER_MUT_METHODS: &[&str] = &[
     "as_mut_slice",
     "copy_within",
     "push_str",
+    "extend_from_slice",
+    "extend_from_within",
+    "resize",
 ];
 
 /// What an operand still refers to while the operands after it run.
@@ -222,6 +225,9 @@ fn builtin_method_name(m: &str) -> bool {
             | "as_slice"
             | "as_mut_slice"
             | "copy_within"
+            | "extend_from_slice"
+            | "extend_from_within"
+            | "resize"
             | "len_utf8"
             | "unwrap"
             | "expect"
@@ -7929,7 +7935,7 @@ impl<'a> Checker<'a> {
                     Diag::new(
                         "E0435",
                         e.span,
-                        "a range `lo..hi` is only `copy_within`'s source or the bounds of `&s[lo..hi]` for a `&str` argument",
+                        "a range `lo..hi` is only the source of `copy_within` and `extend_from_within` or the bounds of an argument `&v[lo..hi]`",
                     )
                     .fix("use a `for` loop over the range, or pass both bounds", None),
                 );
@@ -8347,6 +8353,9 @@ impl<'a> Checker<'a> {
                 // decides: `(!(a ^ 9)).rotate_left(1)` is bitwise.
                 let hint = expected.filter(|t| is_int(t) || **t == TypeKind::Bool);
                 let t = self.expr(cx, inner, hint, mode);
+                if is_int(&t) {
+                    self.width_counts(inner);
+                }
                 match t {
                     TypeKind::Bool | TypeKind::Int(_) | TypeKind::Error => t,
                     _ => {
@@ -8416,7 +8425,9 @@ impl<'a> Checker<'a> {
                 self.conversion(cx, recv, name, args, e.span, mode)
             }
             ExprKind::Method { recv, name, args } => {
-                self.method(cx, recv, name, args, e.span, mode)
+                let t = self.method(cx, recv, name, args, e.span, mode);
+                self.width_counts(recv);
+                t
             }
             // An integer from its bytes.
             ExprKind::Call { path, args, .. } if from_bytes_call(path).is_some() => {
@@ -9405,6 +9416,7 @@ impl<'a> Checker<'a> {
         span: Span,
     ) -> TypeKind {
         let lt = self.expr(cx, l, expected.filter(|t| is_int(t)), mode);
+        self.width_counts(l);
         // Only a literal amount is a `u32`: an amount with a type of its own
         // keeps it (`x >> (match b { None => 1, Some(v) => v })` with
         // `v: u8`), as Rust infers it.
@@ -10105,7 +10117,8 @@ impl<'a> Checker<'a> {
     /// `a.copy_within(lo..hi, dest)` on an array, a `&mut [T]` or a `Vec<T>`
     /// with `T: Copy` (ADR-0083): copies `a[lo..hi]` to `a[dest..]` in
     /// place (the ranges may overlap). The bounds are proof obligations
-    /// (E0805).
+    /// (E0805). `v.extend_from_within(lo..hi)` (ADR-0199) is the same with
+    /// the end of a `Vec` for the destination.
     #[allow(clippy::too_many_arguments)]
     fn copy_within(
         &mut self,
@@ -10123,9 +10136,11 @@ impl<'a> Checker<'a> {
             ExprKind::Range { lo, hi, .. } => Some((lo, hi)),
             _ => None,
         });
+        let m = name.name.as_str();
+        let extend = m == "extend_from_within";
         match (range, args.len()) {
-            (Some((lo, hi)), 2) => {
-                for x in [&**lo, &**hi, &args[1]] {
+            (Some((lo, hi)), n) if n == if extend { 1 } else { 2 } => {
+                for x in [&**lo, &**hi].into_iter().chain(&args[1..]) {
                     let t = self.expr(cx, x, Some(&usize_ty), mode);
                     self.expect_ty(&t, &usize_ty, x.span);
                 }
@@ -10136,14 +10151,19 @@ impl<'a> Checker<'a> {
                         self.expr(cx, a, None, mode);
                     }
                 }
-                self.diags.push(
-                    Diag::new(
-                        "E0405",
-                        name.span,
-                        "`copy_within` takes a range and a destination: `a.copy_within(lo..hi, dest)`",
+                let (msg, fix) = if extend {
+                    (
+                        "`extend_from_within` takes a range: `v.extend_from_within(lo..hi)`",
+                        "give the part to append as `lo..hi`",
                     )
-                    .fix("give the source as `lo..hi` and the destination index", None),
-                );
+                } else {
+                    (
+                        "`copy_within` takes a range and a destination: `a.copy_within(lo..hi, dest)`",
+                        "give the source as `lo..hi` and the destination index",
+                    )
+                };
+                self.diags
+                    .push(Diag::new("E0405", name.span, msg).fix(fix, None));
                 return TypeKind::Error;
             }
         }
@@ -10151,7 +10171,7 @@ impl<'a> Checker<'a> {
             if cx.ghost {
                 self.ghost_violation(
                     span,
-                    "`.copy_within()`",
+                    &format!("`.{m}()`"),
                     "change the value outside the `proof` block",
                 );
             } else {
@@ -10159,7 +10179,7 @@ impl<'a> Checker<'a> {
                     Diag::new(
                         "E0503",
                         span,
-                        "`.copy_within()` is not allowed in a specification",
+                        format!("`.{m}()` is not allowed in a specification"),
                     )
                     .fix(
                         "state the result with a predicate over the old and new values",
@@ -10169,19 +10189,7 @@ impl<'a> Checker<'a> {
             }
             return TypeKind::Unit;
         }
-        if !self.is_copy(et) && *et != TypeKind::Error {
-            self.diags.push(
-                Diag::new(
-                    "E0404",
-                    name.span,
-                    format!("`copy_within` copies elements, and `{}` moves", ty_str(et)),
-                )
-                .fix(
-                    "move the elements one by one, or keep elements of a `Copy` type",
-                    None,
-                ),
-            );
-        }
+        self.copied(et, name);
         let shared_slice = matches!(rt, TypeKind::Ref { mutable: false, .. });
         if (shared_slice || !Self::writable(cx, recv)) && *rt != TypeKind::Error {
             let fix = if matches!(rt, TypeKind::Ref { .. }) {
@@ -10193,12 +10201,66 @@ impl<'a> Checker<'a> {
                 Diag::new(
                     "E0408",
                     recv.span,
-                    "`.copy_within()` needs a mutable receiver",
+                    format!("`.{m}()` needs a mutable receiver"),
                 )
                 .fix(fix, None),
             );
         }
         TypeKind::Unit
+    }
+
+    /// The argument of `v.extend_from_slice(s)` (ADR-0199): a `&[T]` that is
+    /// no part of `v` (its buffer may move while it grows), `T: Copy`.
+    fn extend_arg(
+        &mut self,
+        cx: &mut FnCtx,
+        recv: &Expr,
+        et: &TypeKind,
+        name: &Ident,
+        args: &[Expr],
+        mode: Mode,
+    ) {
+        self.copied(et, name);
+        for a in args {
+            self.ref_arg(cx, a, false, &mk(TypeKind::Slice(mk(et.clone()))), mode);
+            if let (Some(v), Some(s)) = (place_path(recv), place_path(a))
+                && v.iter().zip(&s).all(|(x, y)| x == y)
+            {
+                self.diags.push(
+                    Diag::new(
+                        "E0410",
+                        a.span,
+                        format!("`{}` grows here and is also read by the argument", v[0]),
+                    )
+                    .fix(
+                        "append a part of the `Vec` itself with `v.extend_from_within(lo..hi)`",
+                        None,
+                    ),
+                );
+            }
+        }
+    }
+
+    /// E0404 when a method that copies elements is called on elements that
+    /// move (ADR-0083, ADR-0199).
+    fn copied(&mut self, et: &TypeKind, name: &Ident) {
+        if !self.is_copy(et) && *et != TypeKind::Error {
+            self.diags.push(
+                Diag::new(
+                    "E0404",
+                    name.span,
+                    format!(
+                        "`{}` copies elements, and `{}` moves",
+                        name.name,
+                        ty_str(et)
+                    ),
+                )
+                .fix(
+                    "move the elements one by one, or keep elements of a `Copy` type",
+                    None,
+                ),
+            );
+        }
     }
 
     /// Whether `x.clone()` on a receiver of type `rt` is the built-in deep
@@ -10311,10 +10373,12 @@ impl<'a> Checker<'a> {
         mode: Mode,
     ) -> TypeKind {
         let m = name.name.as_str();
-        if m == "copy_within" {
-            return self.copy_within(cx, recv, rt, &et, name, args, span, mode);
-        }
-        if mode == Mode::Exec && matches!(m, "push" | "clone") {
+        if mode == Mode::Exec
+            && matches!(
+                m,
+                "push" | "clone" | "extend_from_slice" | "extend_from_within" | "resize"
+            )
+        {
             // Growing or copying the buffer (ADR-0030 §1).
             cx.need_own(Effects::ALLOC, || format!("`Vec::{m}`"));
         }
@@ -10322,6 +10386,11 @@ impl<'a> Checker<'a> {
             "push" => (1, true, TypeKind::Unit),
             "pop" => (0, true, option_of(et.clone())),
             "truncate" => (1, true, TypeKind::Unit),
+            "extend_from_slice" => (1, true, TypeKind::Unit),
+            "resize" => (2, true, TypeKind::Unit),
+            "copy_within" | "extend_from_within" => {
+                return self.copy_within(cx, recv, rt, &et, name, args, span, mode);
+            }
             "len" => (0, false, TypeKind::Int(IntTy::Usize)),
             "clone" if clone_blocked(&et, &self.adts, &self.moving_params()).is_some() => {
                 let why = clone_blocked(&et, &self.adts, &self.moving_params()).expect("a reason");
@@ -10351,8 +10420,7 @@ impl<'a> Checker<'a> {
                     "get" | "first" | "last" => Some("index with `v[i]`: its bound is proved"),
                     "is_empty" => Some("compare `v.len() == 0`"),
                     "iter" | "iter_mut" | "into_iter" => Some("use `while` with an index"),
-                    "extend_from_slice" | "resize" | "insert" | "remove" | "swap_remove"
-                    | "sort" | "reverse" | "contains" => {
+                    "insert" | "remove" | "swap_remove" | "sort" | "reverse" | "contains" => {
                         Some("not available; write the loop (ADR-0031 §1)")
                     }
                     _ => None,
@@ -10387,14 +10455,21 @@ impl<'a> Checker<'a> {
                 format!("`{m}` takes {arity} argument(s), found {}", args.len()),
             );
         }
-        let want = if m == "push" {
-            et
+        if m == "resize" {
+            self.copied(&et, name);
+        }
+        if m == "extend_from_slice" {
+            self.extend_arg(cx, recv, &et, name, args, mode);
         } else {
-            TypeKind::Int(IntTy::Usize)
-        };
-        for a in args {
-            let at = self.expr(cx, a, Some(&want), mode);
-            self.expect_ty(&at, &want, a.span);
+            for (i, a) in args.iter().enumerate() {
+                let want = if m == "push" || m == "resize" && i > 0 {
+                    et.clone()
+                } else {
+                    TypeKind::Int(IntTy::Usize)
+                };
+                let at = self.expr(cx, a, Some(&want), mode);
+                self.expect_ty(&at, &want, a.span);
+            }
         }
         debug_assert!(!mutates || RECEIVER_MUT_METHODS.contains(&m), "{m}");
         if mutates && mode == Mode::Exec {
@@ -11278,6 +11353,16 @@ impl<'a> Checker<'a> {
             return TypeKind::Error;
         }
         subst(&sig.ret, &tm)
+    }
+
+    /// The type of `e` says what the operation on it means (`!`, the left of
+    /// a shift, a method): a widening conversion in it is not an alias of the
+    /// value, `(x as u64) << 40` is not `x << 40` (no W0917).
+    fn width_counts(&mut self, e: &Expr) {
+        self.diags.aliases.retain(|d| {
+            let (a, b) = (d.span, e.span);
+            d.code != "W0917" || a.file != b.file || a.lo < b.lo || a.hi > b.hi
+        });
     }
 
     /// `T::try_from(x).unwrap()` / `.ok()` (ADR-0028 §1): the value of `x`
@@ -12438,6 +12523,27 @@ fn closest<'a>(name: &str, candidates: impl Iterator<Item = &'a String>) -> Opti
 }
 
 /// The variable a place expression starts from: `p` of `p.a.x`, `*p`, `a[i]`.
+/// The variable and the fields of the place `e` is, or is a view or a part
+/// of (`&s.v[a..b]`: `s`, `v`). Two places whose names agree as far as
+/// both go may share memory.
+fn place_path(e: &Expr) -> Option<Vec<&str>> {
+    match &e.kind {
+        ExprKind::Var(id) => Some(vec![&id.name]),
+        ExprKind::Deref(x) | ExprKind::Ref { expr: x, .. } | ExprKind::Index { base: x, .. } => {
+            place_path(x)
+        }
+        ExprKind::Field { base, name } => {
+            let mut p = place_path(base)?;
+            p.push(&name.name);
+            Some(p)
+        }
+        ExprKind::Method { recv, name, .. } if VIEW_METHODS.contains(&name.name.as_str()) => {
+            place_path(recv)
+        }
+        _ => None,
+    }
+}
+
 fn root_name(e: &Expr) -> Option<String> {
     match &e.kind {
         ExprKind::Var(id) => Some(id.name.clone()),

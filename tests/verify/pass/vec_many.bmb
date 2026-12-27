@@ -1,0 +1,113 @@
+#[summary("Many elements at once: extend_from_slice, extend_from_within, resize (ADR-0199)")]
+mod many {
+    struct Out { bytes: Vec<u8>, window: Vec<u8> }
+
+    struct P { x: i64, y: bool }
+
+    #[summary("v is a followed by the elements of b")]
+    spec fn joined(v: &[u8], a: &[u8], b: &[u8]) -> bool {
+        v.len() == a.len() + b.len() && (forall|k: usize| k < a.len() ==> #[trigger] v[k] == a[k]) && (forall|m: usize| a.len() <= m && m < v.len() ==> #[trigger] v[m] == b[m - a.len()])
+    }
+
+    #[summary("v is a followed by a[lo..hi]")]
+    spec fn doubled(v: &[u8], a: &[u8], lo: usize, hi: usize) -> bool {
+        v.len() == a.len() + (hi - lo) && (forall|k: usize| k < a.len() ==> #[trigger] v[k] == a[k]) && (forall|m: usize| a.len() <= m && m < v.len() ==> #[trigger] v[m] == a[lo + (m - a.len())])
+    }
+
+    #[summary("v is a cut or filled with x")]
+    spec fn sized(v: &[u8], a: &[u8], x: u8) -> bool {
+        forall|k: usize| k < v.len() ==> #[trigger] v[k] == (if k < a.len() { a[k] } else { x })
+    }
+
+    #[effects(alloc)]
+    fn slice(v: &mut Vec<u8>, s: &[u8]) -> ()
+        ensures joined(v.as_slice(), old(v).as_slice(), s),
+    {
+        v.extend_from_slice(s);
+    }
+
+    #[summary("The length bound is known after the call, and is no obligation before it (ADR-0124)")]
+    #[effects(alloc)]
+    fn bounded(v: &mut Vec<u8>, s: &[u8]) -> ()
+        ensures v.len() <= 9223372036854775807, v.len() >= s.len(),
+    {
+        v.extend_from_slice(s);
+        assert(v.len() == old(v).len() + s.len());
+    }
+
+    #[summary("A place of its own: another field of the same value")]
+    #[effects(alloc)]
+    fn field(o: &mut Out, lo: usize, hi: usize) -> ()
+        requires lo <= hi, hi <= o.window.len(),
+        ensures o.bytes.len() == old(o).bytes.len() + (hi - lo), o.window.len() == old(o).window.len(),
+    {
+        o.bytes.extend_from_slice(&o.window[lo..hi]);
+    }
+
+    #[summary("The bounds of the argument may read the Vec that grows")]
+    #[effects(alloc)]
+    fn bounds(v: &mut Vec<u8>, s: &[u8]) -> ()
+        requires v.len() <= s.len(),
+        ensures v.len() == 2 * old(v).len(),
+    {
+        v.extend_from_slice(&s[0..v.len()]);
+    }
+
+    #[effects(alloc)]
+    fn constant(v: &mut Vec<u8>) -> ()
+        requires v.len() == 2,
+        ensures v.len() == 7, v[0] == old(v)[0], v[2] == b'a', v[4] == b'c', v[5] == old(v)[1], v[6] == b'a',
+    {
+        v.extend_from_slice(b"abc");
+        v.extend_from_within(1..3);
+    }
+
+    #[effects(alloc)]
+    fn within(v: &mut Vec<u8>, lo: usize, hi: usize) -> ()
+        requires lo <= hi, hi <= v.len(),
+        ensures doubled(v.as_slice(), old(v).as_slice(), lo, hi),
+    {
+        v.extend_from_within(lo..hi);
+    }
+
+    #[effects(alloc)]
+    fn resized(v: &mut Vec<u8>, n: usize, x: u8) -> ()
+        ensures v.len() == n, sized(v.as_slice(), old(v).as_slice(), x),
+    {
+        v.resize(n, x);
+    }
+
+    #[summary("The value may be an element of the Vec, before it changes")]
+    #[effects(alloc)]
+    fn own_value(v: &mut Vec<u8>) -> ()
+        requires v.len() == 3,
+        ensures v.len() == 40, v[39] == old(v)[1],
+    {
+        v.resize(40, v[1]);
+    }
+
+    #[effects(alloc)]
+    fn structs(n: usize) -> (r: Vec<P>)
+        requires n >= 20,
+        ensures r.len() == 2 * n, r[0].y, r[n].x == 1, !r[n + 3].y,
+    {
+        let mut v: Vec<P> = Vec::new();
+        v.resize(1, P { x: 1, y: true });
+        v.resize(n, P { x: 2, y: false });
+        v.extend_from_within(0..n);
+        v
+    }
+
+    #[summary("A loop that grows the Vec keeps no fact of its length")]
+    #[effects(alloc)]
+    fn grown(v: &mut Vec<u8>, s: &[u8], n: usize) -> ()
+        requires s.len() == 3, v.len() == 0, n <= 1000,
+        ensures v.len() == 3 * n,
+    {
+        for i in 0..n
+            invariant v.len() == 3 * i, n <= 1000, s.len() == 3,
+        {
+            v.extend_from_slice(s);
+        }
+    }
+}

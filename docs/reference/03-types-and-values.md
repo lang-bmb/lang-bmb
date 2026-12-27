@@ -81,7 +81,7 @@ If the expected type and the type of the expression differ, it is an E0401 error
 - Elements are scalars, structs and enums, `Box`, and fixed arrays (`[[T; M]; N]`). `Vec` and `String` are not elements of an array (E0402).
 - `&[T]` and `&mut [T]` are slice references and are used only as the type of a parameter (chapter 05). `[T]` without a reference is not a type (E0402). An argument is `&arr` or `&mut arr`, `v.as_slice()` or `v.as_mut_slice()`, a slice parameter that was received, or a part `&v[lo..hi]` with integer elements.
 - A value that cannot be indexed (`i64`, `&str`) is an E0407 error.
-- A range expression `lo..hi` is not a value. It comes only as the range of a `for`, the first argument of `copy_within`, and the arguments `&v[lo..hi]` and `&s[lo..hi]`; any other position is an E0435 error.
+- A range expression `lo..hi` is not a value. It comes only as the range of a `for`, the first argument of `copy_within` and the argument of `extend_from_within`, and the arguments `&v[lo..hi]` and `&s[lo..hi]`; any other position is an E0435 error.
 - The end-inclusive `lo..=hi` comes only as the range of a `for`. Any other position is an E0438 error (in a position that takes a range, write `lo..hi + 1`), and the expression that holds the range is checked as it would be with `lo..hi` (`tests/check/err/inclusive_ranges.bmb`).
 - Corpus: `tests/run/arrays.bmb`, `tests/check/err/data_arrays.bmb`, `tests/check/err/places.bmb`, `tests/check/err/subslices.bmb`.
 
@@ -159,16 +159,17 @@ fn both<T: Area>(x: &T, q: Sq) -> i64 { larger::<i64>(x.area(), q.area()) }
 
 | Type | Holds | Making | Reading and writing |
 | --- | --- | --- | --- |
-| `Vec<T>` | scalars, structs and enums without arrays, `Vec` and `Box` of those, `String` | `Vec::new()`, `Vec::with_capacity(n)` | `v[i]`, `len`, `push`, `pop` (`Option<T>`), `truncate`, `clone` |
+| `Vec<T>` | scalars, structs and enums without arrays, `Vec` and `Box` of those, `String` | `Vec::new()`, `Vec::with_capacity(n)` | `v[i]`, `len`, `push`, `pop` (`Option<T>`), `truncate`, `clone`; for `T: Copy` also `extend_from_slice`, `extend_from_within`, `resize` |
 | `String` | UTF-8 bytes | "Text" above | "Text" above |
 | `Box<T>` | value types (scalars, structs and enums, arrays, `Box`, `Vec`) | `Box::new(v)` | `*b`, `b.f`, `*b = v` |
 
 - A type that cannot be an element of a `Vec` (an array, a struct that has an array) and `Box<()>` are E0402 errors (ADR-0047).
 - The element type of `Vec::new()` comes from the expected type (without one, E0401).
+- Many elements at once, for `T: Copy` (ADR-0199): `v.extend_from_slice(s)` appends the elements of a `&[T]`, `v.extend_from_within(lo..hi)` a part of `v` itself (`lo <= hi <= v.len()`, E0805), and `v.resize(n, x)` makes the length `n`, cutting the end off or appending copies of `x`. Appending a slice of `v` to `v` is E0410. As after a `push`, the program ends when the new length does not fit, and there is no obligation for it.
 - A method not in the list (`is_empty`, `first`, `get`, `iter`) is E0404, and `clone` on a `Vec` whose element is a type parameter without a `Copy` bound is also an E0404 error (chapter 05, "Copy and move").
 - A `spec fn` does not take or return a `Vec` or a `String` (E0402). It takes slices and `&str`.
 - There is no `Rc`, `RefCell`, `Cell` or `Arc` (E0238).
-- Corpus: `tests/run/vecs.bmb`, `tests/run/boxes.bmb`, `tests/check/err/vec.bmb`, `tests/check/err/boxes.bmb`, `tests/check/err/nested_vecs.bmb`.
+- Corpus: `tests/run/vecs.bmb`, `tests/run/vec_many.bmb`, `tests/run/boxes.bmb`, `tests/check/err/vec.bmb`, `tests/check/err/vec_many.bmb`, `tests/check/err/boxes.bmb`, `tests/check/err/nested_vecs.bmb`.
 
 ## Types of constants
 

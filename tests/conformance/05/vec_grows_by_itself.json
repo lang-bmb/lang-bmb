@@ -1,0 +1,12 @@
+{
+  "sections": [
+    "Aliasing"
+  ],
+  "note": "A slice of the `Vec` that grows is not the argument of `extend_from_slice` (E0410); another field of the same value is.",
+  "check": [
+    {
+      "code": "E0410",
+      "line": 7
+    }
+  ]
+}

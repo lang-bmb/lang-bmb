@@ -448,6 +448,7 @@ tests/run/unit_locals.bmb
 tests/run/unit_mem.bmb
 tests/run/values.bmb
 tests/run/vec_field_narrow.bmb
+tests/run/vec_many.bmb
 tests/run/vec_tree.bmb
 tests/run/vecs.bmb
 tests/run/vm.bmb
@@ -515,6 +516,7 @@ tests/verify/fail/traits.bmb
 tests/verify/fail/tries.bmb
 tests/verify/fail/unread_facts_refute.bmb
 tests/verify/fail/utf8_facts.bmb
+tests/verify/fail/vec_many.bmb
 tests/verify/fail/vec_recursion.bmb
 tests/verify/fail/vecs.bmb
 tests/verify/fail/verdict_rows.bmb
@@ -593,6 +595,7 @@ tests/verify/pass/unbounded_push.bmb
 tests/verify/pass/unsigned_elems.bmb
 tests/verify/pass/uses_impl_path.bmb
 tests/verify/pass/utf8_facts.bmb
+tests/verify/pass/vec_many.bmb
 tests/verify/pass/vec_recursion.bmb
 tests/verify/pass/vecs.bmb
 tests/verify/pass/widths.bmb

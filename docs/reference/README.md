@@ -128,7 +128,7 @@ The text of the chapters was carried over from the rule tables of `compiler/READ
 | E0407 | value is not indexable | [03](03-types-and-values.md), [04](04-expressions-and-control.md) |
 | E0408 | assignment to an immutable place | [04](04-expressions-and-control.md), [05](05-ownership.md) |
 | E0409 | `&` / `&mut` may only appear directly as a call argument | [03](03-types-and-values.md), [05](05-ownership.md) |
-| E0410 | a variable is changed while another operand of the same expression refers to it | [05](05-ownership.md) |
+| E0410 | a variable is changed while another operand of the same expression refers to it | [03](03-types-and-values.md), [05](05-ownership.md) |
 | E0411 | cannot negate an unsigned value | [03](03-types-and-values.md), [04](04-expressions-and-control.md) |
 | E0412 | `T::try_from(x)` takes an integer and is used as `.unwrap()` or `.ok()` | [03](03-types-and-values.md), [04](04-expressions-and-control.md) |
 | E0413 | use of a moved value, or a move out of a place | [05](05-ownership.md) |
@@ -148,7 +148,7 @@ The text of the chapters was carried over from the rule tables of `compiler/READ
 | E0432 | a value of a recursive struct is built in a specification | [03](03-types-and-values.md) |
 | E0433 | a value is used whole after one of its fields was moved | [05](05-ownership.md) |
 | E0434 | struct literal fields must be given in declaration order (the order of evaluation) | [03](03-types-and-values.md), [04](04-expressions-and-control.md) |
-| E0435 | a range `lo..hi` outside the source argument of `copy_within` and the bounds of a `&str` argument `&s[lo..hi]` | [03](03-types-and-values.md) |
+| E0435 | a range `lo..hi` outside the source argument of `copy_within` and `extend_from_within` and the bounds of an argument `&v[lo..hi]` (a part of an array, a slice, a `Vec` or text) | [03](03-types-and-values.md) |
 | E0436 | a `std::process::Child` built or read by its fields (it comes from `std::process::spawn`) | [03](03-types-and-values.md) |
 | E0437 | a type a `const` cannot have: a `const` holds a value type, an integer, `bool` or `char`, or an array, struct or enum of them (ADR-0052 §2) | [03](03-types-and-values.md) |
 | E0438 | an inclusive range `lo..=hi` outside the range of a `for` loop | [03](03-types-and-values.md) |
@@ -185,7 +185,7 @@ The text of the chapters was carried over from the rule tables of `compiler/READ
 | E0802 | postcondition may not hold | [07](07-proof-gate.md) |
 | E0803 | arithmetic may overflow | [07](07-proof-gate.md) |
 | E0804 | divisor may be zero | [07](07-proof-gate.md) |
-| E0805 | index may be out of bounds | [07](07-proof-gate.md) |
+| E0805 | index may be out of bounds | [03](03-types-and-values.md), [07](07-proof-gate.md) |
 | E0806 | loop invariant may not hold on entry | [06](06-contracts-and-specs.md), [07](07-proof-gate.md) |
 | E0807 | loop invariant may not be preserved | [06](06-contracts-and-specs.md), [07](07-proof-gate.md) |
 | E0808 | loop `decreases` may not decrease or may be negative | [06](06-contracts-and-specs.md), [07](07-proof-gate.md) |

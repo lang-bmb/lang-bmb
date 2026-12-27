@@ -83,7 +83,7 @@ A section that has no rule to check (the index of a chapter, and the like) is re
 | 03 | `Option` and `Result` | 4 | `no_unwrap`, `option_result_names_reserved`, `option_result_types`, `option_result_variants` |
 | 03 | Generics and traits | 10 | `bound_failure_once`, `builtin_bounds`, `generics_and_traits_run`, `impl_parameters_in_order`, `polymorphic_recursion`, `rejected_impl_calls`, `rejected_impl_is_still_checked`, `trait_impl_overlap`, `trait_impl_parameters_in_order`, `type_argument_rules` |
 | 03 | Function values | 2 | `function_value_places`, `function_values` |
-| 03 | Owning types | 4 | `owned_closed_methods`, `owned_element_types`, `owned_types_run`, `spec_fn_no_owned_parameters` |
+| 03 | Owning types | 5 | `owned_closed_methods`, `owned_element_types`, `owned_types_run`, `spec_fn_no_owned_parameters`, `vec_many_elements` |
 | 03 | Types of constants | 2 | `const_type_errors`, `const_types_run` |
 | 04 | Expression grammar and precedence | 5 | `comparison_not_chained`, `evaluation_order`, `left_associativity`, `precedence_levels`, `return_binds_loosest` |
 | 04 | Literals, paths and calls | 4 | `call_errors`, `calls_by_path`, `unit_locals_run`, `unit_value` |
@@ -107,7 +107,7 @@ A section that has no rule to check (the index of a chapter, and the like) is re
 | 05 | References only in parameters | 6 | `array_ref_and_mut_str`, `lifetimes_rejected`, `ref_local_rejected`, `ref_param_inner_fault`, `ref_params_read_and_write`, `refs_only_in_parameters` |
 | 05 | Reference arguments | 10 | `borrow_outside_argument`, `method_receiver_adjustment`, `mut_subslice_rejected`, `ref_local_rejected`, `ref_t_arguments`, `ref_value_mismatch`, `slice_arguments`, `str_arguments`, `vec_or_string_as_view`, `views_outside_argument` |
 | 05 | Writable places | 4 | `assign_immutable_places`, `mut_parameter_rejected`, `mutating_receivers_need_mut`, `writable_places` |
-| 05 | Aliasing | 7 | `alias_accepted_forms`, `alias_changed_while_held`, `alias_is_per_variable`, `alias_mut_and_borrow`, `alias_mut_and_move`, `alias_non_reading_expressions`, `swap_within_one_variable` |
+| 05 | Aliasing | 8 | `alias_accepted_forms`, `alias_changed_while_held`, `alias_is_per_variable`, `alias_mut_and_borrow`, `alias_mut_and_move`, `alias_non_reading_expressions`, `swap_within_one_variable`, `vec_grows_by_itself` |
 | 05 | Reference `match` | 4 | `mut_match_borrows_scrutinee`, `mut_match_writes`, `ref_match_binding_move`, `shared_match_bindings` |
 | 05 | Closure captures | 5 | `closure_capture_moves_owned`, `closure_captures_typed_local`, `closure_kinds_run`, `closure_move_capture_accepted`, `fn_once_called_twice` |
 | 06 | Contract clauses | 8 | `all_clauses_hold`, `clause_is_bool`, `clause_order_accepted`, `clause_order_fixed`, `mut_param_in_ensures`, `quantified_clause_needs_predicate`, `result_needs_a_name`, `vacuous_predicate_clause` |
@@ -141,6 +141,6 @@ A section that has no rule to check (the index of a chapter, and the like) is re
 | 08 | Rationale: `#[rationale(..)]` | 8 | `assume_needs_rationale`, `external_body_needs_rationale`, `rationale_hash_not_an_error`, `rationale_kinds`, `rationale_malformed`, `rationale_several_faults`, `statement_attributes`, `unconfirmed_rationale_builds` |
 | 08 | Escape hatches and trust levels | 17 | `assumed_mut_invariant_not_trusted`, `assumed_result_invariant_not_trusted`, `closure_of_an_assumed_function_is_assumed`, `closure_on_a_false_assume_traps`, `external_result_invariant_not_trusted`, `false_assume_ends_in_trap`, `false_assume_through_a_bound_traps`, `false_assume_through_a_trait_traps`, `false_assume_traps_at_index`, `needless_assume_has_no_trust`, `no_escape_no_trust`, `no_escape_no_trust_key`, `true_assume_runs_to_the_end`, `trust_does_not_spread`, `trust_field_of_status_lines`, `trusted_definitions_are_verified`, `unconfirmed_rationale_builds` |
 
-86 sections, 460 cases, 0 sections with neither a case nor an exemption.
+86 sections, 462 cases, 0 sections with neither a case nor an exemption.
 
 <!-- conformance:table end -->

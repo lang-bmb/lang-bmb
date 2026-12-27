@@ -514,18 +514,9 @@ mod sha256 {
         let n: usize = msg.len();
         let total: usize = (n + 72) / 64 * 64;
         let mut p: Vec<u8> = Vec::with_capacity(total);
-        for i in 0..n
-            invariant pad_upto(msg, p.as_slice(), i),
-        {
-            p.push(msg[i]);
-        }
+        p.extend_from_slice(msg);
         p.push(0x80);
-        while p.len() + 8 < total
-            invariant n < p.len(), p.len() + 8 <= total, pad_upto(msg, p.as_slice(), p.len()),
-            decreases total - p.len(),
-        {
-            p.push(0);
-        }
+        p.resize(total - 8, 0);
         let bits: u64 = n as u64 * 8;
         p.push((bits >> 56) as u8);
         assert(pad_upto(msg, p.as_slice(), p.len()));

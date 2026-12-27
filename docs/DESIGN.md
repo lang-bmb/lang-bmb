@@ -154,7 +154,7 @@ fn index_of(arr: &[i64], target: i64) -> (result: Option<usize>)
 - BMB uses **ownership and moves + second-class references**. References (`&`, `&mut`) can only be passed as function arguments, and cannot be stored or returned.
 - As a result, lifetime notation and lifetime inference disappear from the language. The surface is Rust's `&`·`&mut` as they are.
 - Since aliasing is restricted, the verifier's frame conditions become simple, and noalias can be attached to every `&mut`.
-- **Owning types** (`Vec<T>`, `Box<T>`, `String`, and the structs and enums that hold them) move, and the release point is determined by the text (drop glue, ADR-0031·0047). Recursive data is used under `Box`·`Vec`. A copy is `x.clone()`: for a value that owns memory, of whatever type, it is a deep copy determined by structure, and in proofs it is the same value as the original (ADR-0141).
+- **Owning types** (`Vec<T>`, `Box<T>`, `String`, and the structs and enums that hold them) move, and the release point is determined by the text (drop glue, ADR-0031·0047). Recursive data is used under `Box`·`Vec`. A copy is `x.clone()`: for a value that owns memory, of whatever type, it is a deep copy determined by structure, and in proofs it is the same value as the original (ADR-0141). A `Vec<T>` grows by one element (`push`) and, for `T: Copy`, by many at once (`extend_from_slice`, `extend_from_within`, `resize`): one test of the capacity and one block copy, which a loop of `push`es does not become (ADR-0199).
 - **Cost:** structures that hold references (iterators, views and so on) must be replaced by a handle or index scheme.
 
 ## 6. Architecture

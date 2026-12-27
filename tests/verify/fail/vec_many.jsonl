@@ -1,0 +1,16 @@
+{"code":"E0805","severity":"error","message":"`extend_from_within` range may be out of bounds in `manyf::past_end`; counterexample: v = [] (len 0), lo = 0, hi = 1","file":"fail/vec_many.bmb","line":7,"col":9,"end_line":7,"end_col":37}
+{"code":"E0805","severity":"error","message":"`extend_from_within` range may be out of bounds in `manyf::backwards`; counterexample: v = [2] (len 1), lo = 1","file":"fail/vec_many.bmb","line":14,"col":9,"end_line":14,"end_col":36}
+{"code":"E0802","severity":"error","message":"postcondition `v.len() == old(v).len()` may not hold in `manyf::length_kept`; counterexample: v = [] (len 0), s = [0] (len 1)","file":"fail/vec_many.bmb","line":19,"col":17,"end_line":19,"end_col":40}
+{"code":"E0802","severity":"error","message":"postcondition `v[old(v).len()] == 0` may not hold in `manyf::first_of_slice`; counterexample: v = [0, 0, 0, 0, ..] (len 8855), s = [1] (len 1)","file":"fail/vec_many.bmb","line":27,"col":17,"end_line":27,"end_col":37}
+{"code":"E0802","severity":"error","message":"postcondition `v[4] == old(v)[0]` may not hold in `manyf::wrong_part`; counterexample: v = [70, 69, 70, 70] (len 4)","file":"fail/vec_many.bmb","line":35,"col":17,"end_line":35,"end_col":34}
+{"code":"E0802","severity":"error","message":"postcondition `v.len() >= 4` may not hold in `manyf::still_there`; counterexample: v = [0, 0, 0, 0] (len 4), n = 0","file":"fail/vec_many.bmb","line":43,"col":17,"end_line":43,"end_col":29}
+{"code":"E0811","severity":"error","message":"postcondition `v[3] == 9` may not hold in `manyf::filled_too_soon`: solver could not decide (resource limit reached, rlimit 5000000)","file":"fail/vec_many.bmb","line":51,"col":17,"end_line":51,"end_col":26,"obligation":"E0802"}
+{"code":"E0802","severity":"error","message":"postcondition `v.len() == 0` may not hold in `manyf::in_a_loop`; counterexample: v = [] (len 0), s = [] (len 0), n = 0","file":"fail/vec_many.bmb","line":60,"col":17,"end_line":60,"end_col":29}
+{"def":"manyf::backwards","status":"failed","obligations":1,"failed":1,"rlimit":532,"rlimit_max":532}
+{"def":"manyf::filled_too_soon","status":"failed","obligations":1,"failed":1,"rlimit":5000141,"rlimit_max":5000141}
+{"def":"manyf::first_of_slice","status":"failed","obligations":1,"failed":1,"rlimit":4123,"rlimit_max":4123}
+{"def":"manyf::in_a_loop","status":"failed","obligations":5,"failed":1,"rlimit":11793,"rlimit_max":3729}
+{"def":"manyf::length_kept","status":"failed","obligations":1,"failed":1,"rlimit":1863,"rlimit_max":1863}
+{"def":"manyf::past_end","status":"failed","obligations":1,"failed":1,"rlimit":641,"rlimit_max":641}
+{"def":"manyf::still_there","status":"failed","obligations":1,"failed":1,"rlimit":1420,"rlimit_max":1420}
+{"def":"manyf::wrong_part","status":"failed","obligations":2,"failed":1,"rlimit":1296,"rlimit_max":1160}

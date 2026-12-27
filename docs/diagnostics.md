@@ -131,7 +131,7 @@
 | E0432 | a value of a recursive struct is built in a specification |
 | E0433 | a value is used whole after one of its fields was moved |
 | E0434 | struct literal fields must be given in declaration order (the order of evaluation) |
-| E0435 | a range `lo..hi` outside the source argument of `copy_within` and the bounds of a `&str` argument `&s[lo..hi]` |
+| E0435 | a range `lo..hi` outside the source argument of `copy_within` and `extend_from_within` and the bounds of an argument `&v[lo..hi]` (a part of an array, a slice, a `Vec` or text) |
 | E0436 | a `std::process::Child` built or read by its fields (it comes from `std::process::spawn`) |
 | E0437 | a type a `const` cannot have: a `const` holds a value type, an integer, `bool` or `char`, or an array, struct or enum of them (ADR-0052 §2) |
 | E0438 | an inclusive range `lo..=hi` outside the range of a `for` loop |

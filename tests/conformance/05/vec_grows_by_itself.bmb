@@ -1,0 +1,14 @@
+#[summary("A Vec that grows is not its own source")]
+mod m {
+    struct Two { a: Vec<u8>, b: Vec<u8> }
+
+    #[effects(alloc)]
+    fn own(v: &mut Vec<u8>) -> () {
+        v.extend_from_slice(v.as_slice());
+    }
+
+    #[effects(alloc)]
+    fn other(t: &mut Two) -> () {
+        t.a.extend_from_slice(t.b.as_slice());
+    }
+}

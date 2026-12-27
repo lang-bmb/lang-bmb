@@ -8,7 +8,7 @@ An effect is a set of atomic effects, and `pure` is the name of the empty set (A
 
 | Effect | Meaning | Source |
 | --- | --- | --- |
-| `alloc` | Heap allocation. Aborts if memory runs short | `Vec::new`, `Vec::with_capacity`, `push`, `clone` (copying a value that holds memory), `Box::new` and so on |
+| `alloc` | Heap allocation. Aborts if memory runs short | `Vec::new`, `Vec::with_capacity`, `push`, `extend_from_slice`, `extend_from_within`, `resize`, `clone` (copying a value that holds memory), `Box::new` and so on |
 | `io` | Interaction with the outside | Output builtins such as `print_i64` and the system builtins (ADR-0091) |
 | `nondet` | Reads a value that can differ from run to run even for the same program and the same arguments | Command-line arguments, standard input, file reads, environment variables, the clock |
 | `panic` | May end in a trap during execution | A definition with an escape hatch: an `assume` statement, `#[external_body]` (ADR-0029) |

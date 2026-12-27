@@ -1,0 +1,19 @@
+{
+  "sections": [
+    "Owning types"
+  ],
+  "note": "`extend_from_slice`, `extend_from_within` and `resize` say the length and the elements afterwards; the part of the `Vec` must lie inside it (E0805).",
+  "check": [],
+  "verify": {
+    "defs": {
+      "m::grow": "verified",
+      "m::part": "failed"
+    },
+    "diags": [
+      {
+        "code": "E0805",
+        "line": 16
+      }
+    ]
+  }
+}

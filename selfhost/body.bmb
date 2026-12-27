@@ -1964,7 +1964,15 @@ mod body {
             ast::TypeKind::Error
         }
 
-        #[summary("a.copy_within(lo..hi, dest) (ADR-0083): on arrays, &mut [T] and Vec<T> when T is Copy, moves a[lo..hi] to a[dest..] in place. The bounds are a proof obligation (E0805)")]
+        #[summary("E0404 when a method that copies elements is called on elements that move (ADR-0083, ADR-0199)")]
+        #[effects(alloc)]
+        fn copied(self: &mut Body, et: &ast::TypeKind, name: &ast::Ident) -> () {
+            if !self.c.is_copy(et) && !types::is_error(et) {
+                self.c.help("E0404", name.span, types::cat5("`", name.name.as_str(), "` copies elements, and `", types::text(et).as_str(), "` moves").as_str(), "move the elements one by one, or keep elements of a `Copy` type");
+            }
+        }
+
+        #[summary("a.copy_within(lo..hi, dest) (ADR-0083): on arrays, &mut [T] and Vec<T> when T is Copy, moves a[lo..hi] to a[dest..] in place. v.extend_from_within(lo..hi) (ADR-0199) is the same with the end of a Vec for the destination. The bounds are a proof obligation (E0805)")]
         #[effects(alloc)]
         fn copy_within(self: &mut Body, cx: &mut FnCtx, recv: &ast::Expr, rt: &ast::TypeKind, et: &ast::TypeKind, name: &ast::Ident, args: &[ast::Expr], span: source::Span, mode: Mode, f: usize) -> ast::TypeKind
             decreases f * 3,
@@ -1974,32 +1982,37 @@ mod body {
             }
             let no: Option<ast::TypeKind> = None;
             let wu: Option<ast::TypeKind> = Some(ast::TypeKind::Int(ast::IntTy::Usize));
-            let range: Option<ast::Range> = if args.len() == 2 {
+            let extend: bool = name.name == "extend_from_within";
+            let call: String = types::cat3("`.", name.name.as_str(), "()`");
+            let count: usize = if extend {
+                1
+            } else {
+                2
+            };
+            let range: Option<ast::Range> = if args.len() == count && args.len() > 0 {
                 range_of(&args[0])
             } else {
                 None
             };
             match range {
-                None => { for i in 0..args.len() invariant 0 <= i && i <= args.len(), { if !is_range(&args[i].kind) { self.expr(cx, &args[i], &no, mode, f - 1); } } self.c.help("E0405", name.span, "`copy_within` takes a range and a destination: `a.copy_within(lo..hi, dest)`", "give the source as `lo..hi` and the destination index"); return ast::TypeKind::Error; },
+                None => { for i in 0..args.len() invariant 0 <= i && i <= args.len(), { if !is_range(&args[i].kind) { self.expr(cx, &args[i], &no, mode, f - 1); } } if extend { self.c.help("E0405", name.span, "`extend_from_within` takes a range: `v.extend_from_within(lo..hi)`", "give the part to append as `lo..hi`"); } else { self.c.help("E0405", name.span, "`copy_within` takes a range and a destination: `a.copy_within(lo..hi, dest)`", "give the source as `lo..hi` and the destination index"); } return ast::TypeKind::Error; },
                 Some(r) => { let lt: ast::TypeKind = self.expr(cx, &*r.lo, &wu, mode, f - 1); self.expect_ty(&lt, &ast::TypeKind::Int(ast::IntTy::Usize), r.lo.span); let ht: ast::TypeKind = self.expr(cx, &*r.hi, &wu, mode, f - 1); self.expect_ty(&ht, &ast::TypeKind::Int(ast::IntTy::Usize), r.hi.span); if args.len() == 2 { let dt: ast::TypeKind = self.expr(cx, &args[1], &wu, mode, f - 1); self.expect_ty(&dt, &ast::TypeKind::Int(ast::IntTy::Usize), args[1].span); } },
             }
             if !exec_mode(mode) {
                 if cx.ghost {
-                    self.ghost_violation(span, "`.copy_within()`", "change the value outside the `proof` block");
+                    self.ghost_violation(span, call.as_str(), "change the value outside the `proof` block");
                 } else {
-                    self.c.help("E0503", span, "`.copy_within()` is not allowed in a specification", "state the result with a predicate over the old and new values");
+                    self.c.help("E0503", span, types::cat2(call.as_str(), " is not allowed in a specification").as_str(), "state the result with a predicate over the old and new values");
                 }
                 return ast::TypeKind::Unit;
             }
-            if !self.c.is_copy(et) && !types::is_error(et) {
-                self.c.help("E0404", name.span, types::cat3("`copy_within` copies elements, and `", types::text(et).as_str(), "` moves").as_str(), "move the elements one by one, or keep elements of a `Copy` type");
-            }
+            self.copied(et, name);
             let shared: bool = is_ref(rt) && !types::is_ref_mut(rt);
             if (shared || !writable(cx, recv, 1000000000)) && !types::is_error(rt) {
                 if is_ref(rt) {
-                    self.c.help("E0408", recv.span, "`.copy_within()` needs a mutable receiver", "take the parameter as `&mut`");
+                    self.c.help("E0408", recv.span, types::cat2(call.as_str(), " needs a mutable receiver").as_str(), "take the parameter as `&mut`");
                 } else {
-                    self.c.help("E0408", recv.span, "`.copy_within()` needs a mutable receiver", "declare it with `let mut`");
+                    self.c.help("E0408", recv.span, types::cat2(call.as_str(), " needs a mutable receiver").as_str(), "declare it with `let mut`");
                 }
             }
             ast::TypeKind::Unit
@@ -2333,7 +2346,7 @@ mod body {
                 ast::ExprKind::Unit => ast::TypeKind::Unit,
                 ast::ExprKind::Var(id) => self.var_expr(cx, e, id, expected, mode, f - 1),
                 ast::ExprKind::Call(c) => self.call_expr(cx, e, c, expected, mode, f - 1),
-                ast::ExprKind::Method(m) => { if conv_call(&*m.recv) { self.conversion(cx, &*m.recv, &m.name, m.args.as_slice(), e.span, mode, f - 1) } else { self.method(cx, &*m.recv, &m.name, m.args.as_slice(), e.span, mode, f - 1) } },
+                ast::ExprKind::Method(m) => { if conv_call(&*m.recv) { self.conversion(cx, &*m.recv, &m.name, m.args.as_slice(), e.span, mode, f - 1) } else { let t: ast::TypeKind = self.method(cx, &*m.recv, &m.name, m.args.as_slice(), e.span, mode, f - 1); self.width_counts(m.recv.span); t } },
                 ast::ExprKind::Index(base, index) => self.index_expr(cx, &**base, &**index, mode, f - 1),
                 ast::ExprKind::Unary(op, x) => self.unary_expr(cx, e, *op, &**x, expected, mode, f - 1),
                 ast::ExprKind::Binary(bop, l, r) => self.binary(cx, *bop, &**l, &**r, expected, mode, e.span, f - 1),
@@ -2426,6 +2439,25 @@ mod body {
                 ast::ExprKind::Continue(label) => { if !exec_mode(mode) { self.c.help("E0503", e.span, "`continue` is not allowed in a specification", "a specification is one expression: it has no loop to go on"); } self.jump_target(cx, label, e.span, "continue"); ast::TypeKind::Never },
                 ast::ExprKind::Range(rg) => self.range_expr(cx, e, rg, mode, f - 1),
                 ast::ExprKind::Error => ast::TypeKind::Error,
+            }
+        }
+
+        #[summary("The argument of v.extend_from_slice(s) (ADR-0199): a &[T] that is no part of v (its buffer may move while it grows), T: Copy")]
+        #[effects(alloc)]
+        fn extend_arg(self: &mut Body, cx: &mut FnCtx, recv: &ast::Expr, et: &ast::TypeKind, name: &ast::Ident, args: &[ast::Expr], mode: Mode, f: usize) -> ()
+            decreases f * 3 + 2,
+        {
+            self.copied(et, name);
+            let slice: ast::TypeKind = ast::TypeKind::Slice(types::boxed(et.clone()));
+            let grown: Vec<String> = place_path(recv, 1000000000);
+            for i in 0..args.len()
+                invariant 0 <= i && i <= args.len(),
+            {
+                self.ref_arg(cx, &args[i], false, &slice, mode, f);
+                let read: Vec<String> = place_path(&args[i], 1000000000);
+                if may_share(grown.as_slice(), read.as_slice()) && grown.len() > 0 {
+                    self.c.help("E0410", args[i].span, types::cat3("`", grown[0].as_str(), "` grows here and is also read by the argument").as_str(), "append a part of the `Vec` itself with `v.extend_from_within(lo..hi)`");
+                }
             }
         }
 
@@ -4114,7 +4146,7 @@ mod body {
             if r.inclusive {
                 return ast::TypeKind::Error;
             }
-            self.c.help("E0435", e.span, "a range `lo..hi` is only `copy_within`'s source or the bounds of `&s[lo..hi]` for a `&str` argument", "use a `for` loop over the range, or pass both bounds");
+            self.c.help("E0435", e.span, "a range `lo..hi` is only the source of `copy_within` and `extend_from_within` or the bounds of an argument `&v[lo..hi]`", "use a `for` loop over the range, or pass both bounds");
             ast::TypeKind::Error
         }
 
@@ -4448,6 +4480,7 @@ mod body {
                 Some(x) => { if types::is_int(x) { Some(x.clone()) } else { None } },
             };
             let lt: ast::TypeKind = self.expr(cx, l, &lh, mode, f - 1);
+            self.width_counts(l.span);
             let rh: Option<ast::TypeKind> = if untyped_literal(r, 1000000000) {
                 Some(ast::TypeKind::Int(ast::IntTy::U32))
             } else {
@@ -5342,6 +5375,9 @@ mod body {
                 Some(h) => { if types::is_int(h) || is_bool(h) { Some(h.clone()) } else { None } },
             };
             let nt: ast::TypeKind = self.expr(cx, x, &hint, mode, f - 1);
+            if types::is_int(&nt) {
+                self.width_counts(x.span);
+            }
             if is_bool(&nt) || types::is_int(&nt) || types::is_error(&nt) {
                 return nt;
             }
@@ -5607,20 +5643,24 @@ mod body {
                 return ast::TypeKind::Error;
             }
             let no: Option<ast::TypeKind> = None;
-            if name.name == "copy_within" {
-                return self.copy_within(cx, recv, rt, et, name, args, span, mode, f - 1);
-            }
             let push: bool = name.name == "push";
             let cloned: bool = name.name == "clone";
-            if exec_mode(mode) && (push || cloned) {
+            let extend: bool = name.name == "extend_from_slice";
+            let resize: bool = name.name == "resize";
+            if exec_mode(mode) && (push || cloned || extend || resize || name.name == "extend_from_within") {
                 need_own(cx, alloc_effect(), types::cat3("`Vec::", name.name.as_str(), "`").as_str());
             }
             let mut arity: usize = 0;
             let mut mutates: bool = false;
             let mut ret: ast::TypeKind = ast::TypeKind::Unit;
-            if push {
+            if push || extend {
                 arity = 1;
                 mutates = true;
+            } else if resize {
+                arity = 2;
+                mutates = true;
+            } else if name.name == "copy_within" || name.name == "extend_from_within" {
+                return self.copy_within(cx, recv, rt, et, name, args, span, mode, f - 1);
             } else if name.name == "pop" {
                 mutates = true;
                 ret = option_of(et.clone());
@@ -5668,17 +5708,25 @@ mod body {
             if args.len() != arity {
                 self.c.err("E0405", name.span, decls::counts(types::cat3("`", name.name.as_str(), "` takes ").as_str(), arity, " argument(s), found ", args.len(), "").as_str());
             }
-            let want: ast::TypeKind = if push {
-                et.clone()
-            } else {
-                ast::TypeKind::Int(ast::IntTy::Usize)
-            };
-            let hint: Option<ast::TypeKind> = Some(want.clone());
+            if resize {
+                self.copied(et, name);
+            }
+            if extend {
+                self.extend_arg(cx, recv, et, name, args, mode, f - 1);
+            }
             for j in 0..args.len()
                 invariant 0 <= j && j <= args.len(),
             {
-                let at: ast::TypeKind = self.expr(cx, &args[j], &hint, mode, f - 1);
-                self.expect_ty(&at, &want, args[j].span);
+                if !extend {
+                    let want: ast::TypeKind = if push || resize && j > 0 {
+                        et.clone()
+                    } else {
+                        ast::TypeKind::Int(ast::IntTy::Usize)
+                    };
+                    let hint: Option<ast::TypeKind> = Some(want.clone());
+                    let at: ast::TypeKind = self.expr(cx, &args[j], &hint, mode, f - 1);
+                    self.expect_ty(&at, &want, args[j].span);
+                }
             }
             if mutates && exec_mode(mode) && !writable(cx, recv, 1000000000) && !types::is_error(rt) {
                 let need: String = types::cat2(call.as_str(), " needs a mutable `Vec`");
@@ -5714,6 +5762,24 @@ mod body {
             let bt: ast::TypeKind = self.block(cx, &w.body, &wu, mode, f - 1);
             cx.loops.pop();
             self.expect_ty(&bt, &ast::TypeKind::Unit, w.body.span);
+        }
+
+        #[summary("The type of the expression at `at` says what the operation on it means (`!`, the left of a shift, a method): a widening conversion in it is not an alias of the value, `(x as u64) << 40` is not `x << 40` (no W0917)")]
+        #[effects(alloc)]
+        fn width_counts(self: &mut Body, at: source::Span) -> () {
+            if self.aliases.len() == 0 {
+                return;
+            }
+            let mut kept: Vec<diag::Diag> = Vec::new();
+            for i in 0..self.aliases.len()
+                invariant 0 <= i && i <= self.aliases.len(),
+            {
+                let a: source::Span = self.aliases[i].span;
+                if a.file != at.file || a.lo < at.lo || a.hi > at.hi {
+                    kept.push(self.aliases[i].clone());
+                }
+            }
+            self.aliases = kept;
         }
 
         #[summary("E0224 for a `_ =>` arm and E0225 for if let: the fix is the whole match. One arm per variant in declaration order, with the wildcard's body for each variant it covered")]
@@ -6514,7 +6580,7 @@ mod body {
     #[summary("Whether m is the name of a built-in method of some built-in type: on a built-in type, a trait method of that name is called by path")]
     #[effects(pure)]
     fn builtin_method_name(m: &str) -> bool {
-        m == "len" || m == "is_char_boundary" || m == "push_str" || m == "push" || m == "pop" || m == "truncate" || m == "clone" || m == "as_str" || m == "as_bytes" || m == "as_slice" || m == "as_mut_slice" || m == "copy_within" || m == "len_utf8" || m == "unwrap" || m == "expect" || m == "ok" || m == "to_be_bytes" || m == "to_le_bytes" || arith_method(m) || bit_method(m) > 0 || f64_sig(m) > 0
+        m == "len" || m == "is_char_boundary" || m == "push_str" || m == "push" || m == "pop" || m == "truncate" || m == "clone" || m == "as_str" || m == "as_bytes" || m == "as_slice" || m == "as_mut_slice" || m == "copy_within" || m == "extend_from_slice" || m == "extend_from_within" || m == "resize" || m == "len_utf8" || m == "unwrap" || m == "expect" || m == "ok" || m == "to_be_bytes" || m == "to_le_bytes" || arith_method(m) || bit_method(m) > 0 || f64_sig(m) > 0
     }
 
     #[summary("Option::Some, Option::None, Result::Ok, Result::Err: whether the path writes a built-in variant together with its type")]
@@ -9183,6 +9249,24 @@ mod body {
         }
     }
 
+    #[summary("Whether the places with the names a and b (place_path) may share memory: neither is empty and they agree as far as both go")]
+    #[effects(pure)]
+    fn may_share(a: &[String], b: &[String]) -> bool {
+        let n: usize = if a.len() < b.len() {
+            a.len()
+        } else {
+            b.len()
+        };
+        for i in 0..n
+            invariant 0 <= i && i <= n && n <= a.len() && n <= b.len(),
+        {
+            if a[i] != b[i] {
+                return false;
+            }
+        }
+        n > 0
+    }
+
     #[summary("std::mem::replace, std::mem::swap (ADR-0047 §2)")]
     #[effects(pure)]
     fn mem_op(path: &[ast::Ident]) -> bool {
@@ -9847,6 +9931,53 @@ mod body {
     #[effects(pure)]
     fn place_lt(a: source::Span, b: source::Span) -> bool {
         a.file < b.file || a.file == b.file && a.lo < b.lo
+    }
+
+    #[summary("The variable and the fields of the place e is, or is a view or a part of (stage0 place_path: &s.v[a..b] gives s, v). Empty for any other expression. Two places whose names agree as far as both go may share memory")]
+    #[effects(alloc)]
+    fn place_path(e: &ast::Expr, f: usize) -> Vec<String>
+        decreases f,
+    {
+        if f == 0 {
+            return Vec::new();
+        }
+        match &e.kind {
+            ast::ExprKind::Int(q4_ek_int0, q4_ek_int1) => Vec::new(),
+            ast::ExprKind::Float(q4_ek_float0) => Vec::new(),
+            ast::ExprKind::ByteLit(q4_ek_bytelit0) => Vec::new(),
+            ast::ExprKind::ByteStr(q4_ek_bytestr0) => Vec::new(),
+            ast::ExprKind::StrLit(q4_ek_strlit0) => Vec::new(),
+            ast::ExprKind::CharLit(q4_ek_charlit0) => Vec::new(),
+            ast::ExprKind::Bool(q4_ek_bool0) => Vec::new(),
+            ast::ExprKind::Unit => Vec::new(),
+            ast::ExprKind::Var(id) => { let mut one: Vec<String> = Vec::new(); one.push(id.name.clone()); one },
+            ast::ExprKind::Call(q4_ek_call0) => Vec::new(),
+            ast::ExprKind::Method(mc) => { if is_view_method(mc.name.name.as_str()) { place_path(&*mc.recv, f - 1) } else { Vec::new() } },
+            ast::ExprKind::Index(x, q4_i) => place_path(&**x, f - 1),
+            ast::ExprKind::Unary(q4_ek_unary0, q4_ek_unary1) => Vec::new(),
+            ast::ExprKind::Binary(q4_ek_binary0, q4_ek_binary1, q4_ek_binary2) => Vec::new(),
+            ast::ExprKind::Ref(q4_m, x) => place_path(&**x, f - 1),
+            ast::ExprKind::If(q4_ek_if0) => Vec::new(),
+            ast::ExprKind::Block(q4_ek_block0) => Vec::new(),
+            ast::ExprKind::Array(q4_ek_array0) => Vec::new(),
+            ast::ExprKind::Repeat(q4_ek_repeat0) => Vec::new(),
+            ast::ExprKind::Old(q4_ek_old0) => Vec::new(),
+            ast::ExprKind::Quant(q4_ek_quant0) => Vec::new(),
+            ast::ExprKind::Trigger(q4_ek_trigger0) => Vec::new(),
+            ast::ExprKind::Closure(q4_ek_closure0) => Vec::new(),
+            ast::ExprKind::StructLit(q4_ek_structlit0) => Vec::new(),
+            ast::ExprKind::Path(q4_ek_path0) => Vec::new(),
+            ast::ExprKind::Deref(x) => place_path(&**x, f - 1),
+            ast::ExprKind::Field(x, id) => { let mut p: Vec<String> = place_path(&**x, f - 1); if p.len() > 0 { p.push(id.name.clone()); } p },
+            ast::ExprKind::Match(q4_ek_match0) => Vec::new(),
+            ast::ExprKind::Return(q4_ek_return0) => Vec::new(),
+            ast::ExprKind::Try(q4_ek_try0) => Vec::new(),
+            ast::ExprKind::Loop(q4_ek_loop0) => Vec::new(),
+            ast::ExprKind::Break(q4_ek_break0) => Vec::new(),
+            ast::ExprKind::Continue(q4_ek_continue0) => Vec::new(),
+            ast::ExprKind::Range(q4_ek_range0) => Vec::new(),
+            ast::ExprKind::Error => Vec::new(),
+        }
     }
 
     #[summary("Type that a reference or Box points to")]
@@ -11168,7 +11299,7 @@ mod body {
         if m == "iter" || m == "iter_mut" || m == "into_iter" {
             return String::from("use `while` with an index");
         }
-        if m == "extend_from_slice" || m == "resize" || m == "insert" || m == "remove" || m == "swap_remove" || m == "sort" || m == "reverse" || m == "contains" {
+        if m == "insert" || m == "remove" || m == "swap_remove" || m == "sort" || m == "reverse" || m == "contains" {
             return String::from("not available; write the loop (ADR-0031 §1)");
         }
         String::new()

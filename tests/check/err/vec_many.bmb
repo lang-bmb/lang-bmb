@@ -1,0 +1,64 @@
+#[summary("extend_from_slice, extend_from_within and resize rules (ADR-0199)")]
+mod manye {
+    struct Out { bytes: Vec<u8>, window: Vec<u8> }
+
+    #[effects(alloc)]
+    fn own_part(v: &mut Vec<u8>) -> () {
+        v.extend_from_slice(&v[0..0]);
+    }
+
+    #[effects(alloc)]
+    fn own_field(o: &mut Out) -> () {
+        o.bytes.extend_from_slice(o.bytes.as_slice());
+    }
+
+    #[effects(alloc)]
+    fn moving(v: &mut Vec<Vec<u8>>, s: &[Vec<u8>], x: Vec<u8>) -> () {
+        v.extend_from_slice(s);
+        v.extend_from_within(0..1);
+        v.resize(3, x);
+    }
+
+    #[effects(alloc)]
+    fn arguments(v: &mut Vec<u8>, w: Vec<u8>) -> () {
+        v.extend_from_slice(&w);
+        v.extend_from_within(1);
+        v.extend_from_within(0..1, 2);
+    }
+
+    #[effects(alloc)]
+    fn shared(v: &Vec<u8>, s: &[u8]) -> () {
+        v.extend_from_slice(s);
+        v.extend_from_within(0..1);
+        v.resize(1, 0);
+    }
+
+    #[effects(alloc)]
+    fn immutable() -> () {
+        let v: Vec<u8> = Vec::new();
+        v.resize(1, 0);
+    }
+
+    #[effects(pure)]
+    fn effect(v: &mut Vec<u8>, s: &[u8]) -> () {
+        v.extend_from_slice(s);
+    }
+
+    #[effects(pure)]
+    fn effect_within(v: &mut Vec<u8>) -> () {
+        v.extend_from_within(0..0);
+    }
+
+    #[effects(pure)]
+    fn effect_resize(v: &mut Vec<u8>) -> () {
+        v.resize(0, 0);
+    }
+
+    #[effects(alloc)]
+    fn ghost(v: &mut Vec<u8>) -> () {
+        proof {
+            v.resize(1, 0);
+            v.extend_from_within(0..1);
+        }
+    }
+}

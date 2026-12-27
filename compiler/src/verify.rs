@@ -1590,6 +1590,21 @@ pub fn leaf_pairs(new: &Val, old: &Val, out: &mut Vec<(String, String)>) {
     }
 }
 
+/// The number of places from `lo` to `hi`, when both are constants.
+fn span_of(lo: &str, hi: &str) -> Option<u64> {
+    let (lo, hi) = (lo.parse::<u64>().ok()?, hi.parse::<u64>().ok()?);
+    Some(hi.saturating_sub(lo))
+}
+
+/// The length and the elements of a `Vec`, an array or a slice.
+fn seq_parts(v: Val) -> (String, Val) {
+    match v {
+        Val::A { elems, len } => (len, Val::S(elems)),
+        Val::Arr { elem, len } => (len, *elem),
+        v => panic!("elements of {v:?}"),
+    }
+}
+
 /// The element arrays of a slice of structs with element `i` set to `v`.
 pub fn store_val(elem: &Val, i: &str, v: &Val) -> Val {
     match (elem, v) {
@@ -5425,7 +5440,8 @@ impl<'p, 'q> Enc<'p, 'q> {
                         self.pc.push(text::scalar(&c));
                         Val::S(text::utf8_len(&c))
                     }
-                    m @ ("push" | "pop" | "truncate") => self.vec_change(e, recv, rv, m, args),
+                    m @ ("push" | "pop" | "truncate" | "extend_from_slice"
+                    | "extend_from_within" | "resize") => self.vec_change(e, recv, rv, m, args),
                     "copy_within" => self.copy_within(e, recv, rv, args),
                     m if value_ty(&self.ty(recv)) == &TypeKind::F64 => {
                         let b = args.first().map(|x| self.eval(x).s());
@@ -6780,11 +6796,7 @@ impl<'p, 'q> Enc<'p, 'q> {
     /// maximum length (a fact, ADR-0124); `pop` is `None` exactly on an empty `Vec`.
     fn vec_change(&mut self, e: &Expr, recv: &Expr, rv: Val, m: &str, args: &[Expr]) -> Val {
         let el = elem_ty(&self.ty(recv));
-        let (len, elems) = match rv {
-            Val::A { elems, len } => (len, Val::S(elems)),
-            Val::Arr { elem, len } => (len, *elem),
-            v => panic!("{m} of {v:?}"),
-        };
+        let (len, elems) = seq_parts(rv);
         let (result, new_len, new_elems) = match m {
             "push" => {
                 let x = self.eval(&args[0]);
@@ -6793,6 +6805,45 @@ impl<'p, 'q> Enc<'p, 'q> {
                 self.pc.push(format!("(< {len} {})", len_max(&el)));
                 let stored = store_val(&elems, &len, &x);
                 (Val::Unit, format!("(+ {len} 1)"), stored)
+            }
+            "extend_from_slice" => {
+                let s = self.eval(&args[0]);
+                // An argument that does not finish (`return`) ended the path.
+                if !matches!(s, Val::A { .. } | Val::Arr { .. }) {
+                    return Val::Unit;
+                }
+                let (n, src) = seq_parts(s);
+                let new_len = format!("(+ {len} {n})");
+                self.pc.push(format!("(<= {new_len} {})", len_max(&el)));
+                let new = self.appended(m, &el, &elems, &len, n.parse().ok(), &|i| {
+                    select_val(&src, i)
+                });
+                (Val::Unit, new_len, new)
+            }
+            "extend_from_within" => {
+                let ExprKind::Range { lo, hi, .. } = &args[0].kind else {
+                    unreachable!("checked: `extend_from_within(lo..hi)`")
+                };
+                let (lo, hi) = (self.eval(lo).s(), self.eval(hi).s());
+                self.oblige(
+                    "E0805",
+                    e.span,
+                    "`extend_from_within` range may be out of bounds",
+                    format!("(and (<= {lo} {hi}) (<= {hi} {len}))"),
+                );
+                let new_len = format!("(+ {len} (- {hi} {lo}))");
+                self.pc.push(format!("(<= {new_len} {})", len_max(&el)));
+                let new = self.appended(m, &el, &elems, &len, span_of(&lo, &hi), &|i| {
+                    select_val(&elems, &format!("(+ {i} {lo})"))
+                });
+                (Val::Unit, new_len, new)
+            }
+            "resize" => {
+                let n = self.eval(&args[0]).s();
+                let x = self.eval(&args[1]);
+                self.pc.push(format!("(<= {n} {})", len_max(&el)));
+                let new = self.appended(m, &el, &elems, &len, span_of(&len, &n), &|_| x.clone());
+                (Val::Unit, n, new)
             }
             "pop" => {
                 let empty = format!("(= {len} 0)");
@@ -6811,14 +6862,18 @@ impl<'p, 'q> Enc<'p, 'q> {
                 (Val::Unit, ite(&format!("(< {n} {len})"), &n, &len), elems)
             }
         };
+        self.put_seq(recv, new_elems, new_len);
+        result
+    }
+
+    /// The elements `new_elems` and the length `len` written to the place
+    /// `recv` of a `Vec`, an array or a slice.
+    fn put_seq(&mut self, recv: &Expr, new_elems: Val, len: String) {
         let new = match new_elems {
-            Val::S(a) => Val::A {
-                elems: a,
-                len: new_len,
-            },
-            other => Val::Arr {
-                elem: Box::new(other),
-                len: new_len,
+            Val::S(elems) => Val::A { elems, len },
+            elem => Val::Arr {
+                elem: Box::new(elem),
+                len,
             },
         };
         let mut steps = Vec::new();
@@ -6826,7 +6881,44 @@ impl<'p, 'q> Enc<'p, 'q> {
         let cur = self.vars[&root].clone();
         let nv = self.set_at(cur, &steps, new);
         self.bind_var(root, nv);
-        result
+    }
+
+    /// The elements `old` with `item(0)`, `item(1)`, .. from index `at` on
+    /// (ADR-0199): stores when their number `n` is a small constant, else a
+    /// fresh array per leaf and one quantified fact, as for `copy_within`.
+    fn appended(
+        &mut self,
+        m: &str,
+        el: &TypeKind,
+        old: &Val,
+        at: &str,
+        n: Option<u64>,
+        item: &dyn Fn(&str) -> Val,
+    ) -> Val {
+        if let Some(n) = n.filter(|n| *n <= COPY_UNROLL) {
+            return (0..n).fold(old.clone(), |cur, k| {
+                store_val(&cur, &format!("(+ {at} {k})"), &item(&k.to_string()))
+            });
+        }
+        let new = self.fresh_like(m, el, old);
+        let (mut olds, mut items) = (Vec::new(), Vec::new());
+        let read = select_val(&new, "k");
+        leaf_pairs(&read, &select_val(old, "k"), &mut olds);
+        leaf_pairs(&read, &item(&format!("(- k {at})")), &mut items);
+        for ((r, o), (_, x)) in olds.into_iter().zip(items) {
+            self.pc.push(format!(
+                "(forall ((k Int)) (! (= {r} (ite (< k {at}) {o} {x})) :pattern ({r})))"
+            ));
+        }
+        new
+    }
+
+    /// Fresh element arrays of the shape of `old`, elements of type `el`.
+    fn fresh_like(&mut self, base: &str, el: &TypeKind, old: &Val) -> Val {
+        match old {
+            Val::S(_) => Val::S(self.fresh(base, &format!("(Array Int {})", sort_of(el)))),
+            _ => self.fresh_struct_elems(base, el),
+        }
     }
 
     /// `a.copy_within(lo..hi, dest)` (ADR-0083): the source range and the
@@ -6841,11 +6933,7 @@ impl<'p, 'q> Enc<'p, 'q> {
         let (lo, hi) = (self.eval(lo).s(), self.eval(hi).s());
         let dest = self.eval(&args[1]).s();
         let el = elem_ty(&self.ty(recv));
-        let (len, old) = match rv {
-            Val::A { elems, len } => (len, Val::S(elems)),
-            Val::Arr { elem, len } => (len, *elem),
-            v => panic!("copy_within of {v:?}"),
-        };
+        let (len, old) = seq_parts(rv);
         self.oblige(
             "E0805",
             e.span,
@@ -6874,12 +6962,7 @@ impl<'p, 'q> Enc<'p, 'q> {
             }
             cur
         } else {
-            let new = match &old {
-                Val::S(_) => {
-                    Val::S(self.fresh("copy_within", &format!("(Array Int {})", sort_of(&el))))
-                }
-                _ => self.fresh_struct_elems("copy_within", &el),
-            };
+            let new = self.fresh_like("copy_within", &el, &old);
             let mut pairs = Vec::new();
             leaf_pairs(&new, &old, &mut pairs);
             let inside = format!("(and (<= {dest} k) (< k (+ {dest} (- {hi} {lo}))))");
@@ -6890,18 +6973,7 @@ impl<'p, 'q> Enc<'p, 'q> {
             }
             new
         };
-        let value = match new {
-            Val::S(elems) => Val::A { elems, len },
-            elem => Val::Arr {
-                elem: Box::new(elem),
-                len,
-            },
-        };
-        let mut steps = Vec::new();
-        let root = self.place(recv, &mut steps, false);
-        let cur = self.vars[&root].clone();
-        let nv = self.set_at(cur, &steps, value);
-        self.bind_var(root, nv);
+        self.put_seq(recv, new, len);
         Val::Unit
     }
 

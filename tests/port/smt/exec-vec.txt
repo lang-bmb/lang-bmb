@@ -148,6 +148,52 @@ mod vecs {
     }
 
     #[effects(alloc)]
+    fn many_const(v: &mut Vec<u8>, ps: &mut Vec<Pt>, b: &mut Bag) -> usize
+        requires v.len() >= 4 && ps.len() >= 3,
+    {
+        v.extend_from_slice(b"abc");
+        v.extend_from_slice(b"");
+        v.extend_from_slice(b"0123456789abcdef");
+        v.extend_from_slice(b"0123456789abcdefg");
+        v.extend_from_within(1..4);
+        v.extend_from_within(4..1);
+        ps.extend_from_within(0..3);
+        let mut w: Vec<u8> = Vec::new();
+        w.resize(4, 7);
+        w.resize(2, 7);
+        w.resize(40, w[1]);
+        let mut qs: Vec<Pt> = Vec::new();
+        qs.resize(2, Pt { x: 1, y: 2 });
+        qs.resize(50, Pt { x: 3, y: 4 });
+        b.items.resize(3, 1);
+        w.len() + qs.len()
+    }
+
+    #[effects(alloc)]
+    fn many_var(v: &mut Vec<u8>, ps: &mut Vec<Pt>, s: &[u8], qs: &[Pt], w: &Vec<u8>, lo: usize, hi: usize) -> ()
+        requires lo <= hi && hi <= v.len() && hi <= s.len(),
+    {
+        v.extend_from_slice(s);
+        v.extend_from_slice(&s[lo..hi]);
+        v.extend_from_slice(w.as_slice());
+        ps.extend_from_slice(qs);
+        v.extend_from_within(lo..hi);
+        ps.extend_from_within(lo..hi);
+        v.resize(hi, 3);
+        ps.resize(hi, Pt { x: 1, y: 2 });
+    }
+
+    #[effects(alloc)]
+    fn many_loop(v: &mut Vec<u8>, s: &[u8], n: usize) -> usize {
+        for i in 0..n {
+            v.extend_from_slice(s);
+            v.resize(i, 1);
+            v.extend_from_within(0..i);
+        }
+        v.len()
+    }
+
+    #[effects(alloc)]
     fn branches(v: &mut Vec<u8>, c: bool) -> usize {
         if c {
             v.push(1);

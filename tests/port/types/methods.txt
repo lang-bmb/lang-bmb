@@ -106,6 +106,19 @@ mod m {
         let x: i64 = o.unwrap() + e.expect("no") + v.get(0) + v.first() + v.iter() + v.sort() + v.is_empty();
         v.copy_within(0..1, 2);
         v.copy_within(0, 1);
+        v.extend_from_slice(s);
+        v.extend_from_slice(v.as_slice());
+        v.extend_from_slice(1);
+        v.extend_from_slice();
+        v.extend_from_within(0..1);
+        v.extend_from_within(0);
+        v.extend_from_within(0..true, 1);
+        r.extend_from_within(0..1);
+        v.resize(1, 2);
+        v.resize(1);
+        v.resize(1, true);
+        v.resize(true, 1, 2);
+        r.resize(1, 2);
         let s: &[i64] = v.as_slice();
         x
     }

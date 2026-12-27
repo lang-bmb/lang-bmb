@@ -10,6 +10,7 @@ The language surface carries its own version, apart from the compiler crate's.
 
 - The surface is frozen until the compiler builds itself. A change after the freeze is listed here with its reason.
 - Since the freeze: `clone` is accepted for values that own memory (the self-hosting port needs it).
+- Since the freeze: `Vec<T>` with `T: Copy` has `extend_from_slice`, `extend_from_within` and `resize`. A loop of `push`es tests the capacity for every element, and a proved decompressor spent most of its time there.
 
 ### Compiler
 

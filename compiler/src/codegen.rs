@@ -256,6 +256,45 @@ entry:
 }
 ";
 
+/// `n` more elements of `size` bytes at the end of a `Vec` (ADR-0199): the
+/// address of the first, not written yet. The capacity grows to what is
+/// needed, and at least to twice what it was.
+const VEC_MORE: &str = "define internal ptr @bmb_vec_more(ptr %h, i64 %n, i64 %size) {
+entry:
+  %lp = getelementptr inbounds %bmb.vec, ptr %h, i32 0, i32 1
+  %cp = getelementptr inbounds %bmb.vec, ptr %h, i32 0, i32 2
+  %len = load i64, ptr %lp
+  %cap = load i64, ptr %cp
+  %need = add nuw i64 %len, %n
+  %fits = icmp ule i64 %need, %cap
+  br i1 %fits, label %done, label %grow
+grow:
+  %d = shl nuw i64 %cap, 1
+  %big = icmp ugt i64 %need, %d
+  %w = select i1 %big, i64 %need, i64 %d
+  %small = icmp ult i64 %w, 4
+  %new = select i1 %small, i64 4, i64 %w
+  %b = call i64 @bmb_vec_bytes(i64 %new, i64 %size)
+  %old = load ptr, ptr %h
+  %p = call ptr @realloc(ptr %old, i64 %b)
+  %null = icmp eq ptr %p, null
+  br i1 %null, label %fail, label %grown
+fail:
+  call void @abort()
+  unreachable
+grown:
+  store ptr %p, ptr %h
+  store i64 %new, ptr %cp
+  br label %done
+done:
+  store i64 %need, ptr %lp
+  %buf = load ptr, ptr %h
+  %off = mul nuw i64 %len, %size
+  %at = getelementptr inbounds i8, ptr %buf, i64 %off
+  ret ptr %at
+}
+";
+
 /// The allocator, for `Vec` and `Box` (ADR-0047 §4): `bmb_box_alloc`
 /// aborts when `malloc` fails (a zero size never occurs: `Box<()>` is not
 /// a type).
@@ -2801,6 +2840,25 @@ impl<'p> Gen<'p> {
         CVal::Unit
     }
 
+    /// The address of `n` more elements at the end of the `Vec` at `hdr`.
+    fn vec_more(&mut self, hdr: &str, n: &str, el: &TypeKind) -> String {
+        let dst = self.t();
+        self.emit(format!(
+            "{dst} = call ptr @bmb_vec_more(ptr {hdr}, i64 {n}, i64 {})",
+            size_of(el)
+        ));
+        dst
+    }
+
+    /// Copies `n` elements from `src` to `dst`, which do not overlap.
+    fn copy_elems(&mut self, dst: &str, src: &str, n: &str, el: &TypeKind) {
+        let bytes = self.t();
+        self.emit(format!("{bytes} = mul nuw i64 {n}, {}", size_of(el)));
+        self.emit(format!(
+            "call void @llvm.memcpy.p0.p0.i64(ptr {dst}, ptr {src}, i64 {bytes}, i1 false)"
+        ));
+    }
+
     fn vec_method(&mut self, e: &Expr, recv: &Expr, m: &str, args: &[Expr]) -> CVal {
         let vt = self.ty(recv);
         let el = vec_elem(&vt);
@@ -2824,6 +2882,79 @@ impl<'p> Gen<'p> {
                     size_of(&el)
                 ));
                 CVal::Ptr { ptr: dst, ty: t }
+            }
+            "extend_from_slice" => {
+                let (src, n) = self.text_view(&args[0]);
+                let dst = self.vec_more(&hdr, &n, &el);
+                self.copy_elems(&dst, &src, &n, &el);
+                CVal::Unit
+            }
+            "extend_from_within" => {
+                let ExprKind::Range { lo, hi, .. } = &args[0].kind else {
+                    unreachable!("checked: `extend_from_within(lo..hi)`")
+                };
+                let lo = self.expr(lo).imm();
+                let hi = self.expr(hi).imm();
+                let note = if self.proved("E0805", e) {
+                    " ; proved E0805"
+                } else {
+                    let lp = self.vec_field(&hdr, 1);
+                    let (len, a, b, c) = (self.t(), self.t(), self.t(), self.t());
+                    self.emit(format!("{len} = load i64, ptr {lp}"));
+                    self.emit(format!("{a} = icmp ule i64 {lo}, {hi}"));
+                    self.emit(format!("{b} = icmp ule i64 {hi}, {len}"));
+                    self.emit(format!("{c} = and i1 {a}, {b}"));
+                    self.check(&c, "`extend_from_within` range may be out of bounds");
+                    ""
+                };
+                let n = self.t();
+                self.emit(format!("{n} = sub nuw i64 {hi}, {lo}{note}"));
+                let dst = self.vec_more(&hdr, &n, &el);
+                // The part to copy, where the growth left it.
+                let (buf, src) = (self.t(), self.t());
+                self.emit(format!("{buf} = load ptr, ptr {hdr}"));
+                self.emit(format!(
+                    "{src} = getelementptr inbounds {}, ptr {buf}, i64 {lo}",
+                    mem_ty(&el)
+                ));
+                self.copy_elems(&dst, &src, &n, &el);
+                CVal::Unit
+            }
+            "resize" => {
+                let m = self.expr(&args[0]).imm();
+                // The value may be an element of this `Vec`.
+                let x = self.expr(&args[1]);
+                let x = self.detach(x);
+                let lp = self.vec_field(&hdr, 1);
+                let (len, up, n) = (self.t(), self.t(), self.t());
+                self.emit(format!("{len} = load i64, ptr {lp}"));
+                self.emit(format!("{up} = icmp ugt i64 {m}, {len}"));
+                let (grow, cut, end) = (self.l("more"), self.l("less"), self.l("sized"));
+                self.emit(format!("br i1 {up}, label %{grow}, label %{cut}"));
+                self.block(&grow);
+                self.emit(format!("{n} = sub nuw i64 {m}, {len}"));
+                let dst = self.vec_more(&hdr, &n, &el);
+                let i = self.alloca("i64");
+                self.emit(format!("store i64 0, ptr {i}"));
+                let fill = self.l("fill");
+                self.emit(format!("br label %{fill}"));
+                self.block(&fill);
+                let (k, p, k2, c) = (self.t(), self.t(), self.t(), self.t());
+                self.emit(format!("{k} = load i64, ptr {i}"));
+                self.emit(format!(
+                    "{p} = getelementptr inbounds {}, ptr {dst}, i64 {k}",
+                    mem_ty(&el)
+                ));
+                self.put(x, &p, &el);
+                self.emit(format!("{k2} = add nuw i64 {k}, 1"));
+                self.emit(format!("store i64 {k2}, ptr {i}"));
+                self.emit(format!("{c} = icmp ult i64 {k2}, {n}"));
+                self.emit(format!("br i1 {c}, label %{fill}, label %{end}"));
+                self.block(&cut);
+                self.emit(format!("store i64 {m}, ptr {lp}"));
+                self.emit(format!("br label %{end}"));
+                self.block(&end);
+                CVal::Unit
             }
             "truncate" => {
                 let n = self.expr(&args[0]).imm();
@@ -4269,6 +4400,7 @@ pub fn runtime_texts() -> Vec<(&'static str, String)> {
         ("text_cmp", text::TEXT_CMP.to_string()),
         ("text_grow", text::TEXT_GROW.to_string()),
         ("text_utf8", text::TEXT_UTF8.to_string()),
+        ("vec_more", VEC_MORE.to_string()),
     ];
     texts.extend(sys::texts());
     texts
@@ -4567,6 +4699,9 @@ pub fn emit_with(
     }
     if ir.contains("@bmb_str_append(") || ir.contains("@bmb_str_push_char(") {
         ir.push_str(text::TEXT_GROW);
+    }
+    if ir.contains("@bmb_vec_more(") {
+        ir.push_str(VEC_MORE);
     }
     if ir.contains("@bmb_utf8_valid(") {
         ir.push_str(text::TEXT_UTF8);

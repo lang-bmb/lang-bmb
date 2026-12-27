@@ -1,0 +1,15 @@
+#[summary("Widening conversions that set the width of an operation stay, the others go")]
+mod w {
+    #[effects(pure)]
+    fn f(y: u32, z: u8) -> (r: u64)
+        ensures r == (y as u64).wrapping_mul(3),
+        ensures r == r + 0 * (y as u64),
+        ensures (r == (y as u64).wrapping_mul(z as u64)) == (r == (y as u64).wrapping_mul(z)),
+    {
+        (y as u64).wrapping_mul(3)
+    }
+
+    spec fn g(y: u32) -> bool { ((y as u64) << 40) == !(y as u64) && ((y as u64 + 1) >> 3) == y as u64 }
+
+    spec fn h(y: u32) -> bool { !(y as u64 == 7) && -(y as i64) < 3 && 1 << (y as u64) == 2 }
+}

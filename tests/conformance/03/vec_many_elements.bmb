@@ -1,0 +1,18 @@
+#[summary("Appending many elements at once")]
+mod m {
+    #[effects(alloc)]
+    fn grow(v: &mut Vec<u8>, s: &[u8]) -> ()
+        requires v.len() == 2,
+        ensures v.len() == 5, v[2] == old(v)[0], v[4] == 7,
+    {
+        v.extend_from_slice(s);
+        v.truncate(2);
+        v.extend_from_within(0..2);
+        v.resize(5, 7);
+    }
+
+    #[effects(alloc)]
+    fn part(v: &mut Vec<u8>, hi: usize) -> () {
+        v.extend_from_within(0..hi);
+    }
+}

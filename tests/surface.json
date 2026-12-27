@@ -245,12 +245,27 @@
    "kind": "result changed",
    "name": "tests/check/err/places.bmb",
    "reason": "A `&mut` parameter of a spec fn (E0402) had no fix; it now says to take the value or `&T`, as the same mistake in a `proof fn` (E0257) already did. The code, the text and the place are the same, and so is what is accepted."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/check/err/copy_within.bmb",
+   "reason": "The text of E0435 named the places of a range as they were before ADR-0181 (a part of `&str` only): it now names the source of `copy_within` and `extend_from_within` (ADR-0199) and the bounds of an argument `&v[lo..hi]`. The code and the place are the same, and so is what is accepted."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/check/err/strings.bmb",
+   "reason": "The text of E0435 named the places of a range as they were before ADR-0181 (a part of `&str` only): it now names the source of `copy_within` and `extend_from_within` (ADR-0199) and the bounds of an argument `&v[lo..hi]`. The code and the place are the same, and so is what is accepted."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_str.bmb",
+   "reason": "The body of the standard library's `bytes::extend` is one `extend_from_slice` instead of a loop (ADR-0199): `bmb hash` gives the definitions that call it another identity. The contract is the same, and so are what is accepted, the diagnostics and the normal form."
   }
  ],
  "programs": {
   "lib/std": {
-   "out": "e51ea37c68706ae7",
-   "src": "c7b9bfada99c377c"
+   "out": "4620a1debc7c80ec",
+   "src": "3eabadd105170c60"
   },
   "tests/check/err/arith_methods.bmb": {
    "out": "0316b2e9f7cbdc81",
@@ -297,7 +312,7 @@
    "src": "8bc9dc21708b8173"
   },
   "tests/check/err/copy_within.bmb": {
-   "out": "ba686fb425e066f7",
+   "out": "b62610ecc4b6ff45",
    "src": "e1d2ac4daa5e9fc6"
   },
   "tests/check/err/data_arrays.bmb": {
@@ -485,7 +500,7 @@
    "src": "3ff28417ab897799"
   },
   "tests/check/err/strings.bmb": {
-   "out": "93576557f6f026ec",
+   "out": "22862ff69ebc1057",
    "src": "e5311a1b7ff4922b"
   },
   "tests/check/err/subslices.bmb": {
@@ -519,6 +534,10 @@
   "tests/check/err/vec.bmb": {
    "out": "a9ebcf9d4d074eeb",
    "src": "67bd881683920eeb"
+  },
+  "tests/check/err/vec_many.bmb": {
+   "out": "d525a7b71547da8f",
+   "src": "ac11f1d30063eef2"
   },
   "tests/check/err/vec_params.bmb": {
    "out": "852403c5e5b7ea71",
@@ -897,7 +916,7 @@
    "src": "2b82eb5ba9bb733f"
   },
   "tests/run/std_str.bmb": {
-   "out": "452a78d79af60911",
+   "out": "035c41e24bdc1b05",
    "src": "f685a34c5a94f9b4"
   },
   "tests/run/std_text_keys.bmb": {
@@ -951,6 +970,10 @@
   "tests/run/vec_field_narrow.bmb": {
    "out": "a8f728e1080bf086",
    "src": "b4921f6a1d4a8b6f"
+  },
+  "tests/run/vec_many.bmb": {
+   "out": "ccb4c5e08737a460",
+   "src": "09c2d2c524e794bb"
   },
   "tests/run/vec_tree.bmb": {
    "out": "cc85138763d8b77d",
@@ -1211,6 +1234,10 @@
   "tests/verify/fail/utf8_facts.bmb": {
    "out": "063c665e1be73eea",
    "src": "c31ac972e27306c6"
+  },
+  "tests/verify/fail/vec_many.bmb": {
+   "out": "1853e024c83ce6bc",
+   "src": "98f8492097e718ba"
   },
   "tests/verify/fail/vec_recursion.bmb": {
    "out": "eb5717638781b96c",
@@ -1523,6 +1550,10 @@
   "tests/verify/pass/utf8_facts.bmb": {
    "out": "871cf0ce0a3295b6",
    "src": "55862e2040609f9f"
+  },
+  "tests/verify/pass/vec_many.bmb": {
+   "out": "178325b2a2cc93d9",
+   "src": "7525aa5aa87d94bd"
   },
   "tests/verify/pass/vec_recursion.bmb": {
    "out": "544ee0dc76c5de47",

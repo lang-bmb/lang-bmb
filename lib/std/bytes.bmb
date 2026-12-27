@@ -61,15 +61,12 @@ mod bytes {
 
     #[summary("Appends `s` (Rust `extend_from_slice`)")]
     #[effects(alloc)]
+    #[uses(copied, kept)]
     fn extend(v: &mut Vec<u8>, s: &[u8]) -> ()
         requires fits(v.as_slice(), s),
         ensures appended(v.as_slice(), old(v).as_slice(), s),
     {
-        for i in 0..s.len()
-            invariant i <= s.len(), v.len() == old(v).len() + i, kept(v.as_slice(), old(v).as_slice()), copied(v.as_slice(), old(v).len(), s, i),
-        {
-            v.push(s[i]);
-        }
+        v.extend_from_slice(s);
     }
 
     #[summary("The first position of `p` in `s`, scanning from the start: exactly Rust's `find` (an empty `p` is at 0)")]

@@ -147,6 +147,43 @@ mod encode_exec {
             }
         }
 
+        #[summary("The elements was with src(from), src(from + 1), .. from index at on (stage0 Enc::appended, ADR-0199): stores when their number n is a small constant, else a fresh array per leaf and one quantified fact, as for copy_within. When whole, src is itself the value of every place (resize) and from is not read. Empty from is 0")]
+        #[effects(alloc)]
+        fn appended(self: &mut Exec, m: &str, el: &ast::TypeKind, was: &encode_terms::Val, at: &str, n: Option<u64>, src: &encode_terms::Val, from: &str, whole: bool, pg: &encode_spec::Prog) -> encode_terms::Val {
+            let count: u64 = match n {
+                None => 17,
+                Some(c) => c,
+            };
+            if count <= 16 {
+                let mut cur: encode_terms::Val = was.clone();
+                for k in 0..count
+                    invariant 0 <= k && k <= count,
+                {
+                    let ks: String = encode_terms::dec(k);
+                    let item: encode_terms::Val = item_at(src, ks.as_str(), from, whole);
+                    cur = encode_terms::store_val(&cur, types::cat5("(+ ", at, " ", ks.as_str(), ")").as_str(), &item, 100000);
+                }
+                return cur;
+            }
+            let new: encode_terms::Val = self.fresh_like(m, el, was, pg);
+            let mut olds: Vec<encode_terms::Pair> = Vec::new();
+            let mut items: Vec<encode_terms::Pair> = Vec::new();
+            let read: encode_terms::Val = encode_terms::select_val(&new, "k", 100000);
+            encode_terms::leaf_pairs(&read, &encode_terms::select_val(was, "k", 100000), &mut olds, 100000);
+            encode_terms::leaf_pairs(&read, &item_at(src, types::cat3("(- k ", at, ")").as_str(), from, whole), &mut items, 100000);
+            for i in 0..olds.len()
+                invariant 0 <= i && i <= olds.len(),
+            {
+                if i < items.len() {
+                    let mut s: String = types::cat5("(forall ((k Int)) (! (= ", olds[i].a.as_str(), " (ite (< k ", at, ") ");
+                    s.push_str(types::cat5(olds[i].b.as_str(), " ", items[i].b.as_str(), ")) :pattern (", olds[i].a.as_str()).as_str());
+                    s.push_str(")))");
+                    self.enc.pc.push(s);
+                }
+            }
+            new
+        }
+
         #[summary("Records text value v as valid UTF-8 where it enters the definition (stage0 Enc::assume_text): a parameter, a call's result, a &mut argument after the call. No obligation goes with it (ADR-0050 §3)")]
         #[effects(alloc)]
         fn assume_text(self: &mut Exec, v: &encode_terms::Val) -> () {
@@ -579,18 +616,7 @@ mod encode_exec {
         #[summary("The elements after a copy_within whose bounds are not constants (the quantified part of stage0 Enc::copy_within): fresh arrays for the elements was of type el, each stated equal to the old one shifted inside the destination range and to the old one elsewhere")]
         #[effects(alloc)]
         fn copy_shifted(self: &mut Exec, was: &encode_terms::Val, el: &ast::TypeKind, lo: &str, hi: &str, dest: &str, pg: &encode_spec::Prog) -> encode_terms::Val {
-            let scalar_elems: bool = match was {
-                encode_terms::Val::S(csw_s0) => true,
-                encode_terms::Val::A(csw_a0, csw_a1) => false,
-                encode_terms::Val::Unit => false,
-                encode_terms::Val::Struct(csw_struct0) => false,
-                encode_terms::Val::Arr(csw_arr0, csw_arr1) => false,
-            };
-            let new: encode_terms::Val = if scalar_elems {
-                encode_terms::Val::S(encode_terms::fresh(&mut self.enc.fr, "copy_within", types::cat3("(Array Int ", encode_decls::sort_of(el).as_str(), ")").as_str()))
-            } else {
-                self.enc.fresh_struct_elems("copy_within", el, pg)
-            };
+            let new: encode_terms::Val = self.fresh_like("copy_within", el, was, pg);
             let mut pairs: Vec<encode_terms::Pair> = Vec::new();
             encode_terms::leaf_pairs(&new, was, &mut pairs, 100000);
             let inside: String = types::cat7("(and (<= ", dest, " k) (< k (+ ", dest, " (- ", hi, types::cat3(" ", lo, "))))").as_str());
@@ -1183,7 +1209,7 @@ mod encode_exec {
             if (m == "push_str" || m == "push") && self.enc.is_text_expr(&*x.recv, pg) {
                 return self.text_change(&*x.recv, &rv, m == "push_str", x.args.as_slice(), pg, f - 1);
             }
-            if m == "push" || m == "pop" || m == "truncate" {
+            if m == "push" || m == "pop" || m == "truncate" || m == "extend_from_slice" || m == "extend_from_within" || m == "resize" {
                 return self.vec_change(e, x, &rv, pg, f - 1);
             }
             if m == "copy_within" {
@@ -1525,6 +1551,23 @@ mod encode_exec {
                 ast::ExprKind::Continue(_) => {},
                 ast::ExprKind::Range(_) => {},
                 ast::ExprKind::Error => {},
+            }
+        }
+
+        #[summary("Fresh element arrays of the shape of was, elements of type el (stage0 Enc::fresh_like)")]
+        #[effects(alloc)]
+        fn fresh_like(self: &mut Exec, base: &str, el: &ast::TypeKind, was: &encode_terms::Val, pg: &encode_spec::Prog) -> encode_terms::Val {
+            let scalar_elems: bool = match was {
+                encode_terms::Val::S(csw_s0) => true,
+                encode_terms::Val::A(csw_a0, csw_a1) => false,
+                encode_terms::Val::Unit => false,
+                encode_terms::Val::Struct(csw_struct0) => false,
+                encode_terms::Val::Arr(csw_arr0, csw_arr1) => false,
+            };
+            if scalar_elems {
+                encode_terms::Val::S(encode_terms::fresh(&mut self.enc.fr, base, types::cat3("(Array Int ", encode_decls::sort_of(el).as_str(), ")").as_str()))
+            } else {
+                self.enc.fresh_struct_elems(base, el, pg)
             }
         }
 
@@ -3052,6 +3095,43 @@ mod encode_exec {
                 self.write_place(&*x.recv, &pushed, false, pg, f - 1);
                 return encode_terms::Val::Unit;
             }
+            if m == "extend_from_slice" {
+                let s: encode_terms::Val = self.eval(&x.args[0], pg, f - 1);
+                let more: String = encode_spec::len_of(&s);
+                if more.len() == 0 {
+                    return encode_terms::Val::Unit;
+                }
+                let sum: String = types::cat5("(+ ", len.as_str(), " ", more.as_str(), ")");
+                self.enc.pc.push(types::cat5("(<= ", sum.as_str(), " ", encode_terms::len_max(&el).as_str(), ")"));
+                let joined: encode_terms::Val = self.appended(m.as_str(), &el, &elems, len.as_str(), small(more.as_str()), &elems_of(&s), "", false, pg);
+                self.write_place(&*x.recv, &encode_spec::whole_array(joined, sum), false, pg, f - 1);
+                return encode_terms::Val::Unit;
+            }
+            if m == "extend_from_within" {
+                let rg: ast::Range = match body::range_of(&x.args[0]) {
+                    None => { return encode_terms::Val::Unit; },
+                    Some(found) => found,
+                };
+                let lo: String = encode_terms::scalar_of(&self.eval(&*rg.lo, pg, f - 1));
+                let hi: String = encode_terms::scalar_of(&self.eval(&*rg.hi, pg, f - 1));
+                self.oblige("E0805", e.span, "`extend_from_within` range may be out of bounds", types::cat5("(and (<= ", lo.as_str(), " ", hi.as_str(), types::cat5(") (<= ", hi.as_str(), " ", len.as_str(), "))").as_str()).as_str());
+                let twice: String = types::cat7("(+ ", len.as_str(), " (- ", hi.as_str(), " ", lo.as_str(), "))");
+                self.enc.pc.push(types::cat5("(<= ", twice.as_str(), " ", encode_terms::len_max(&el).as_str(), ")"));
+                let again: encode_terms::Val = self.appended(m.as_str(), &el, &elems, len.as_str(), span_of(lo.as_str(), hi.as_str()), &elems, lo.as_str(), false, pg);
+                self.write_place(&*x.recv, &encode_spec::whole_array(again, twice), false, pg, f - 1);
+                return encode_terms::Val::Unit;
+            }
+            if m == "resize" {
+                let to: String = encode_terms::scalar_of(&self.eval(&x.args[0], pg, f - 1));
+                if x.args.len() < 2 {
+                    return encode_terms::Val::Unit;
+                }
+                let fill: encode_terms::Val = self.eval(&x.args[1], pg, f - 1);
+                self.enc.pc.push(types::cat5("(<= ", to.as_str(), " ", encode_terms::len_max(&el).as_str(), ")"));
+                let sized: encode_terms::Val = self.appended(m.as_str(), &el, &elems, len.as_str(), span_of(len.as_str(), to.as_str()), &fill, "", true, pg);
+                self.write_place(&*x.recv, &encode_spec::whole_array(sized, to), false, pg, f - 1);
+                return encode_terms::Val::Unit;
+            }
             let n: String = encode_terms::scalar_of(&self.eval(&x.args[0], pg, f - 1));
             let cut: encode_terms::Val = encode_spec::whole_array(elems, encode_terms::ite(types::cat5("(< ", n.as_str(), " ", len.as_str(), ")").as_str(), n.as_str(), len.as_str()));
             self.write_place(&*x.recv, &cut, false, pg, f - 1);
@@ -3485,6 +3565,19 @@ mod encode_exec {
         }
     }
 
+    #[summary("Item i of what is appended (the closures of stage0 Enc::vec_change): src itself when whole, else its element i, or i + from when from is not empty")]
+    #[effects(alloc)]
+    fn item_at(src: &encode_terms::Val, i: &str, from: &str, whole: bool) -> encode_terms::Val {
+        if whole {
+            return src.clone();
+        }
+        if from.len() == 0 {
+            encode_terms::select_val(src, i, 100000)
+        } else {
+            encode_terms::select_val(src, types::cat5("(+ ", i, " ", from, ")").as_str(), 100000)
+        }
+    }
+
     #[summary("The last name of a path. Empty text for an empty path")]
     #[effects(alloc)]
     fn last_name(path: &[ast::Ident]) -> String {
@@ -3677,7 +3770,7 @@ mod encode_exec {
     #[summary("Whether m is a method that changes its receiver (stage0 check::RECEIVER_MUT_METHODS): a loop havocs the receiver of one")]
     #[effects(pure)]
     fn receiver_mut(m: &str) -> bool {
-        m == "push" || m == "pop" || m == "truncate" || m == "as_mut_slice" || m == "copy_within" || m == "push_str"
+        m == "push" || m == "pop" || m == "truncate" || m == "as_mut_slice" || m == "copy_within" || m == "push_str" || m == "extend_from_slice" || m == "extend_from_within" || m == "resize"
     }
 
     #[summary("The result type of function path in the encoder's tables. The error type for a path the tables lack")]
@@ -3807,6 +3900,15 @@ mod encode_exec {
             v = v * 10 + d;
         }
         Some(v)
+    }
+
+    #[summary("The number of places from lo to hi when both are constants (stage0 span_of)")]
+    #[effects(pure)]
+    fn span_of(lo: &str, hi: &str) -> Option<u64> {
+        match small(lo) {
+            None => None,
+            Some(l) => match small(hi) { None => None, Some(h) => Some(if h > l { h - l } else { 0 }), },
+        }
     }
 
     #[summary("Whether a type as written is a Vec or a String, or a reference to one (the surface of stage0 Enc::is_vec_local)")]

@@ -1028,6 +1028,32 @@ mod w {
     assert!(checks(&out.files));
 }
 
+/// Where the type of the value says what the operation means, the conversion is not an alias: without it the operation has
+/// another width and the specification another meaning.
+#[test]
+fn widening_conversions_that_set_the_width_stay() {
+    let input = one(r#"#[summary("w")]
+mod w {
+    spec fn kept(y: u32) -> bool {
+        (y as u64).wrapping_mul(3) == !(y as u64) && (y as u64 + 1) << 40 == 0
+    }
+
+    spec fn both(y: u32) -> bool {
+        !(y as u64 == 7) && (y as u64).wrapping_add(1) == y as u64
+    }
+}
+"#);
+    let out = fix(&input);
+    assert!(out.ok, "{}", out.diagnostics);
+    let text = &out.files[0].1;
+    for want in [
+        "(y as u64).wrapping_mul(3) == !(y as u64) && (y as u64 + 1) << 40 == 0",
+        "!(y == 7) && (y as u64).wrapping_add(1) == y\n",
+    ] {
+        assert!(text.contains(want), "{want}\n{text}");
+    }
+}
+
 /// A program that passes a closure checks into generated functions with no
 /// source text (`closures`): `fix` leaves them alone (found with the conformance suite: it
 /// indexed the generated file and ended with a panic).

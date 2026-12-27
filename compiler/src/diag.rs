@@ -308,7 +308,7 @@ pub const CODES: &[(&str, &str)] = &[
     ),
     (
         "E0435",
-        "a range `lo..hi` outside the source argument of `copy_within` and the bounds of a `&str` argument `&s[lo..hi]`",
+        "a range `lo..hi` outside the source argument of `copy_within` and `extend_from_within` and the bounds of an argument `&v[lo..hi]` (a part of an array, a slice, a `Vec` or text)",
     ),
     (
         "E0436",

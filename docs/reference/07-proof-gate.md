@@ -16,7 +16,7 @@ This chapter covers the verdicts the proof gate (`bmb verify`) gives on a progra
 | Postcondition | At every exit of the function (tail expression, `return`, `?`): each `ensures` clause. The `ensures` of a `proof fn` is the same | E0802 |
 | Overflow | `+`, `-`, `*` and unary `-` in executable code, a division of the form `i64::MIN / -1`, a shift amount outside the width | E0803 |
 | Division by zero | The divisor of `/` and `%` in executable code | E0804 |
-| Index and range | `a[i]`, a subslice `&a[lo..hi]`, the range of `copy_within` | E0805 |
+| Index and range | `a[i]`, a subslice `&a[lo..hi]`, the ranges of `copy_within` and `extend_from_within` | E0805 |
 | Invariant on entry | At the place where a loop is entered: each `invariant` clause | E0806 |
 | Invariant preserved | At the end of the loop body (including `continue`): each `invariant` clause | E0807 |
 | Loop decrease | At the end of the loop body: the `decreases` value decreases and is not negative | E0808 |

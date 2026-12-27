@@ -183,7 +183,7 @@ mod diag {
         v.push(Code { code: String::from("E0432"), text: String::from("a value of a recursive struct is built in a specification") });
         v.push(Code { code: String::from("E0433"), text: String::from("a value is used whole after one of its fields was moved") });
         v.push(Code { code: String::from("E0434"), text: String::from("struct literal fields must be given in declaration order (the order of evaluation)") });
-        v.push(Code { code: String::from("E0435"), text: String::from("a range `lo..hi` outside the source argument of `copy_within` and the bounds of a `&str` argument `&s[lo..hi]`") });
+        v.push(Code { code: String::from("E0435"), text: String::from("a range `lo..hi` outside the source argument of `copy_within` and `extend_from_within` and the bounds of an argument `&v[lo..hi]` (a part of an array, a slice, a `Vec` or text)") });
         v.push(Code { code: String::from("E0436"), text: String::from("a `std::process::Child` built or read by its fields (it comes from `std::process::spawn`)") });
         v.push(Code { code: String::from("E0437"), text: String::from("a type a `const` cannot have: a `const` holds a value type, an integer, `bool` or `char`, or an array, struct or enum of them (ADR-0052 §2)") });
         v.push(Code { code: String::from("E0438"), text: String::from("an inclusive range `lo..=hi` outside the range of a `for` loop") });

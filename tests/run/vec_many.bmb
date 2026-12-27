@@ -1,0 +1,88 @@
+//! `extend_from_slice`, `extend_from_within` and `resize` (ADR-0199): one
+//! growth and one copy each, from another value and from the `Vec` itself.
+
+#[summary("Growing a Vec by many elements at once")]
+mod vec_many {
+    struct Out { bytes: Vec<u8>, window: Vec<u8> }
+
+    struct Point { x: i32, up: bool }
+
+    #[effects(pure)]
+    fn mix(v: &[u8]) -> u64 {
+        let mut t: u64 = v.len() as u64;
+        for i in 0..v.len() {
+            t = t.wrapping_mul(31).wrapping_add(v[i] as u64);
+        }
+        t
+    }
+
+    #[effects(io)]
+    fn show(v: &[u8]) -> () {
+        print_u64(mix(v));
+    }
+
+    #[summary("Appends the part of the window between lo and hi")]
+    #[effects(alloc)]
+    fn part(o: &mut Out, lo: usize, hi: usize) -> ()
+        requires lo <= hi, hi <= o.window.len(),
+        ensures o.window.len() == old(o).window.len(),
+    {
+        o.bytes.extend_from_slice(&o.window[lo..hi]);
+    }
+
+    #[effects(io, alloc)]
+    fn main() -> () {
+        let mut v: Vec<u8> = Vec::new();
+        v.extend_from_slice(b"");
+        show(v.as_slice());
+        v.extend_from_slice(b"abcde");
+        show(v.as_slice());
+        // Growth while the part is in the buffer that moves.
+        for i in 0..12
+            invariant v.len() >= 5,
+        {
+            if v.len() < 100000 {
+                v.extend_from_within(1..v.len());
+            }
+        }
+        show(v.as_slice());
+        v.extend_from_within(3..3);
+        show(v.as_slice());
+        v.truncate(3);
+        v.resize(3, 9);
+        show(v.as_slice());
+        v.resize(1000, v[2]);
+        show(v.as_slice());
+        v.resize(2, 1);
+        show(v.as_slice());
+        let mut o: Out = Out { bytes: Vec::with_capacity(3), window: v };
+        o.window.extend_from_slice(b"window");
+        part(&mut o, 1, 8);
+        part(&mut o, 0, 0);
+        part(&mut o, 0, 8);
+        show(o.bytes.as_slice());
+        show(o.window.as_slice());
+        let mut ps: Vec<Point> = Vec::new();
+        ps.resize(3, Point { x: -4, up: true });
+        ps[1] = Point { x: 7, up: false };
+        ps.extend_from_within(1..3);
+        let more: [Point; 2] = [Point { x: 1, up: false }, Point { x: 2, up: true }];
+        ps.extend_from_slice(&more);
+        let mut t: i64 = 0;
+        for k in 0..ps.len()
+            invariant t >= -9000000000 * k, t <= 9000000000 * k, ps.len() == 7,
+        {
+            t = t + ps[k].x as i64;
+            print_u64(if ps[k].up { 1 } else { 0 });
+        }
+        print_i64(t);
+        let mut f: Vec<bool> = Vec::new();
+        f.resize(20, true);
+        f.extend_from_within(0..4);
+        print_u64(if f[23] && f[19] { f.len() as u64 } else { 0 });
+        let mut w: Vec<f64> = Vec::new();
+        w.resize(5, 1.5);
+        w.extend_from_within(4..5);
+        print_f64(w[5], 2);
+    }
+}
