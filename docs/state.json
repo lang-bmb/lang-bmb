@@ -19,7 +19,7 @@
     },
     {
       "area": "Performance",
-      "state": "7 of 7 baseline benchmarks within ±5% of safe Rust; stripped binaries about 1/20 the size"
+      "state": "7 baseline benchmarks (small loops) at 0.94 to 1.05 times safe Rust; 7 ported packages at 0.5 to 1.8 times the Rust originals, and 6 times where the original uses the SHA instructions of the CPU; stripped binaries about 1/20 the size"
     },
     {
       "area": "Claims about agents",

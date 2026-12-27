@@ -18,7 +18,7 @@ BMB is at version 0.x and is not ready for use outside its own development. This
 | Proof gate | No unproved definition in the corpus, the standard library or the port |
 | Standard library | 11 units, all proved: `base64`, `bytes`, `collections`, `crc32`, `intern`, `json`, `num`, `sha256`, `slice`, `str`, `utf8` |
 | Self-hosting | Every command of the compiler is ported to BMB (`selfhost/`), every definition proved, output byte-identical to the Rust compiler. Built by itself through its own proof gate, the whole compiler reaches a fixed point: stage 1, stage 2 and stage 3 are the same executable byte for byte, checked on every commit. The jobs of the gate that ask a compiler pass through stage 2, run every night (one job, the touch audit, needs an instrument only the Rust compiler has) |
-| Performance | 7 of 7 baseline benchmarks within ±5% of safe Rust; stripped binaries about 1/20 the size |
+| Performance | 7 baseline benchmarks (small loops) at 0.94 to 1.05 times safe Rust; 7 ported packages at 0.5 to 1.8 times the Rust originals, and 6 times where the original uses the SHA instructions of the CPU; stripped binaries about 1/20 the size |
 | Claims about agents | Measured, with what was refuted: see [`docs/CLAIMS.md`](docs/CLAIMS.md) |
 | Ecosystem | Not open. A package manager ([`gotgan`](https://github.com/lang-bmb/gotgan)) and official packages ([`bmb-packages`](https://github.com/lang-bmb/bmb-packages)) are built as working material for development and measurement, and are not declared usable by others until the claims they rest on are measured |
 <!-- state:status end -->
