@@ -46,7 +46,7 @@ What this adds up to: the results a proof gate over definitions produces are sho
 | G3 Specification quality | qwen 126/186 hidden mutants rejected (67.7%), below the 90% target |
 | G4 Navigation at scale | Met with sonnet at 10,000 definitions: 0.087 times the tokens of file tools at equal accuracy (27/27). Not met with qwen (1.39 to 3.07 times: responses overflow its context) |
 | G5 Proof beats tests | Defects: cannot be judged (neither arm let a hidden defect through on four task sets; at gate D the two arms left the same number of histories unfinished). Tokens: not met at the size of one task, and not met over the life cycle (gate D: 1.65 times, interval 1.58 to 2.58) |
-| G6 Performance | Met: 7 of 7 baseline benchmarks at 0.967 to 1.031 times safe Rust (measured again on 2026-12-02) |
+| G6 Performance | Met on its registered set: 7 of 7 baseline benchmarks at 0.967 to 1.031 times safe Rust (measured again on 2026-12-02). These are small loops. On the one large program measured, a proved port of the decompressor of `miniz_oxide` 0.9.1, the port takes 1.11 to 1.89 times the original on four kinds of input (a fifth could not be measured at the registered precision; 2026-12-26): not as fast. The same design written in Rust is slower than the port, and most of what remains is that a `Vec` grows only one element at a time |
 | G7 Cumulative verification cost | Met on generated histories: over 1,000 commits at 10,000 definitions, 0.49 to 0.68 times the CPU of Rust with test selection and caching, defect detection 45% against 29%. The ratio grows with program size |
 | G8 Least test code | Direction agrees; too early to judge |
 | G9 Least binary size | Met: seven benchmarks strip to about 14.5 KB each against 342 KB for safe Rust |
