@@ -1489,6 +1489,10 @@
    "out": "3d1e8ee3cdaf7227",
    "src": "121a0127b1a6e7eb"
   },
+  "tests/verify/pass/reads_text.bmb": {
+   "out": "84bc9143dc1fce36",
+   "src": "368efbf3d06307e5"
+  },
   "tests/verify/pass/rec_structs.bmb": {
    "out": "67e4351b6dcced9d",
    "src": "302c0e92dc94147c"

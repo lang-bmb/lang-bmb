@@ -147,6 +147,7 @@ tests/conformance/06/old_forms.bmb
 tests/conformance/06/old_of_receiver.bmb
 tests/conformance/06/quantifier_places.bmb
 tests/conformance/06/quantifiers_instantiate.bmb
+tests/conformance/06/reader_contract_is_an_equality.bmb
 tests/conformance/06/recursion_measures.bmb
 tests/conformance/06/recursive_spec_fn_terminates.bmb
 tests/conformance/06/spec_arithmetic_is_mathematical.bmb
@@ -574,6 +575,7 @@ tests/verify/pass/proof_text_vecs.bmb
 tests/verify/pass/proofs.bmb
 tests/verify/pass/range_instances.bmb
 tests/verify/pass/ranges.bmb
+tests/verify/pass/reads_text.bmb
 tests/verify/pass/rec_structs.bmb
 tests/verify/pass/recursion.bmb
 tests/verify/pass/recursive.bmb

@@ -115,4 +115,15 @@ The specification states nothing about what `key` computes. What a proof knows o
 - The `spec fn`s called by the clauses a closure writes are in the default context of the closure, and the closure inherits the `#[uses(..)]` of the function that wrote it (ADR-0114).
 - The rule on the effects of a passed function (E0608) is in chapter 08.
 
+## Specifying a function that reads text
+
+A parser, a splitter or a scanner answers one question about a text: what does it read as? The contract that fixes that answer for every text, the wrong ones included, is short when the grammar is written as a function of the text alone and not of what the code builds (`tests/verify/pass/reads_text.bmb`). `std::json::parse` is specified this way (`text_is`, `tree`).
+
+- **The grammar is one recursive `spec fn`** over the text, a position and what the reader knows there: `reads(t, i, depth)` is whether the text from `i` on, with `depth` brackets open, is well formed to its end. Every way a text can be wrong is a case that is `false`.
+- **The invariant is that what is left has the whole answer:** `reads(t, 0, 0) == reads(t, i, depth)`. One step of the loop is one unfolding of the definition, so the proof needs no lemma. At the end of the text, and at every place where the code gives up, the definition itself gives the answer.
+- **The contract is an equality,** `ensures r == reads(t, 0, 0)`. A contract that only says what holds when the answer is yes is also met by a reader that refuses every text.
+- **A result that holds data** (words, nodes, numbers) is fixed the same way: `count(t, i)` for how many there are from `i` on, `start(t, i, n)` for where the `n`th begins, and one named predicate that says of the `n`th element of the result that it is the one there.
+- **Bound the positions inside the definition.** For an argument outside its parameter's type the value of a call is not determined ("Integers in specifications"), so a definition that steps to `i + step(t, i)` tests `i + step(t, i) <= t.len()` before it calls itself. A predicate over a stored position says `p <= t.len()` as well.
+- **For a function that writes text, reading back is not the whole contract.** `split(quote(s)) == [s]` is also met by a function that writes a word a shell would expand as it is, when `split` reads those bytes as themselves. What the text must not hold is a predicate of its own over what was written.
+
 Contract lints that begin with `W` (vacuous precondition, weak specification and so on) are not verdicts of the language. The list is in `docs/diagnostics.md` and the tool in `compiler/README.md`.

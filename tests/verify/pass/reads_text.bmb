@@ -1,0 +1,44 @@
+#[summary("The grammar of a text as a function of the text alone, and a reader that gives exactly its answer: digits in nested brackets, as in [[7]3]")]
+mod reads_text {
+    #[summary("Whether `t` is a text of the grammar")]
+    #[effects(pure)]
+    #[uses(reads)]
+    fn accepts(t: &[u8]) -> (r: bool)
+        ensures r == reads(t, 0, 0),
+    {
+        let mut depth: usize = 0;
+        let mut i: usize = 0;
+        while i < t.len()
+            invariant i <= t.len(), depth <= i, reads(t, 0, 0) == reads(t, i, depth),
+            decreases t.len() - i,
+        {
+            if t[i] == b'[' {
+                depth = depth + 1;
+            } else if t[i] == b']' {
+                if depth == 0 {
+                    return false;
+                }
+                depth = depth - 1;
+            } else if t[i] < b'0' || t[i] > b'9' {
+                return false;
+            }
+            i = i + 1;
+        }
+        depth == 0
+    }
+
+    #[summary("Whether the text from `i` on, `depth` brackets open, ends with every bracket closed and holds only digits and brackets")]
+    spec fn reads(t: &[u8], i: usize, depth: usize) -> bool
+        decreases t.len() - i,
+    {
+        if i >= t.len() {
+            depth == 0
+        } else if t[i] == 91 {
+            reads(t, i + 1, depth + 1)
+        } else if t[i] == 93 {
+            depth > 0 && reads(t, i + 1, depth - 1)
+        } else {
+            48 <= t[i] && t[i] <= 57 && reads(t, i + 1, depth)
+        }
+    }
+}

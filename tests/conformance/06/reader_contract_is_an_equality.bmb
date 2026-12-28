@@ -1,0 +1,41 @@
+#[summary("Three readers of a text of digits: one that refuses every text under a one-way contract, one under the equality, and one that refuses the empty text under the equality")]
+mod m {
+    #[summary("Whether the text from `i` on holds only digits")]
+    spec fn digits(t: &[u8], i: usize) -> bool
+        decreases t.len() - i,
+    {
+        i >= t.len() || 48 <= t[i] && t[i] <= 57 && digits(t, i + 1)
+    }
+
+    #[effects(pure)]
+    fn exact(t: &[u8]) -> (r: bool)
+        ensures r == digits(t, 0),
+    {
+        let mut i: usize = 0;
+        while i < t.len()
+            invariant i <= t.len(), digits(t, 0) == digits(t, i),
+            decreases t.len() - i,
+        {
+            if t[i] < b'0' || t[i] > b'9' {
+                return false;
+            }
+            i = i + 1;
+        }
+        true
+    }
+
+    #[effects(pure)]
+    fn one_way(t: &[u8]) -> (r: bool)
+        ensures r ==> digits(t, 0),
+    {
+        false
+    }
+
+    #[effects(pure)]
+    fn refuses(t: &[u8]) -> (r: bool)
+        requires t.len() == 0,
+        ensures r == digits(t, 0),
+    {
+        false
+    }
+}

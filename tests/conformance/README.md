@@ -123,6 +123,7 @@ A section that has no rule to check (the index of a chapter, and the like) is re
 | 06 | Type invariants | 4 | `invariant_assumed_and_owed`, `invariant_attribute_shape`, `invariant_may_break_inside`, `invariant_not_assumed_in_ghost` |
 | 06 | Trait contracts and impl refinement | 2 | `trait_contract_through_bound`, `trait_spec_method` |
 | 06 | Contracts of function values | 5 | `closure_contract_in_place`, `closure_knows_captured_facts`, `fn_item_contract_as_value`, `fn_mut_closure_knows_its_requires`, `fn_value_call_contract` |
+| 06 | Specifying a function that reads text | 1 | `reader_contract_is_an_equality` |
 | 07 | Unit of obligation | 4 | `generic_definition_proved_once`, `path_facts_are_assumed`, `status_line_obligation_counts`, `status_per_definition` |
 | 07 | Kinds of obligation | 24 | `assertion_obligation`, `bit_vector_sub_proof`, `call_precondition`, `conversion_in_range`, `conversion_to_f64_exact`, `division_by_zero`, `ghost_argument_range`, `index_in_bounds`, `invariant_on_entry`, `invariant_preserved`, `invariant_value_only_moved`, `loop_measure_decreases`, `no_obligations_in_specs_and_wrapping`, `overflow_add_sub_mul`, `overflow_negation_division_shift`, `postcondition_at_every_exit`, `recursive_call_decreases`, `spec_fn_termination`, `string_range_boundaries`, `subslice_and_copy_within_ranges`, `trait_contract_refinement`, `type_invariant_at_loop_head`, `type_invariant_where_values_leave`, `vec_capacity_maximum` |
 | 07 | What the caller assumes | 6 | `build_refused_failed_postcondition`, `callee_ensures_is_assumed`, `callee_requires_is_proved`, `caller_sees_only_the_contract`, `mut_argument_after_call`, `result_type_range_is_known` |
@@ -141,6 +142,6 @@ A section that has no rule to check (the index of a chapter, and the like) is re
 | 08 | Rationale: `#[rationale(..)]` | 8 | `assume_needs_rationale`, `external_body_needs_rationale`, `rationale_hash_not_an_error`, `rationale_kinds`, `rationale_malformed`, `rationale_several_faults`, `statement_attributes`, `unconfirmed_rationale_builds` |
 | 08 | Escape hatches and trust levels | 17 | `assumed_mut_invariant_not_trusted`, `assumed_result_invariant_not_trusted`, `closure_of_an_assumed_function_is_assumed`, `closure_on_a_false_assume_traps`, `external_result_invariant_not_trusted`, `false_assume_ends_in_trap`, `false_assume_through_a_bound_traps`, `false_assume_through_a_trait_traps`, `false_assume_traps_at_index`, `needless_assume_has_no_trust`, `no_escape_no_trust`, `no_escape_no_trust_key`, `true_assume_runs_to_the_end`, `trust_does_not_spread`, `trust_field_of_status_lines`, `trusted_definitions_are_verified`, `unconfirmed_rationale_builds` |
 
-86 sections, 462 cases, 0 sections with neither a case nor an exemption.
+87 sections, 463 cases, 0 sections with neither a case nor an exemption.
 
 <!-- conformance:table end -->
