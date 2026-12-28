@@ -54,7 +54,7 @@ mod json {
         #[uses(doc_sound, nodes_in)]
         fn i64_value(self: &Doc, t: &[u8], i: usize) -> (r: Option<i64>)
             requires node_pos(self, i), of_text(self, t),
-            ensures self.nodes[i].kind != 3 ==> r == None,
+            ensures self.nodes[i].kind != 3 ==> r == None, self.nodes[i].kind == 3 ==> std::num::read_i64(r, &t[self.nodes[i].start..self.nodes[i].end]),
         {
             if self.nodes[i].kind != 3 {
                 return None;
@@ -64,8 +64,9 @@ mod json {
 
         #[summary("The kind of node `i`: 0 `null`, 1 `false`, 2 `true`, 3 number, 4 string, 5 array, 6 object")]
         #[effects(pure)]
-        fn kind(self: &Doc, i: usize) -> u8
+        fn kind(self: &Doc, i: usize) -> (r: u8)
             requires node_pos(self, i),
+            ensures r == self.nodes[i].kind,
         {
             self.nodes[i].kind
         }
@@ -99,7 +100,7 @@ mod json {
         #[uses(doc_sound, nodes_in)]
         fn next(self: &Doc, i: usize) -> (r: usize)
             requires node_pos(self, i),
-            ensures after(self, i, r),
+            ensures after(self, i, r), r == self.nodes[i].next,
         {
             self.nodes[i].next
         }

@@ -116,8 +116,9 @@ mod collections {
         #[summary("The value at position `i` in the order of the keys (Rust's `values().nth(i)`). Only a map of `Copy` values has it: reading a value copies it (ADR-0015, ADR-0097)")]
         #[effects(pure)]
         #[uses(map_sound)]
-        fn value_at(self: &BTreeMap<K, V>, i: usize) -> V
+        fn value_at(self: &BTreeMap<K, V>, i: usize) -> (r: V)
             requires key_pos::<K, V>(self, i),
+            ensures r == self.vals[i],
         {
             self.vals[i]
         }

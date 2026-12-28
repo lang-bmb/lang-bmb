@@ -30,7 +30,9 @@ mod intern {
         #[summary("The names in the order of their numbers")]
         #[effects(pure)]
         #[uses(sound)]
-        fn into_names(self: Interner) -> Vec<String> {
+        fn into_names(self: Interner) -> (r: Vec<String>)
+            ensures same_names(r.as_slice(), self.names.as_slice()),
+        {
             self.names
         }
 
@@ -64,6 +66,7 @@ mod intern {
 
         #[summary("Adds the name of number `i` to `out` (rustc's `Symbol::as_str`, which borrows it)")]
         #[effects(alloc)]
+        #[uses(followed)]
         fn push_name(self: &Interner, i: usize, out: &mut String) -> ()
             requires id_pos(self, i),
             ensures pushed_name(out.as_str(), old(out).as_str(), self, i),
@@ -84,6 +87,11 @@ mod intern {
 
     spec fn empty(t: &Interner) -> bool {
         t.names.len() == 0
+    }
+
+    #[summary("`t` is `u` with `s` after it")]
+    spec fn followed(t: &[u8], u: &[u8], s: &[u8]) -> bool {
+        t.len() == u.len() + s.len() && (forall|k: usize| k < u.len() ==> #[trigger] t[k] == u[k]) && (forall|j: usize| j < s.len() ==> t[u.len() + j] == #[trigger] s[j])
     }
 
     #[summary("`get`'s result: the number that names `s`, or none when no number does")]
@@ -129,11 +137,16 @@ mod intern {
 
     #[summary("`out` is `before` with the name of `i` after it")]
     spec fn pushed_name(out: &str, before: &str, t: &Interner, i: usize) -> bool {
-        i < t.names.len() && out.len() == before.len() + t.names[i].len()
+        i < t.names.len() && followed(out.as_bytes(), before.as_bytes(), t.names[i].as_bytes())
     }
 
     spec fn room(t: &Interner) -> bool {
         t.names.len() + 1 < 1152921504606846975
+    }
+
+    #[summary("`a` and `b` are the same texts in the same order")]
+    spec fn same_names(a: &[String], b: &[String]) -> bool {
+        a.len() == b.len() && (forall|i: usize| i < a.len() ==> #[trigger] a[i] == b[i])
     }
 
     spec fn size(r: usize, t: &Interner) -> bool {
