@@ -2035,6 +2035,33 @@ mod e {
     assert!(out.report().trim_end().ends_with(det), "{}", out.report());
 }
 
+/// W0918 of a result whose type holds itself: the slots past the length of
+/// a `Vec` of itself are not told apart from its elements, so the contract of
+/// `leaf` stays open, but two results that read the same are not shown as two.
+#[test]
+fn determinacy_shows_no_two_results_that_read_the_same() {
+    let src = r#"#[summary("t")]
+mod n {
+    struct Node { v: u32, kids: Vec<Node> }
+
+    spec fn is_leaf(r: &Node, x: u32) -> bool {
+        r.v == x && r.kids.len() == 0
+    }
+
+    #[effects(alloc)]
+    fn leaf(x: u32) -> (r: Node)
+        ensures is_leaf(&r, x),
+    {
+        Node { v: x, kids: Vec::new() }
+    }
+}
+"#;
+    let out = lint_args(&["lint", "--select", "W0918"], &one("n.bmb", src)).unwrap();
+    assert_eq!(out.diagnostics, "");
+    let det = r#""det":{"fixed":[],"open":["n::leaf"],"none":[]}}"#;
+    assert!(out.report().trim_end().ends_with(det), "{}", out.report());
+}
+
 /// W0918 over the corpora: every program of `check/ok`,
 /// `verify/pass` and `run` lints with `--select W0918` to its summary line
 /// and exit status 0 (no panic, no failure hidden by a report count).

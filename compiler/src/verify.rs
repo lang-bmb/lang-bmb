@@ -9408,11 +9408,17 @@ pub fn results_determined(
         let det = match verdict {
             Some(false) => Some(Determinacy::One),
             Some(true) if hidden => None,
-            Some(true) => solver.as_mut().map(|sol| Determinacy::Two {
-                input: counterexample(sol, &inputs, t),
-                first: counterexample(sol, one, t),
-                second: counterexample(sol, two, t),
-            }),
+            Some(true) => solver
+                .as_mut()
+                .map(|sol| Determinacy::Two {
+                    input: counterexample(sol, &inputs, t),
+                    first: counterexample(sol, one, t),
+                    second: counterexample(sol, two, t),
+                })
+                // Two that read the same show no freedom (a type that holds itself).
+                .filter(
+                    |d| !matches!(d, Determinacy::Two { first, second, .. } if first == second),
+                ),
             None => None,
         };
         out.push((path.clone(), span, det));

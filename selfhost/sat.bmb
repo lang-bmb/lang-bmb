@@ -473,7 +473,7 @@ mod sat {
         if verdict == 1 {
             match &mut st.slot {
                 None => {},
-                Some(sol) => { let input: String = model::counterexample(sol, inputs, &pg.pr.t, &ck.names); let first: String = model::counterexample(sol, one, &pg.pr.t, &ck.names); let second: String = model::counterexample(sol, two, &pg.pr.t, &ck.names); return Det { path: String::from(path), span: span, kind: 1, input: input, first: first, second: second }; },
+                Some(sol) => { let input: String = model::counterexample(sol, inputs, &pg.pr.t, &ck.names); let first: String = model::counterexample(sol, one, &pg.pr.t, &ck.names); let second: String = model::counterexample(sol, two, &pg.pr.t, &ck.names); if first.as_str() != second.as_str() { return Det { path: String::from(path), span: span, kind: 1, input: input, first: first, second: second }; } },
             }
         }
         Det { path: String::from(path), span: span, kind: 2, input: String::new(), first: String::new(), second: String::new() }

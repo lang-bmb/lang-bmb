@@ -33,6 +33,9 @@ def copy_of_tree(dst):
         out.write_bytes(src.read_bytes())
         out.chmod(src.stat().st_mode)
     (dst / "target").symlink_to(ROOT / "target")
+    # The port's inputs are the tracked files.
+    subprocess.run(["git", "init", "-q"], cwd=dst, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=dst, check=True)
 
 
 def fresh(root):
@@ -51,9 +54,17 @@ def test_fresh_names_each_stale_document():
         # one stale document
         with open(root / "docs" / "diagnostics.md", "a") as f:
             f.write("\nstale\n")
+        # a port file out of the normal form, an input missing in the allow-list
+        with open(root / "selfhost" / "types.bmb", "a") as f:
+            f.write("\n\n")
+        ported = root / "tests" / "port" / "emit" / "ported.txt"
+        ported.write_text(ported.read_text().replace("tests/lib_run/utf8.bmb\n", ""))
         r, took = fresh(root)
         assert r.returncode == 1, r.stdout + r.stderr
         assert "fresh: diagnostic codes document" in r.stderr, r.stderr
+        assert "fresh: the port in normal form" in r.stderr, r.stderr
+        assert "fresh: the port's emit allow-list" in r.stderr, r.stderr
+        assert "tests/lib_run/utf8.bmb: stage0 lowers it" in r.stderr, r.stderr
         assert "fresh: language reference index" not in r.stderr, r.stderr
         assert took < 120, took
 

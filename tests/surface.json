@@ -275,12 +275,17 @@
    "kind": "result changed",
    "name": "tests/run/std_json.bmb",
    "reason": "The functions of the standard library's `json` that read or write one character or one token have contracts that fix what they answer: `bmb hash` gives them and their callers another identity and lists the new spec functions. The bodies, what is accepted, the diagnostics and the normal form are the same."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_json.bmb",
+   "reason": "The standard library's `json` has the new functions `push_escape` and `unquoted`, taken out of `push_string` and `Doc::string_value`, contracts that fix what the writer and the reader answer, and the lemma `reads_back`: `bmb hash` lists them and gives the callers another identity. What the two functions do, what is accepted, the diagnostics and the normal form are the same."
   }
  ],
  "programs": {
   "lib/std": {
-   "out": "7ec824a403af360d",
-   "src": "2388448210605536"
+   "out": "392a90b420f64e31",
+   "src": "9e87aef37324fe6d"
   },
   "tests/check/err/arith_methods.bmb": {
    "out": "0316b2e9f7cbdc81",
@@ -915,7 +920,7 @@
    "src": "95ba6f81a6925d5c"
   },
   "tests/run/std_json.bmb": {
-   "out": "4bcb990b080fd88f",
+   "out": "19b3c46e8e8e71b0",
    "src": "c9f0ce07ea273fde"
   },
   "tests/run/std_moved_values.bmb": {

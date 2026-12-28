@@ -20,6 +20,10 @@ does lower; the differential test compares those with stage0 byte for byte.
     port_emit.py write STAGE1 [BMB]       regenerate the allow-list from the
         tracked inputs of the `emit` case (stage1 lowers them and stage0
         writes IR for them)
+    port_emit.py check [BMB]              the allow-list without building the
+        port: every tracked input of the `emit` case that stage0 lowers is
+        named in it, and every name in it is such an input. Whether stage1
+        lowers a new one is the differential test's to say (scripts/fresh.sh)
 
 Standard library only.
 """
@@ -28,6 +32,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIST = os.path.join(ROOT, "tests", "port", "emit", "ported.txt")
@@ -112,13 +117,42 @@ def execute(compiler, src):
     return 0
 
 
-def write(stage1, bmb):
+def inputs():
+    """The tracked inputs of the `emit` case."""
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     import difftest
 
     with open(CASES, encoding="utf-8") as f:
         case = next(c for c in json.load(f)["cases"] if c["name"] == "emit")
-    names = difftest.tracked(case["inputs"]["files"])
+    return difftest.tracked(case["inputs"]["files"])
+
+
+def check(bmb):
+    names, allow = set(inputs()), listed()
+
+    def lowered(name):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "o.ll")
+            subprocess.run([bmb, "emit-llvm", "--all-checks", os.path.join(ROOT, name), "-o", out],
+                           capture_output=True)
+            return os.path.exists(out)
+
+    new = sorted(names - allow)
+    with ThreadPoolExecutor(os.cpu_count() or 2) as pool:
+        missing = [n for n, low in zip(new, pool.map(lowered, new)) if low]
+    gone = sorted(allow - names)
+    for n in missing:
+        print(f"{n}: stage0 lowers it and ported.txt does not name it")
+    for n in gone:
+        print(f"{n}: in ported.txt and not a tracked input")
+    if missing or gone:
+        print("build the port, then scripts/port_emit.py write STAGE1 (a new file is seen once it is `git add`ed)")
+        return 1
+    return 0
+
+
+def write(stage1, bmb):
+    names = inputs()
     ok = []
     with tempfile.TemporaryDirectory() as d:
         for n in names:
@@ -143,6 +177,8 @@ def main():
         return execute(a[1], a[2])
     if len(a) >= 2 and a[0] == "write":
         return write(a[1], a[2] if len(a) > 2 else os.path.join(ROOT, "target", "debug", "bmb"))
+    if 1 <= len(a) <= 2 and a[0] == "check":
+        return check(a[1] if len(a) > 1 else os.path.join(ROOT, "target", "debug", "bmb"))
     print(__doc__)
     return 2
 

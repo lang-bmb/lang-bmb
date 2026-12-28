@@ -262,6 +262,7 @@ tests/corpus/seed/m1b/src/num.bmb
 tests/duplicates/alpha.bmb
 tests/lib_run/base64.bmb
 tests/lib_run/crc32.bmb
+tests/lib_run/json_text.bmb
 tests/lib_run/sha256.bmb
 tests/lib_run/text.bmb
 tests/lib_run/utf8.bmb

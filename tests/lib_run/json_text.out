@@ -1,0 +1,12 @@
+""
+same
+"plain"
+same
+"a \"quoted\" \\ path\n\tand a tab"
+same
+"\u0001\b\f\r\u001f"
+same
+"héllo € 😀"
+same
+"\\u0041 is not A"
+same

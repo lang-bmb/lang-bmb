@@ -1,0 +1,54 @@
+#[summary("Run: a text written as a JSON string and read back, which the contracts prove to be the same bytes (std::json)")]
+mod app {
+    #[summary("Writes `s` as a JSON string, shows it, and reads it back")]
+    #[effects(alloc, io)]
+    #[uses(std::json::is_read, std::json::read_as, std::json::stands_as)]
+    fn round(s: &str) -> (r: Option<Vec<u8>>)
+        requires s.len() <= 1000000,
+        ensures same(&r, s.as_bytes()),
+    {
+        let mut t: String = String::new();
+        std::json::push_string(&mut t, s);
+        proof {
+            std::json::reads_back(t.as_bytes(), 0, s.as_bytes());
+        }
+        print_bytes(t.as_bytes());
+        print_bytes(b"\n");
+        std::json::unquoted(t.as_bytes(), 1, t.len() - 1)
+    }
+
+    spec fn same(r: &Option<Vec<u8>>, s: &[u8]) -> bool {
+        match r {
+            None => false,
+            Some(v) => v.len() == s.len() && (forall|k: usize| k < s.len() ==> #[trigger] v[k] == s[k]),
+        }
+    }
+
+    #[effects(alloc, io)]
+    fn show(s: &str) -> ()
+        requires s.len() <= 1000000,
+    {
+        match round(s) {
+            None => {
+                print_bytes(b"none\n");
+            },
+            Some(v) => {
+                if std::bytes::eq(v.as_slice(), s.as_bytes()) {
+                    print_bytes(b"same\n");
+                } else {
+                    print_bytes(b"other\n");
+                }
+            },
+        }
+    }
+
+    #[effects(alloc, io)]
+    fn main() -> () {
+        show("");
+        show("plain");
+        show("a \"quoted\" \\ path\n\tand a tab");
+        show("\u{1}\u{8}\u{c}\r\u{1f}\u{7f}");
+        show("h\u{e9}llo \u{20ac} \u{1f600}");
+        show("\\u0041 is not A");
+    }
+}

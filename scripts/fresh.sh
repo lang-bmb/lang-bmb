@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # What goes stale, checked in seconds: the generated
-# documents and blocks, the surface fingerprint and the gate-power mutants.
+# documents and blocks, the surface fingerprint, the port's normal form and
+# allow-list, and the gate-power mutants.
 # The gate
 # runs this first: these used to fail forty minutes into a run, three times
 # in one plan.
@@ -34,6 +35,12 @@ diagnostics() {
     || { echo "docs/diagnostics.md is stale: run scripts/regen.sh"; return 1; }
 }
 
+# The two slowest (about 12 s) run beside the others.
+side=$(mktemp -d)
+trap 'rm -rf "$side"' EXIT
+"$bmb" fmt --check selfhost/*.bmb > "$side/form" 2>&1 & form=$!
+python3 scripts/port_emit.py check "$bmb" > "$side/emit" 2>&1 & emit=$!
+
 check "diagnostic codes document" diagnostics
 check "language reference index" python3 scripts/reference.py check
 check "surface fingerprint" python3 scripts/surface.py check
@@ -46,4 +53,13 @@ check "components and port ledger" python3 scripts/components.py quick
 if [ -z "${BMB_GATE_POWER_RUN:-}" ]; then
   check "gate-power mutants" python3 scripts/gate_power.py check
 fi
+# `check` runs its command in a subshell, which cannot wait for these.
+for job in "$form form the port in normal form" "$emit emit the port's emit allow-list"; do
+  read -r pid out name <<< "$job"
+  if ! wait "$pid"; then
+    printf 'fresh: %s\n' "$name" >&2
+    tail -8 "$side/$out" | cut -c1-300 | sed 's/^/  /' >&2
+    bad=1
+  fi
+done
 exit $bad

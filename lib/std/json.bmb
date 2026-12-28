@@ -140,42 +140,19 @@ mod json {
             self.nodes[i].start
         }
 
-        #[summary("The text of string node `i` with its escapes decoded, none when a `\\u` escape is a surrogate without its pair (as `serde_json`)")]
+        #[summary("The text of string node `i` with its escapes decoded (`unquoted`), none when a `\\u` escape is a surrogate without its pair (as `serde_json`) or the bytes are not UTF-8")]
         #[effects(alloc)]
         #[uses(doc_sound, nodes_in)]
-        fn string_value(self: &Doc, t: &[u8], i: usize) -> Option<String>
+        fn string_value(self: &Doc, t: &[u8], i: usize) -> (r: Option<String>)
             requires node_pos(self, i), of_text(self, t),
+            ensures value_text(&r, self, t, i),
         {
             if self.nodes[i].kind != 4 || self.nodes[i].end < self.nodes[i].start + 2 {
                 return None;
             }
-            let b: usize = self.nodes[i].end - 1;
-            let mut v: Vec<u8> = Vec::new();
-            let mut j: usize = self.nodes[i].start + 1;
-            while j < b
-                invariant j <= b, b < t.len(), v.len() <= j,
-                decreases b - j,
-            {
-                let c: u8 = t[j];
-                if c != b'\\' || j + 1 >= b {
-                    v.push(c);
-                    j = j + 1;
-                } else {
-                    let e: u8 = t[j + 1];
-                    if e == b'u' {
-                        match unit_at(t, j, b) {
-                            None => { return None; },
-                            Some(u) => { if 55296 <= u && u <= 56319 { if j + 11 < b + 1 && t[j + 6] == b'\\' && t[j + 7] == b'u' { match unit_at(t, j + 6, b) { None => { return None; }, Some(w) => { if 56320 <= w && w <= 57343 { push_utf8(&mut v, 65536 + (u - 55296) * 1024 + (w - 56320)); j = j + 12; } else { return None; } }, } } else { return None; } } else if 56320 <= u && u <= 57343 { return None; } else { push_utf8(&mut v, u); j = j + 6; } },
-                        }
-                    } else {
-                        v.push(unescaped(e));
-                        j = j + 2;
-                    }
-                }
-            }
-            match String::from_utf8(v) {
-                Ok(s) => Some(s),
-                Err(x) => None,
+            match unquoted(t, self.nodes[i].start + 1, self.nodes[i].end - 1) {
+                None => None,
+                Some(v) => match String::from_utf8(v) { Ok(x) => Some(x), Err(w) => None, },
             }
         }
     }
@@ -204,6 +181,22 @@ mod json {
 
     spec fn at(t: &[u8], i: usize) -> bool {
         i < t.len()
+    }
+
+    #[uses(esc_len, quote_more, quote_none, spelled, spells, stands1, stands_as, text_none)]
+    proof fn back_from(t: &[u8], a: usize, s: &[u8], j: usize, p: usize, b: usize)
+        requires holds(t, a, s), j <= s.len(), placed(s, a, j, p), placed(s, a, s.len(), b), a <= p && p <= b && b <= t.len(),
+        ensures stands_as(t, p, b, s, j),
+        decreases s.len() - j,
+    {
+        if j < s.len() {
+            quote_next(s, j);
+            quote_part(s, s.len(), j, p - a);
+            step_back(t, p, b, s[j]);
+            back_from(t, a, s, j + 1, p + esc_len(s[j]), b);
+        } else {
+            text_end(t, p, b);
+        }
     }
 
     #[summary("`t` is `u` with a quote after it, and perhaps more")]
@@ -333,6 +326,61 @@ mod json {
         }
     }
 
+    spec fn ends_by(s: &[u8], n: usize, m: usize) -> bool {
+        quote_at(s, n) <= m
+    }
+
+    #[summary("Byte `m` of what `b` is in a JSON string (what `serde_json` writes): `b` itself, or a backslash and `\"`, `\\`, `b`, `t`, `n`, `f`, `r`, or `u00` and two hex digits")]
+    spec fn esc_byte(b: u8, m: usize) -> u8 {
+        if esc_len(b) == 1 {
+            b
+        } else if m == 0 {
+            92
+        } else if esc_len(b) == 2 {
+            if b == 8 {
+                98
+            } else if b == 9 {
+                116
+            } else if b == 10 {
+                110
+            } else if b == 12 {
+                102
+            } else if b == 13 {
+                114
+            } else {
+                b
+            }
+        } else if m == 1 {
+            117
+        } else if m <= 3 {
+            48
+        } else if m == 4 {
+            low_hex(b / 16)
+        } else {
+            low_hex(b % 16)
+        }
+    }
+
+    #[summary("How many bytes `b` takes in a JSON string")]
+    spec fn esc_len(b: u8) -> usize {
+        if b == 34 || b == 92 || b == 8 || b == 9 || b == 10 || b == 12 || b == 13 {
+            2
+        } else if b < 32 {
+            6
+        } else {
+            1
+        }
+    }
+
+    #[summary("`t` is `u` with what `b` is in a JSON string after it")]
+    spec fn escaped(t: &[u8], u: &[u8], b: u8) -> bool {
+        kept(t, u) && t.len() == u.len() + esc_len(b) && (forall|k: usize| u.len() <= k && k < t.len() ==> #[trigger] t[k] == esc_byte(b, k - u.len()))
+    }
+
+    spec fn escapes(b: u8) -> bool {
+        b == 34 || b == 92 || b < 32
+    }
+
     #[summary("RFC 8259 §6 `exp`: where it ends when there is one at `j`, `j` when there is none, 0 when it has no digit")]
     spec fn exp_to(t: &[u8], j: usize) -> usize {
         if j < t.len() && (t[j] == 101 || t[j] == 69) {
@@ -363,6 +411,26 @@ mod json {
             some_digits(t, j + 1)
         } else {
             j
+        }
+    }
+
+    #[summary("How many bytes what stands at `j` gives")]
+    spec fn gives(t: &[u8], j: usize, b: usize) -> usize {
+        if is_u(t, j, b) {
+            wide(point(t, j))
+        } else {
+            1
+        }
+    }
+
+    #[summary("Byte `m` of what stands at `j`")]
+    spec fn gives_byte(t: &[u8], j: usize, b: usize, m: usize) -> u32 {
+        if is_u(t, j, b) {
+            wide_byte(point(t, j), m)
+        } else if is_esc(t, j, b) {
+            letter(t[j + 1])
+        } else {
+            t[j]
         }
     }
 
@@ -416,6 +484,15 @@ mod json {
         r == hex_of(b)
     }
 
+    spec fn high(u: u32) -> bool {
+        55296 <= u && u <= 56319
+    }
+
+    #[summary("What `s` is in a JSON string stands in `t` from `a`")]
+    spec fn holds(t: &[u8], a: usize, s: &[u8]) -> bool {
+        a + quote_at(s, s.len()) <= t.len() && (forall|k: usize| k < quote_at(s, s.len()) ==> t[a + k] == #[trigger] quote_byte(s, s.len(), k))
+    }
+
     #[summary("`t` is `u` with something in quotes after it")]
     spec fn in_quotes(t: &[u8], u: &[u8]) -> bool {
         begun(t, u) && t.len() >= u.len() + 2 && t[t.len() - 1] == 34
@@ -440,6 +517,10 @@ mod json {
         b'0' <= b && b <= b'9'
     }
 
+    spec fn is_esc(t: &[u8], j: usize, b: usize) -> bool {
+        t[j] == 92 && j + 1 < b
+    }
+
     #[effects(pure)]
     #[uses(hex)]
     fn is_hex(b: u8) -> (r: bool)
@@ -459,6 +540,14 @@ mod json {
         }
     }
 
+    spec fn is_read(v: &[u8], t: &[u8], a: usize, b: usize) -> bool {
+        v.len() == text_len(t, a, b) && (forall|k: usize| k < v.len() ==> #[trigger] v[k] == text_byte(t, a, b, k))
+    }
+
+    spec fn is_u(t: &[u8], j: usize, b: usize) -> bool {
+        is_esc(t, j, b) && t[j + 1] == 117
+    }
+
     #[summary("`t` begins with `u`")]
     spec fn kept(t: &[u8], u: &[u8]) -> bool {
         u.len() <= t.len() && (forall|k: usize| k < u.len() ==> #[trigger] t[k] == u[k])
@@ -475,6 +564,23 @@ mod json {
         requires moved_pre(v, open, i, j),
         ensures tape(v, open, j),
     {}
+
+    #[summary("RFC 8259 §7: the byte the escape letter `e` stands for")]
+    spec fn letter(e: u8) -> u8 {
+        if e == 98 {
+            8
+        } else if e == 116 {
+            9
+        } else if e == 110 {
+            10
+        } else if e == 102 {
+            12
+        } else if e == 114 {
+            13
+        } else {
+            e
+        }
+    }
 
     #[summary("The end of the literal `true`, `false` or `null` at `i`")]
     #[effects(pure)]
@@ -505,6 +611,18 @@ mod json {
             i + 5
         } else {
             0
+        }
+    }
+
+    spec fn low(u: u32) -> bool {
+        56320 <= u && u <= 57343
+    }
+
+    spec fn low_hex(d: u8) -> u8 {
+        if d < 10 {
+            48 + d
+        } else {
+            87 + d
         }
     }
 
@@ -733,6 +851,53 @@ mod json {
         }
     }
 
+    #[summary("After the quote at `l`, `t` and then the bytes `a..j` of `s` are what the first `j` bytes of `s` are in a JSON string")]
+    spec fn pending(t: &[u8], l: usize, s: &[u8], a: usize, j: usize) -> bool {
+        l < t.len() && t[l] == 34 && a <= j && quote_at(s, j) == t.len() - l - 1 + (j - a) && (forall|k: usize| k < t.len() - l - 1 + (j - a) ==> #[trigger] quote_byte(s, j, k) == (if k < t.len() - l - 1 { t[l + 1 + k] } else { s[a + (k - (t.len() - l - 1))] }))
+    }
+
+    #[summary("Byte `j` of `s` stands at `p` in the JSON string from `a`")]
+    spec fn placed(s: &[u8], a: usize, j: usize, p: usize) -> bool {
+        p == a + quote_at(s, j)
+    }
+
+    #[summary("The character the `\\u` escape or the pair at `j` stands for")]
+    spec fn point(t: &[u8], j: usize) -> u32 {
+        if high(unit(t, j)) {
+            65536 + (unit(t, j) - 55296) * 1024 + (unit(t, j + 6) - 56320)
+        } else {
+            unit(t, j)
+        }
+    }
+
+    #[summary("Adds what `b` is in a JSON string, a byte that does not stand for itself there: `\\\"`, `\\\\`, `\\b`, `\\f`, `\\n`, `\\r`, `\\t` or `\\u00xx`")]
+    #[effects(alloc)]
+    #[uses(esc_byte, esc_len, hex_added, kept, low_hex)]
+    fn push_escape(out: &mut String, b: u8) -> ()
+        requires escapes(b),
+        ensures escaped(out.as_bytes(), old(out).as_bytes(), b),
+    {
+        if b == b'"' {
+            out.push_str("\\\"");
+        } else if b == b'\\' {
+            out.push_str("\\\\");
+        } else if b == 8 {
+            out.push_str("\\b");
+        } else if b == 12 {
+            out.push_str("\\f");
+        } else if b == 10 {
+            out.push_str("\\n");
+        } else if b == 13 {
+            out.push_str("\\r");
+        } else if b == 9 {
+            out.push_str("\\t");
+        } else {
+            out.push_str("\\u00");
+            push_hex_digit(out, b / 16);
+            push_hex_digit(out, b % 16);
+        }
+    }
+
     #[summary("Adds the lowercase hex digit of `d`")]
     #[effects(alloc)]
     #[uses(kept)]
@@ -783,40 +948,28 @@ mod json {
 
     #[summary("Adds `s` to `out` as a JSON string: in quotes, `\"` and `\\` escaped, the control bytes as `\\b`, `\\f`, `\\n`, `\\r`, `\\t` or `\\u00xx` (what `serde_json` writes)")]
     #[effects(alloc)]
-    #[uses(begun, kept)]
+    #[uses(kept, string_at)]
     fn push_string(out: &mut String, s: &str) -> ()
-        ensures quote_grew(out.as_str(), old(out).as_str(), s), in_quotes(out.as_bytes(), old(out).as_bytes()),
+        ensures quote_grew(out.as_str(), old(out).as_str(), s), quoted(out.as_bytes(), old(out).as_bytes(), s.as_bytes()),
     {
         let l: usize = out.len();
         out.push('"');
+        proof {
+            quote_first(s.as_bytes());
+        }
         let mut a: usize = 0;
         let mut j: usize = 0;
         while j < s.len()
-            invariant quote_inv(out.as_str(), l, a, j, s), l == old(out).len(), begun(out.as_bytes(), old(out).as_bytes()),
+            invariant quote_inv(out.as_str(), l, a, j, s), l == old(out).len(), kept(out.as_bytes(), old(out).as_bytes()), pending(out.as_bytes(), l, s.as_bytes(), a, j),
             decreases s.len() - j,
         {
             let b: u8 = s.as_bytes()[j];
+            proof {
+                quote_next(s.as_bytes(), j);
+            }
             if b == b'"' || b == b'\\' || b < 32 {
                 out.push_str(&s[a..j]);
-                if b == b'"' {
-                    out.push_str("\\\"");
-                } else if b == b'\\' {
-                    out.push_str("\\\\");
-                } else if b == 8 {
-                    out.push_str("\\b");
-                } else if b == 12 {
-                    out.push_str("\\f");
-                } else if b == 10 {
-                    out.push_str("\\n");
-                } else if b == 13 {
-                    out.push_str("\\r");
-                } else if b == 9 {
-                    out.push_str("\\t");
-                } else {
-                    out.push_str("\\u00");
-                    push_hex_digit(out, b / 16);
-                    push_hex_digit(out, b % 16);
-                }
+                push_escape(out, b);
                 a = j + 1;
             }
             j = j + 1;
@@ -849,6 +1002,35 @@ mod json {
         }
     }
 
+    #[summary("How many bytes the first `i` bytes of `s` take in a JSON string")]
+    spec fn quote_at(s: &[u8], i: usize) -> usize
+        decreases i,
+    {
+        if i == 0 || i > s.len() {
+            0
+        } else {
+            quote_at(s, i - 1) + esc_len(s[i - 1])
+        }
+    }
+
+    #[summary("Byte `k` of what the first `n` bytes of `s` are in a JSON string")]
+    spec fn quote_byte(s: &[u8], n: usize, k: usize) -> u8
+        decreases n,
+    {
+        if n == 0 || n > s.len() {
+            0
+        } else if k >= quote_at(s, n - 1) {
+            esc_byte(s[n - 1], k - quote_at(s, n - 1))
+        } else {
+            quote_byte(s, n - 1, k)
+        }
+    }
+
+    #[uses(quote_at)]
+    proof fn quote_first(s: &[u8])
+        ensures quote_none(s),
+    {}
+
     spec fn quote_grew(out: &str, before: &str, s: &str) -> bool {
         before.len() + 2 <= out.len() && out.len() <= before.len() + 6 * s.len() + 2
     }
@@ -857,8 +1039,63 @@ mod json {
         a <= j && j <= s.len() && l + 1 <= out.len() && out.len() + (j - a) <= l + 1 + 6 * j && (a == 0 || s.as_bytes()[a - 1] < 128)
     }
 
+    spec fn quote_more(s: &[u8], j: usize, b: u8) -> bool {
+        quote_at(s, j + 1) == quote_at(s, j) + esc_len(b) && esc_len(b) <= 6 && (b != 34 && b != 92 && b >= 32 ==> esc_len(b) == 1 && esc_byte(b, 0) == b) && (b == 34 || b == 92 || b < 32 ==> escapes(b)) && (forall|k: usize| k < quote_at(s, j + 1) ==> #[trigger] quote_byte(s, j + 1, k) == (if k < quote_at(s, j) { quote_byte(s, j, k) } else { esc_byte(b, k - quote_at(s, j)) }))
+    }
+
+    #[summary("One byte more: what the first `j + 1` bytes of `s` are in a JSON string")]
+    #[uses(esc_byte, esc_len, escapes, quote_at, quote_byte)]
+    proof fn quote_next(s: &[u8], j: usize)
+        requires j < s.len(),
+        ensures quote_more(s, j, s[j]),
+    {}
+
+    spec fn quote_none(s: &[u8]) -> bool {
+        quote_at(s, 0) == 0
+    }
+
+    #[summary("Where byte `j` stands in a JSON string, however many bytes come after it")]
+    #[uses(esc_len, quote_more, spelled)]
+    proof fn quote_part(s: &[u8], n: usize, j: usize, q: usize)
+        requires j < n && n <= s.len(), placed(s, 0, j, q), ends_by(s, n, 18446744073709551615),
+        ensures spelled(s, n, j, q, s[j]),
+        decreases n,
+    {
+        quote_next(s, j);
+        if j + 1 < n {
+            quote_next(s, n - 1);
+            quote_part(s, n - 1, j, q);
+        }
+    }
+
     spec fn quote_room(out: &str, s: &str) -> bool {
         out.len() + 6 * s.len() + 2 < 9223372036854775807
+    }
+
+    #[summary("`t` is `u` with `s` after it as a JSON string")]
+    spec fn quoted(t: &[u8], u: &[u8], s: &[u8]) -> bool {
+        kept(t, u) && string_at(t, u.len(), s)
+    }
+
+    spec fn read_as(r: &Option<Vec<u8>>, t: &[u8], a: usize, b: usize) -> bool {
+        match r {
+            None => !text_ok(t, a, b),
+            Some(v) => text_ok(t, a, b) && is_read(v.as_slice(), t, a, b),
+        }
+    }
+
+    #[summary("`v` is what the bytes `a..j` stand for, and the bytes from `j` stand for the rest")]
+    spec fn read_to(v: &[u8], t: &[u8], a: usize, j: usize, b: usize) -> bool {
+        text_ok(t, a, b) == text_ok(t, j, b) && text_len(t, a, b) == v.len() + text_len(t, j, b) && (forall|k: usize| #[trigger] text_byte(t, a, b, k) == (if k < v.len() { v[k] } else { text_byte(t, j, b, k - v.len()) }))
+    }
+
+    #[summary("What `push_string` writes reads back: the bytes between the quotes stand for the bytes of `s`")]
+    #[uses(quote_at, string_at)]
+    proof fn reads_back(t: &[u8], l: usize, s: &[u8])
+        requires string_at(t, l, s),
+        ensures stands_as(t, l + 1, t.len() - 1, s, 0),
+    {
+        back_from(t, l + 1, s, 0, l + 1, t.len() - 1);
     }
 
     spec fn room4(v: &[u8]) -> bool {
@@ -968,9 +1205,44 @@ mod json {
         r == d.nodes[i].start && r < d.nodes[i].end && d.nodes[i].end <= d.len
     }
 
+    spec fn spelled(s: &[u8], n: usize, j: usize, q: usize, c: u8) -> bool {
+        q + esc_len(c) <= quote_at(s, n) && quote_byte(s, n, q) == esc_byte(c, 0) && (esc_len(c) > 1 ==> quote_byte(s, n, q + 1) == esc_byte(c, 1)) && (esc_len(c) > 2 ==> quote_byte(s, n, q + 2) == esc_byte(c, 2) && quote_byte(s, n, q + 3) == esc_byte(c, 3) && quote_byte(s, n, q + 4) == esc_byte(c, 4) && quote_byte(s, n, q + 5) == esc_byte(c, 5))
+    }
+
+    #[summary("What the byte `c` is in a JSON string stands at `p`")]
+    spec fn spells(t: &[u8], p: usize, b: usize, c: u8) -> bool {
+        p + esc_len(c) <= b && b <= t.len() && t[p] == esc_byte(c, 0) && (esc_len(c) > 1 ==> t[p + 1] == esc_byte(c, 1)) && (esc_len(c) > 2 ==> t[p + 2] == esc_byte(c, 2) && t[p + 3] == esc_byte(c, 3) && t[p + 4] == esc_byte(c, 4) && t[p + 5] == esc_byte(c, 5))
+    }
+
+    spec fn stands(t: &[u8], j: usize, b: usize, n: usize, c: u32) -> bool {
+        text_ok(t, j, b) == text_ok(t, j + n, b) && text_len(t, j, b) == wide(c) + text_len(t, j + n, b) && (forall|k: usize| #[trigger] text_byte(t, j, b, k) == (if k < wide(c) { wide_byte(c, k) } else { text_byte(t, j + n, b, k - wide(c)) }))
+    }
+
+    spec fn stands1(t: &[u8], j: usize, b: usize, n: usize, c: u8) -> bool {
+        text_ok(t, j, b) == text_ok(t, j + n, b) && text_len(t, j, b) == 1 + text_len(t, j + n, b) && (forall|k: usize| #[trigger] text_byte(t, j, b, k) == (if k < 1 { c } else { text_byte(t, j + n, b, k - 1) }))
+    }
+
+    #[summary("The bytes `a..b` of `t` stand for the bytes of `s` from `j`")]
+    spec fn stands_as(t: &[u8], a: usize, b: usize, s: &[u8], j: usize) -> bool {
+        text_ok(t, a, b) && text_len(t, a, b) == s.len() - j && (forall|k: usize| k < s.len() - j ==> #[trigger] text_byte(t, a, b, k) == s[j + k])
+    }
+
     #[summary("RFC 8259 §7: `b` 8, `t` 9, `n` 10, `f` 12, `r` 13, any other byte itself")]
     spec fn stands_for(r: u8, e: u8) -> bool {
         (e == 98 ==> r == 8) && (e == 116 ==> r == 9) && (e == 110 ==> r == 10) && (e == 102 ==> r == 12) && (e == 114 ==> r == 13) && (e != 98 && e != 116 && e != 110 && e != 102 && e != 114 ==> r == e)
+    }
+
+    #[uses(esc_byte, esc_len, hex_of, letter, low_hex, stands, stands1, text_more, unit, wide, wide_byte)]
+    proof fn step_back(t: &[u8], p: usize, b: usize, c: u8)
+        requires spells(t, p, b, c),
+        ensures stands1(t, p, b, esc_len(c), c),
+    {
+        text_next(t, p, b);
+    }
+
+    #[summary("From `l` to its end `t` is `s` as a JSON string: a quote, byte by byte what `s` is in it (`quote_byte`), a quote")]
+    spec fn string_at(t: &[u8], l: usize, s: &[u8]) -> bool {
+        l + 2 <= t.len() && t.len() == l + 2 + quote_at(s, s.len()) && t[l] == 34 && t[t.len() - 1] == 34 && (forall|k: usize| k < quote_at(s, s.len()) ==> t[l + 1 + k] == #[trigger] quote_byte(s, s.len(), k))
     }
 
     #[summary("The position after the string that starts at `i` (a `\"`), none when it is not one: no byte below 32, escapes `\\\"` `\\\\` `\\/` `\\b` `\\f` `\\n` `\\r` `\\t` and `\\u` with four hex digits, the rest UTF-8")]
@@ -1033,10 +1305,121 @@ mod json {
         }
     }
 
+    #[summary("How many bytes of `t` what stands at `j` takes (a byte, an escape, a pair of surrogates), 0 when a `\\u` escape is cut off or a surrogate has no pair")]
+    spec fn takes(t: &[u8], j: usize, b: usize) -> usize {
+        if !is_esc(t, j, b) {
+            1
+        } else if t[j + 1] != 117 {
+            2
+        } else if j + 6 > b {
+            0
+        } else if high(unit(t, j)) {
+            if j + 12 <= b && t[j + 6] == 92 && t[j + 7] == 117 && low(unit(t, j + 6)) {
+                12
+            } else {
+                0
+            }
+        } else if low(unit(t, j)) {
+            0
+        } else {
+            6
+        }
+    }
+
     #[summary("The parser's state at byte `i`: the nodes so far lie before `i`, the open arrays and objects are among them, and both fit")]
     spec fn tape(v: &[Node], open: &[usize], i: usize) -> bool {
         v.len() <= i && open.len() <= i && i < 1152921504606846975 && nodes_in(v, v.len(), i) && opens(open, v.len())
     }
+
+    spec fn text_apart(t: &[u8], j: usize, b: usize) -> bool {
+        if takes(t, j, b) < 1 {
+            !text_ok(t, j, b)
+        } else {
+            text_ok(t, j, b) == text_ok(t, j + takes(t, j, b), b) && text_len(t, j, b) == gives(t, j, b) + text_len(t, j + takes(t, j, b), b) && (forall|k: usize| #[trigger] text_byte(t, j, b, k) == (if k < gives(t, j, b) { gives_byte(t, j, b, k) } else { text_byte(t, j + takes(t, j, b), b, k - gives(t, j, b)) }))
+        }
+    }
+
+    #[summary("Byte `k` of what the bytes `j..b` of `t` stand for")]
+    spec fn text_byte(t: &[u8], j: usize, b: usize, k: usize) -> u32
+        decreases b - j,
+    {
+        if j >= b || takes(t, j, b) < 1 {
+            0
+        } else if k < gives(t, j, b) {
+            gives_byte(t, j, b, k)
+        } else {
+            text_byte(t, j + takes(t, j, b), b, k - gives(t, j, b))
+        }
+    }
+
+    #[uses(text_len, text_ok)]
+    proof fn text_end(t: &[u8], j: usize, b: usize)
+        requires j >= b,
+        ensures text_none(t, j, b),
+    {}
+
+    #[summary("How many bytes the bytes `j..b` of `t` stand for")]
+    spec fn text_len(t: &[u8], j: usize, b: usize) -> usize
+        decreases b - j,
+    {
+        if j >= b || takes(t, j, b) < 1 {
+            0
+        } else {
+            gives(t, j, b) + text_len(t, j + takes(t, j, b), b)
+        }
+    }
+
+    #[summary("What the bytes from `j` stand for is what stands at `j` and what the rest does")]
+    spec fn text_more(t: &[u8], j: usize, b: usize, c: u8) -> bool {
+        if c != 92 || j + 1 >= b {
+            stands1(t, j, b, 1, c)
+        } else if t[j + 1] != 117 {
+            stands1(t, j, b, 2, letter(t[j + 1]))
+        } else if j + 6 > b {
+            !text_ok(t, j, b)
+        } else if 55296 <= unit(t, j) && unit(t, j) <= 56319 {
+            if j + 12 <= b && t[j + 6] == 92 && t[j + 7] == 117 && 56320 <= unit(t, j + 6) && unit(t, j + 6) <= 57343 {
+                stands(t, j, b, 12, 65536 + (unit(t, j) - 55296) * 1024 + (unit(t, j + 6) - 56320))
+            } else {
+                !text_ok(t, j, b)
+            }
+        } else if 56320 <= unit(t, j) && unit(t, j) <= 57343 {
+            !text_ok(t, j, b)
+        } else {
+            stands(t, j, b, 6, unit(t, j))
+        }
+    }
+
+    #[uses(gives, gives_byte, hex_of, high, is_esc, is_u, letter, low, point, stands, stands1, takes, text_apart, unit)]
+    proof fn text_next(t: &[u8], j: usize, b: usize)
+        requires j < b && b <= t.len(),
+        ensures text_more(t, j, b, t[j]),
+    {
+        text_split(t, j, b);
+    }
+
+    spec fn text_none(t: &[u8], j: usize, b: usize) -> bool {
+        text_ok(t, j, b) && text_len(t, j, b) == 0
+    }
+
+    #[summary("The bytes `j..b` of `t` can be read to the end")]
+    spec fn text_ok(t: &[u8], j: usize, b: usize) -> bool
+        decreases b - j,
+    {
+        if j >= b {
+            true
+        } else if takes(t, j, b) < 1 {
+            false
+        } else {
+            text_ok(t, j + takes(t, j, b), b)
+        }
+    }
+
+    #[uses(text_byte, text_len, text_ok)]
+    proof fn text_split(t: &[u8], j: usize, b: usize)
+        requires j < b,
+        ensures text_apart(t, j, b),
+    {}
 
     #[summary("The kind of the innermost open array or object")]
     #[effects(pure)]
@@ -1065,6 +1448,11 @@ mod json {
         } else {
             e
         }
+    }
+
+    #[summary("The number the four hex digits of the `\\u` escape at `j` write")]
+    spec fn unit(t: &[u8], j: usize) -> u32 {
+        hex_of(t[j + 2]) * 4096 + hex_of(t[j + 3]) * 256 + hex_of(t[j + 4]) * 16 + hex_of(t[j + 5])
     }
 
     #[summary("The code unit of the escape `\\uXXXX` at `j`, when it ends by `b`")]
@@ -1105,8 +1493,97 @@ mod json {
         }
     }
 
+    #[summary("What the bytes `a..b` of `t`, a JSON string without its quotes, stand for: each escape decoded, any other byte itself; none when a `\\u` escape is a surrogate without its pair")]
+    #[effects(alloc)]
+    #[uses(coded, is_read, kept, letter, stands, stands1, stands_for, unit, unit_is, wide, wide_byte)]
+    fn unquoted(t: &[u8], a: usize, b: usize) -> (r: Option<Vec<u8>>)
+        requires a <= b && b <= t.len() && b < 1152921504606846975,
+        ensures read_as(&r, t, a, b),
+    {
+        let mut v: Vec<u8> = Vec::new();
+        let mut j: usize = a;
+        while j < b
+            invariant a <= j, j <= b, b <= t.len(), b < 1152921504606846975, v.len() <= j, read_to(v.as_slice(), t, a, j, b),
+            decreases b - j,
+        {
+            proof {
+                text_next(t, j, b);
+            }
+            let c: u8 = t[j];
+            if c != b'\\' || j + 1 >= b {
+                v.push(c);
+                j = j + 1;
+            } else {
+                let e: u8 = t[j + 1];
+                if e == b'u' {
+                    match unit_at(t, j, b) {
+                        None => { return None; },
+                        Some(u) => { if 55296 <= u && u <= 56319 { if j + 11 < b && t[j + 6] == b'\\' && t[j + 7] == b'u' { match unit_at(t, j + 6, b) { None => { return None; }, Some(w) => { if 56320 <= w && w <= 57343 { push_utf8(&mut v, 65536 + (u - 55296) * 1024 + (w - 56320)); j = j + 12; } else { return None; } }, } } else { return None; } } else if 56320 <= u && u <= 57343 { return None; } else { push_utf8(&mut v, u); j = j + 6; } },
+                    }
+                } else {
+                    v.push(unescaped(e));
+                    j = j + 2;
+                }
+            }
+        }
+        proof {
+            text_end(t, j, b);
+        }
+        Some(v)
+    }
+
     spec fn upto(t: &[u8], i: usize) -> bool {
         i <= t.len()
+    }
+
+    #[summary("A value is what the bytes between the quotes of node `i` stand for")]
+    spec fn value_text(r: &Option<String>, d: &Doc, t: &[u8], i: usize) -> bool {
+        match r {
+            None => true,
+            Some(x) => d.nodes[i].kind == 4 && d.nodes[i].start + 2 <= d.nodes[i].end && text_ok(t, d.nodes[i].start + 1, d.nodes[i].end - 1) && is_read(x.as_bytes(), t, d.nodes[i].start + 1, d.nodes[i].end - 1),
+        }
+    }
+
+    #[summary("How many bytes `c` takes in UTF-8")]
+    spec fn wide(c: u32) -> usize {
+        if c < 128 {
+            1
+        } else if c < 2048 {
+            2
+        } else if c < 65536 {
+            3
+        } else {
+            4
+        }
+    }
+
+    #[summary("Byte `m` of `c` in UTF-8 (RFC 3629 §3)")]
+    spec fn wide_byte(c: u32, m: usize) -> u32 {
+        if c < 128 {
+            c
+        } else if c < 2048 {
+            if m == 0 {
+                192 + c / 64
+            } else {
+                128 + c % 64
+            }
+        } else if c < 65536 {
+            if m == 0 {
+                224 + c / 4096
+            } else if m == 1 {
+                128 + c / 64 % 64
+            } else {
+                128 + c % 64
+            }
+        } else if m == 0 {
+            240 + c / 262144
+        } else if m == 1 {
+            128 + c / 4096 % 64
+        } else if m == 2 {
+            128 + c / 64 % 64
+        } else {
+            128 + c % 64
+        }
     }
 
     #[summary("JSON whitespace (RFC 8259 §2)")]
