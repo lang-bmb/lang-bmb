@@ -1966,6 +1966,75 @@ mod d {
     );
 }
 
+/// W0918 of results that are enum values. Two values are the same when
+/// they are equal in the language: an array inside one counts up to its
+/// length (`filled` fixes its result, though a `Vec` in a `Some` has slots past
+/// its length). The integers shown are values of their types also two payloads
+/// deep (`refused` once showed the `u8` 256).
+#[test]
+fn determinacy_of_enum_results() {
+    let src = r#"#[summary("t")]
+mod e {
+    enum Bad { At(u8, usize), Odd }
+
+    spec fn blank(r: &Option<Vec<u8>>, n: usize) -> bool {
+        match r {
+            None => false,
+            Some(v) => v.len() == n && (forall|i: usize| i < n ==> #[trigger] v[i] == 0),
+        }
+    }
+
+    #[effects(alloc)]
+    fn filled(n: usize) -> (r: Option<Vec<u8>>)
+        ensures blank(&r, n),
+    {
+        let mut v: Vec<u8> = Vec::new();
+        while v.len() < n
+            invariant v.len() <= n, forall|i: usize| i < v.len() ==> #[trigger] v[i] == 0,
+            decreases n - v.len(),
+        {
+            v.push(0);
+        }
+        Some(v)
+    }
+
+    spec fn is_at(r: Result<u8, Bad>) -> bool {
+        match r {
+            Ok(x) => false,
+            Err(b) => match b {
+                Bad::At(c, i) => c > 253,
+                Bad::Odd => false,
+            },
+        }
+    }
+
+    #[effects(pure)]
+    fn refused(n: usize) -> (r: Result<u8, Bad>)
+        ensures is_at(r),
+    {
+        Err(Bad::At(255, n))
+    }
+}
+"#;
+    let out = lint_args(&["lint", "--select", "W0918"], &one("e.bmb", src)).unwrap();
+    let ds = rows(&out.diagnostics);
+    assert_eq!(ds.len(), 1, "{}", out.diagnostics);
+    let msg = s(&ds[0], "message");
+    let shown: Vec<i128> = msg
+        .split("Bad::At(")
+        .skip(1)
+        .flat_map(|t| t[..t.find(')').unwrap()].split(", "))
+        .map(|x| x.parse().unwrap())
+        .collect();
+    assert_eq!(shown.len(), 4, "{msg}");
+    for at in shown.chunks(2) {
+        assert!(at[0] == 254 || at[0] == 255, "{msg}");
+        assert!((0..=i128::from(u64::MAX)).contains(&at[1]), "{msg}");
+    }
+    let det = r#""det":{"fixed":["e::filled"],"open":["e::refused"],"none":[]}}"#;
+    assert!(out.report().trim_end().ends_with(det), "{}", out.report());
+}
+
 /// W0918 over the corpora: every program of `check/ok`,
 /// `verify/pass` and `run` lints with `--select W0918` to its summary line
 /// and exit status 0 (no panic, no failure hidden by a report count).

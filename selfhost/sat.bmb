@@ -90,30 +90,6 @@ mod sat {
         Dets { rows: rows, cost: Cost { rlimit: st.spent, undecided: undecided } }
     }
 
-    #[summary("`a != b` of two values of one type, to assert (stage0 differ): an array differs in its length or at an index within it, one new constant each; false for a struct of no fields and the unit value")]
-    #[effects(alloc)]
-    fn differ(fr: &mut encode_terms::Fresh, a: &encode_terms::Val, b: &encode_terms::Val, f: usize) -> String
-        decreases f,
-    {
-        if f == 0 {
-            return String::from("true");
-        }
-        match a {
-            encode_terms::Val::S(x) => { match b { encode_terms::Val::S(y) => { return types::cat5("(not (= ", x.as_str(), " ", y.as_str(), "))"); }, encode_terms::Val::A(_, _) => {}, encode_terms::Val::Unit => {}, encode_terms::Val::Struct(_) => {}, encode_terms::Val::Arr(_, _) => {}, } },
-            encode_terms::Val::A(e1, l1) => { match b { encode_terms::Val::S(_) => {}, encode_terms::Val::A(e2, l2) => { let at: String = encode_terms::fresh(fr, "differ.at", "Int"); let p: encode_terms::Val = encode_terms::Val::S(types::cat5("(select ", e1.as_str(), " ", at.as_str(), ")")); let q: encode_terms::Val = encode_terms::Val::S(types::cat5("(select ", e2.as_str(), " ", at.as_str(), ")")); let inside: String = differ(fr, &p, &q, f - 1); return differ_at(at.as_str(), l1.as_str(), l2.as_str(), inside.as_str()); }, encode_terms::Val::Unit => {}, encode_terms::Val::Struct(_) => {}, encode_terms::Val::Arr(_, _) => {}, } },
-            encode_terms::Val::Unit => {},
-            encode_terms::Val::Struct(xs) => { match b { encode_terms::Val::S(_) => {}, encode_terms::Val::A(_, _) => {}, encode_terms::Val::Unit => {}, encode_terms::Val::Struct(ys) => { let mut parts: Vec<String> = Vec::new(); for i in 0..xs.len() invariant 0 <= i && i <= xs.len(), { if i < ys.len() { parts.push(differ(fr, &xs[i], &ys[i], f - 1)); } } return any_of(parts.as_slice()); }, encode_terms::Val::Arr(_, _) => {}, } },
-            encode_terms::Val::Arr(r1, n1) => { match b { encode_terms::Val::S(_) => {}, encode_terms::Val::A(_, _) => {}, encode_terms::Val::Unit => {}, encode_terms::Val::Struct(_) => {}, encode_terms::Val::Arr(r2, n2) => { let at2: String = encode_terms::fresh(fr, "differ.at", "Int"); let p2: encode_terms::Val = encode_terms::select_val(&**r1, at2.as_str(), 100000); let q2: encode_terms::Val = encode_terms::select_val(&**r2, at2.as_str(), 100000); let inside2: String = differ(fr, &p2, &q2, f - 1); return differ_at(at2.as_str(), n1.as_str(), n2.as_str(), inside2.as_str()); }, } },
-        }
-        String::from("false")
-    }
-
-    #[summary("Two arrays of lengths m and n differ: in length, or at the index at, where inside says that their elements differ")]
-    #[effects(alloc)]
-    fn differ_at(at: &str, m: &str, n: &str, inside: &str) -> String {
-        types::cat7("(or (not (= ", m, " ", n, types::cat5(")) (and (<= 0 ", at, ") (< ", at, " ").as_str(), m, types::cat3(") ", inside, "))").as_str())
-    }
-
     #[summary("What a call of d may leave (one result of stage0 results_determined): a new value behind each &mut parameter and the value returned, valid, with the ensures clauses assumed of them. which names their constants, env is the entry state and was the values of old")]
     #[effects(alloc)]
     fn given_back(ex: &mut encode_exec::Exec, d: &ast::FnDef, path: &str, which: &str, env: &table::Table<encode_terms::Val>, was: &table::Table<encode_terms::Val>, pg: &encode_spec::Prog) -> Vec<encode_spec::Shown> {
@@ -133,6 +109,7 @@ mod sat {
         let ret: ast::TypeKind = ex.ret_ty(pg);
         let r: encode_terms::Val = ex.enc.fresh_val(types::cat2("result.", which).as_str(), &ret, pg, 100000);
         ex.assume_valid(&r, &ret, pg);
+        inner_ranges(ex, &ret, &r, pg);
         if encode_exec::text_ret(pg, path) {
             ex.assume_text(&r);
         }
@@ -161,6 +138,49 @@ mod sat {
             }
         }
         false
+    }
+
+    #[summary("inner_ranges for one payload: x, of type t, in the value c when that is a con")]
+    #[effects(alloc)]
+    fn inner_range(ex: &mut encode_exec::Exec, con: &str, c: &str, t: &ast::TypeKind, x: &str, pg: &encode_spec::Prog) -> () {
+        match lowered::enum_variants(t, &pg.pr.t) {
+            None => {},
+            Some(ws) => { for i in 0..ws.len() invariant 0 <= i && i <= ws.len(), { let facts: String = encode_terms::and(encode_spec::payload(pg, t, ws[i].name.as_str(), x).facts.as_slice()); let one: String = types::cat5("((_ is ", con, ") ", c, ")"); let two: String = types::cat5("((_ is ", encode_decls::ctor(t, ws[i].name.as_str()).as_str(), ") ", x, ")"); ex.enc.pc.push(types::cat7("(=> (and ", one.as_str(), " ", two.as_str(), ") ", facts.as_str(), ")")); } },
+        }
+    }
+
+    #[summary("The ranges of the payloads inside the payloads of sv, a value of type t, as facts on the path condition of ex (stage0 Enc::inner_ranges): fresh_val leaves them out, it states one level")]
+    #[effects(alloc)]
+    fn inner_ranges(ex: &mut encode_exec::Exec, t: &ast::TypeKind, sv: &encode_terms::Val, pg: &encode_spec::Prog) -> () {
+        let c: String = match sv {
+            encode_terms::Val::S(x0) => x0.clone(),
+            encode_terms::Val::A(_, _) => { return; },
+            encode_terms::Val::Unit => { return; },
+            encode_terms::Val::Struct(_) => { return; },
+            encode_terms::Val::Arr(_, _) => { return; },
+        };
+        let vs: Vec<types::VariantSig> = match lowered::enum_variants(t, &pg.pr.t) {
+            None => { return; },
+            Some(vs0) => vs0,
+        };
+        for i in 0..vs.len()
+            invariant 0 <= i && i <= vs.len(),
+        {
+            let pl: encode_spec::Payload = encode_spec::payload(pg, t, vs[i].name.as_str(), c.as_str());
+            for k in 0..vs[i].tys.len()
+                invariant 0 <= k && k <= vs[i].tys.len(), i < vs.len(),
+            {
+                if k < pl.vals.len() {
+                    match &pl.vals[k] {
+                        encode_terms::Val::S(x) => inner_range(ex, encode_decls::ctor(t, vs[i].name.as_str()).as_str(), c.as_str(), &vs[i].tys[k], x.as_str(), pg),
+                        encode_terms::Val::A(_, _) => {},
+                        encode_terms::Val::Unit => {},
+                        encode_terms::Val::Struct(_) => {},
+                        encode_terms::Val::Arr(_, _) => {},
+                    }
+                }
+            }
+        }
     }
 
     #[summary("Whether the version check failed")]
@@ -225,7 +245,7 @@ mod sat {
             invariant 0 <= i && i <= one.len(),
         {
             if i < two.len() {
-                parts.push(differ(&mut ex.enc.fr, &one[i].v, &two[i].v, 100000));
+                parts.push(types::cat3("(not ", ex.enc.ext_eq(&one[i].v, &two[i].v, &one[i].ty, pg, 100000).as_str(), ")"));
             }
         }
         ex.enc.pc.push(any_of(parts.as_slice()));

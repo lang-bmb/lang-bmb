@@ -935,6 +935,45 @@ mod encode_decls {
         out
     }
 
+    #[summary("Whether a value of type t can hold another of its type (stage0 holds_itself, a recursive type): comparing it part by part would not end")]
+    #[effects(alloc)]
+    fn holds_itself(t: &ast::TypeKind, tb: &lowered::Tables) -> bool {
+        let mut seen: table::Table<bool> = table::new::<bool>();
+        holds_type(t, types::text(&lowered::value_ty(t)).as_str(), tb, &mut seen, 100000)
+    }
+
+    #[summary("Whether a part of a value of type t is of the type written of; a type is visited once")]
+    #[effects(alloc)]
+    fn holds_type(t: &ast::TypeKind, of: &str, tb: &lowered::Tables, seen: &mut table::Table<bool>, f: usize) -> bool
+        decreases f,
+    {
+        if f == 0 || seen.has(types::text(t).as_str()) {
+            return false;
+        }
+        seen.insert(types::text(t).as_str(), true);
+        let mut parts: Vec<ast::TypeKind> = Vec::new();
+        if is_array(t) {
+            parts.push(elem_ty(t));
+        } else {
+            match variants(t, tb) {
+                None => {},
+                Some(vs) => { for i in 0..vs.len() invariant 0 <= i && i <= vs.len(), { for j in 0..vs[i].tys.len() invariant 0 <= j && j <= vs[i].tys.len(), { parts.push(vs[i].tys[j].clone()); } } },
+            }
+            match flat_fields(t, tb) {
+                None => {},
+                Some(fs) => { for i2 in 0..fs.len() invariant 0 <= i2 && i2 <= fs.len(), { parts.push(fs[i2].ty.clone()); } },
+            }
+        }
+        for k in 0..parts.len()
+            invariant 0 <= k && k <= parts.len(),
+        {
+            if types::text(&lowered::value_ty(&parts[k])) == of || holds_type(&parts[k], of, tb, seen, f - 1) {
+                return true;
+            }
+        }
+        false
+    }
+
     #[summary("Every generic invariant predicate instance a value of one of the types can need (stage0 invariants::instances, ADR-0060 §2): the predicate's parameters are the type's, in order")]
     #[effects(alloc)]
     fn instances(tb: &lowered::Tables, tys: &[ast::TypeKind]) -> Vec<InvInst> {

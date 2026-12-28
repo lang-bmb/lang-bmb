@@ -44,8 +44,9 @@ mod intern {
 
         #[summary("Whether number `i` names `s`")]
         #[effects(pure)]
-        fn name_is(self: &Interner, i: usize, s: &str) -> bool
+        fn name_is(self: &Interner, i: usize, s: &str) -> (r: bool)
             requires id_pos(self, i),
+            ensures is_name(r, self, i, s),
         {
             self.names[i] == s
         }
@@ -111,6 +112,10 @@ mod intern {
 
     spec fn insert_pre<K: Ord>(m: &std::collections::BTreeMap<K, usize>, n: &std::collections::BTreeMap<K, usize>, names: &[K], before: &[K], k: &K) -> bool {
         (exists|p: usize| #[trigger] std::collections::inserted_at::<K>(m.keys.as_slice(), n.keys.as_slice(), p, k) && std::collections::inserted_at::<usize>(m.vals.as_slice(), n.vals.as_slice(), p, &before.len())) && consistent::<K>(n, before) && appended::<K>(names, before, k)
+    }
+
+    spec fn is_name(r: bool, t: &Interner, i: usize, s: &str) -> bool {
+        r == (t.names[i] == s)
     }
 
     spec fn name_room(out: &str, t: &Interner, i: usize) -> bool {

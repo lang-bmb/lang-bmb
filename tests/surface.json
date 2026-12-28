@@ -265,12 +265,22 @@
    "kind": "result changed",
    "name": "tests/run/std_str.bmb",
    "reason": "`push_u64`, `push_i64` and `parse_u64` of the standard library's `bytes` have contracts that fix what they write or answer: `bmb hash` gives them and their callers another identity and lists the new spec functions. What is accepted, the diagnostics and the normal form are the same."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_intern.bmb",
+   "reason": "The contract of the standard library's `intern::name_is` says that its answer is whether the name is that text: `bmb hash` gives it and its callers another identity. The body, what is accepted, the diagnostics and the normal form are the same."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_json.bmb",
+   "reason": "The functions of the standard library's `json` that read or write one character or one token have contracts that fix what they answer: `bmb hash` gives them and their callers another identity and lists the new spec functions. The bodies, what is accepted, the diagnostics and the normal form are the same."
   }
  ],
  "programs": {
   "lib/std": {
-   "out": "5a7ab8ef99bb6c20",
-   "src": "d871b2544c28bd75"
+   "out": "7ec824a403af360d",
+   "src": "2388448210605536"
   },
   "tests/check/err/arith_methods.bmb": {
    "out": "0316b2e9f7cbdc81",
@@ -901,11 +911,11 @@
    "src": "53d4ecf37411cd0e"
   },
   "tests/run/std_intern.bmb": {
-   "out": "8b3344b02cc3d4d5",
+   "out": "96f98433a0519eb8",
    "src": "95ba6f81a6925d5c"
   },
   "tests/run/std_json.bmb": {
-   "out": "58fc65e8df7b59d0",
+   "out": "4bcb990b080fd88f",
    "src": "c9f0ce07ea273fde"
   },
   "tests/run/std_moved_values.bmb": {

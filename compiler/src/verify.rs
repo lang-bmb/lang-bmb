@@ -2093,6 +2093,26 @@ fn has_array(t: &TypeKind, tb: &Tables) -> bool {
     go(t, tb, &mut BTreeSet::new())
 }
 
+/// Whether a value of type `t` can hold another of its type (a recursive
+/// type): comparing it part by part would not end.
+fn holds_itself(t: &TypeKind, tb: &Tables) -> bool {
+    let (mut seen, mut todo) = (BTreeSet::new(), vec![t.clone()]);
+    while let Some(c) = todo.pop() {
+        let mut parts: Vec<TypeKind> = Vec::new();
+        parts.extend(variants(&c, tb).into_iter().flatten().flat_map(|v| v.1));
+        parts.extend(flat_fields(&c, tb).into_iter().flatten().map(|f| f.1));
+        if is_array(&c) {
+            parts = vec![elem_ty(&c)];
+        }
+        if parts.iter().any(|p| value_ty(p) == value_ty(t)) {
+            return true;
+        }
+        parts.retain(|p| seen.insert(crate::check::ty_str(p)));
+        todo.extend(parts);
+    }
+    false
+}
+
 /// An enum instance as the encoder declares it: constructor symbols and
 /// their fields (selector symbol, sort).
 struct Dt {
@@ -7084,6 +7104,26 @@ impl<'p, 'q> Enc<'p, 'q> {
         (vals, facts)
     }
 
+    /// The ranges of the payloads inside the payloads of `sv`, which `fresh_val`
+    /// leaves out (it states one level): `Err(E::Bad(b))` with `b` a `u8`.
+    fn inner_ranges(&mut self, t: &TypeKind, sv: &Val) {
+        let Val::S(c) = sv else { return };
+        for (v, ps) in enum_variants(t, self.prog.t).unwrap_or_default() {
+            for (x, pt) in self.payload(t, &v, c).0.iter().zip(&ps) {
+                let (Val::S(x), Some(ws)) = (x, enum_variants(pt, self.prog.t)) else {
+                    continue;
+                };
+                for (w, _) in ws {
+                    let facts = and(&self.payload(pt, &w, x).1);
+                    let (a, b) = (ctor(t, &v), ctor(pt, &w));
+                    self.pc.push(format!(
+                        "(=> (and ((_ is {a}) {c}) ((_ is {b}) {x})) {facts})"
+                    ));
+                }
+            }
+        }
+    }
+
     /// Rust `==` on values `a`, `b` of type `t`: SMT
     /// equality for scalars and enums without arrays; field by field for
     /// structs; equal lengths and elements below the length for arrays;
@@ -7109,8 +7149,12 @@ impl<'p, 'q> Enc<'p, 'q> {
                 .collect();
             return and(&parts);
         }
+        // A recursive type is left to the SMT equality: no specification
+        // compares one (the checker refuses it), and W0918 may then call two equal
+        // results different, never two different ones equal.
         if let Some(vs) = variants(t, tb)
             && has_array(t, tb)
+            && !holds_itself(t, tb)
         {
             let (sa, sb) = (a.s(), b.s());
             let mut alts = Vec::new();
@@ -9234,32 +9278,6 @@ pub enum Determinacy {
     },
 }
 
-/// `a != b` of two values of one type, to assert: an array differs in its
-/// length or at an index within it, one new constant each.
-fn differ(enc: &mut Enc, a: &Val, b: &Val) -> String {
-    let (at, x, y, m, n) = match (a, b) {
-        (Val::S(x), Val::S(y)) => return format!("(not (= {x} {y}))"),
-        (Val::Struct(xs), Val::Struct(ys)) => {
-            let parts: Vec<String> = xs.iter().zip(ys).map(|(x, y)| differ(enc, x, y)).collect();
-            return any_of(&parts);
-        }
-        (Val::A { elems: x, len: m }, Val::A { elems: y, len: n }) => {
-            let at = enc.fresh("differ.at", "Int");
-            let one = |e: &String| Val::S(format!("(select {e} {at})"));
-            let (x, y) = (one(x), one(y));
-            (at, x, y, m, n)
-        }
-        (Val::Arr { elem: x, len: m }, Val::Arr { elem: y, len: n }) => {
-            let at = enc.fresh("differ.at", "Int");
-            let (x, y) = (select_val(x, &at), select_val(y, &at));
-            (at, x, y, m, n)
-        }
-        _ => return "false".to_string(),
-    };
-    let inside = differ(enc, &x, &y);
-    format!("(or (not (= {m} {n})) (and (<= 0 {at}) (< {at} {m}) {inside}))")
-}
-
 /// The disjunction of `parts`.
 fn any_of(parts: &[String]) -> String {
     match parts {
@@ -9340,6 +9358,7 @@ pub fn results_determined(
             }
             let r = enc.fresh_val(&format!("result.{which}"), &ret);
             enc.assume_valid(&r, &ret);
+            enc.inner_ranges(&ret, &r);
             if enc.text_at(path, None) {
                 enc.assume_text(&r);
             }
@@ -9355,7 +9374,7 @@ pub fn results_determined(
         }
         let [one, two] = &results;
         let parts: Vec<String> = (one.iter().zip(two))
-            .map(|(a, b)| differ(&mut enc, &a.1, &b.1))
+            .map(|(a, b)| format!("(not {})", enc.ext_eq(&a.1, &b.1, &a.2)))
             .collect();
         enc.pc.push(any_of(&parts));
         // A clause through a spec fn seen by name only allows any result

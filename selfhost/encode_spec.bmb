@@ -143,7 +143,7 @@ mod encode_spec {
                 None => {},
                 Some(fs) => { let xs: Vec<encode_terms::Val> = fields_of(a); let ys: Vec<encode_terms::Val> = fields_of(b); let mut parts: Vec<String> = Vec::new(); for i in 0..fs.len() invariant 0 <= i && i <= fs.len(), { if i < xs.len() && i < ys.len() { parts.push(self.ext_eq(&xs[i], &ys[i], &fs[i].ty, pg, f - 1)); } } return encode_terms::and(parts.as_slice()); },
             }
-            if encode_decls::has_array(t, &pg.pr.t) {
+            if encode_decls::has_array(t, &pg.pr.t) && !encode_decls::holds_itself(t, &pg.pr.t) {
                 match encode_decls::variants(t, &pg.pr.t) {
                     None => {},
                     Some(vs) => { return self.ext_eq_enum(a, b, t, vs.as_slice(), pg, f - 1); },
