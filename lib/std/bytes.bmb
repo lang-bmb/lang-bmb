@@ -23,6 +23,25 @@ mod bytes {
         }
     }
 
+    #[summary("More digits never make the value smaller")]
+    #[uses(dec, digit, digits)]
+    proof fn dec_grows(s: &[u8], i: usize, n: usize)
+        requires i <= n && n <= s.len(),
+        ensures grows(s, i, n),
+        decreases n,
+    {
+        if i < n {
+            dec_grows(s, i, n - 1);
+        } else if n > 0 {
+            dec_grows(s, n - 1, n - 1);
+        }
+    }
+
+    #[summary("Digit `j` of `x` in decimal, counted from the last")]
+    spec fn dig(x: u64, j: usize) -> u64 {
+        rest(x, j) % 10
+    }
+
     spec fn digit(c: u8) -> bool {
         48 <= c && c <= 57
     }
@@ -125,6 +144,15 @@ mod bytes {
         w.len() < v.len() && v.len() <= w.len() + m && kept(v, w)
     }
 
+    spec fn grows(s: &[u8], i: usize, n: usize) -> bool {
+        digits(s, n) ==> 0 <= dec(s, i) && dec(s, i) <= dec(s, n)
+    }
+
+    #[summary("`t[a..n]` is the decimal text of `x`, the first digit not `0` unless `x` is `0`")]
+    spec fn is_dec(t: &[u8], a: usize, n: usize, x: u64) -> bool {
+        n == a + width(x) && n <= t.len() && (forall|k: usize| a <= k && k < n ==> #[trigger] t[k] == 48 + dig(x, n - 1 - k))
+    }
+
     spec fn kept(v: &[u8], w: &[u8]) -> bool {
         w.len() <= v.len() && (forall|k: usize| k < w.len() ==> #[trigger] v[k] == w[k])
     }
@@ -139,7 +167,7 @@ mod bytes {
         p.len() > s.len() || none_before(s, p, s.len() - p.len() + 1)
     }
 
-    #[summary("`s` read as a decimal `u64`: `None` when it is empty, holds a byte that is not a digit, or does not fit. `Some(v)` is proved to be the value of the digits")]
+    #[summary("`s` read as a decimal `u64`: `None` when it is empty, holds a byte that is not a digit, or does not fit, and only then. `Some(v)` is the value of the digits")]
     #[effects(pure)]
     #[uses(digit)]
     fn parse_u64(s: &[u8]) -> (r: Option<u64>)
@@ -152,7 +180,7 @@ mod bytes {
             let mut ok: bool = true;
             let mut i: usize = 0;
             while i < s.len() && ok
-                invariant i <= s.len(), ok ==> digits(s, i) && acc == dec(s, i),
+                invariant i <= s.len(), ok ==> digits(s, i) && acc == dec(s, i), !ok ==> spoilt(s, i),
                 decreases s.len() - i,
             {
                 let c: u8 = s[i];
@@ -170,6 +198,9 @@ mod bytes {
             if ok {
                 Some(acc)
             } else {
+                proof {
+                    dec_grows(s, i, s.len());
+                }
                 None
             }
         }
@@ -177,7 +208,7 @@ mod bytes {
 
     spec fn parsed(r: Option<u64>, s: &[u8]) -> bool {
         match r {
-            None => true,
+            None => s.len() == 0 || !digits(s, s.len()) || dec(s, s.len()) > 18446744073709551615,
             Some(v) => s.len() > 0 && digits(s, s.len()) && v == dec(s, s.len()),
         }
     }
@@ -192,9 +223,9 @@ mod bytes {
 
     #[summary("Appends `x` in decimal, with `-` when negative (at most 21 bytes). The magnitude of a negative `x` is written as `-(x + 1) + 1`: `-x` overflows at `i64::MIN`, `-(x + 1)` does not")]
     #[effects(alloc)]
-    #[uses(kept)]
+    #[uses(is_dec, kept)]
     fn push_i64(v: &mut Vec<u8>, x: i64) -> ()
-        ensures grew_by(v.as_slice(), old(v).as_slice(), 21),
+        ensures wrote_i64(v.as_slice(), old(v).as_slice(), x), grew_by(v.as_slice(), old(v).as_slice(), 21),
     {
         if x < 0 {
             v.push(b'-');
@@ -206,14 +237,15 @@ mod bytes {
 
     #[summary("Appends `x` in decimal (at most 20 bytes)")]
     #[effects(alloc)]
+    #[uses(is_dec)]
     fn push_u64(v: &mut Vec<u8>, x: u64) -> ()
-        ensures grew_by(v.as_slice(), old(v).as_slice(), 20),
+        ensures wrote(v.as_slice(), old(v).as_slice(), x), grew_by(v.as_slice(), old(v).as_slice(), 20),
     {
         let mut buf: [u8; 20] = [0; 20];
         let mut n: usize = 0;
         let mut y: u64 = x;
         while y > 0 && n < 20
-            invariant n <= 20,
+            invariant n <= 20, y == rest(x, n), n == 0 ==> y == x, y > 0 ==> width(x) == n + width(y), y == 0 && n > 0 ==> width(x) == n, forall|j: usize| j < n ==> #[trigger] buf[j] == 48 + dig(x, j),
             decreases 20 - n,
         {
             buf[n] = (y % 10) as u8 + b'0';
@@ -225,12 +257,23 @@ mod bytes {
         } else {
             let mut k: usize = n;
             while k > 0
-                invariant k <= n, n <= 20, v.len() == old(v).len() + (n - k), kept(v.as_slice(), old(v).as_slice()),
+                invariant k <= n, n <= 20, v.len() == old(v).len() + (n - k), kept(v.as_slice(), old(v).as_slice()), forall|j: usize| old(v).len() <= j && j < v.len() ==> #[trigger] v[j] == 48 + dig(x, old(v).len() + n - 1 - j),
                 decreases k,
             {
                 k = k - 1;
                 v.push(buf[k]);
             }
+        }
+    }
+
+    #[summary("`x` without its last `j` decimal digits")]
+    spec fn rest(x: u64, j: usize) -> u64
+        decreases j,
+    {
+        if j == 0 {
+            x
+        } else {
+            rest(x, j - 1) / 10
         }
     }
 
@@ -248,6 +291,11 @@ mod bytes {
 
     spec fn scan(ok: bool, a: &[u8], b: &[u8], i: usize) -> bool {
         ok && same_upto(a, b, i) || !ok && 0 < i && i <= a.len() && i <= b.len() && a[i - 1] != b[i - 1]
+    }
+
+    #[summary("The byte before `i` is not a digit, or the digits before `i` do not fit a `u64`")]
+    spec fn spoilt(s: &[u8], i: usize) -> bool {
+        0 < i && i <= s.len() && (!digit(s[i - 1]) || digits(s, i) && dec(s, i) > 18446744073709551615)
     }
 
     #[summary("Whether `s` starts with `p`")]
@@ -272,5 +320,60 @@ mod bytes {
             }
             ok
         }
+    }
+
+    #[summary("The number of decimal digits of `x`")]
+    spec fn width(x: u64) -> usize {
+        if x < 10 {
+            1
+        } else if x < 100 {
+            2
+        } else if x < 1000 {
+            3
+        } else if x < 10000 {
+            4
+        } else if x < 100000 {
+            5
+        } else if x < 1000000 {
+            6
+        } else if x < 10000000 {
+            7
+        } else if x < 100000000 {
+            8
+        } else if x < 1000000000 {
+            9
+        } else if x < 10000000000 {
+            10
+        } else if x < 100000000000 {
+            11
+        } else if x < 1000000000000 {
+            12
+        } else if x < 10000000000000 {
+            13
+        } else if x < 100000000000000 {
+            14
+        } else if x < 1000000000000000 {
+            15
+        } else if x < 10000000000000000 {
+            16
+        } else if x < 100000000000000000 {
+            17
+        } else if x < 1000000000000000000 {
+            18
+        } else if x < 10000000000000000000 {
+            19
+        } else {
+            20
+        }
+    }
+
+    #[summary("`t` is `u` with the decimal text of `x` after it")]
+    spec fn wrote(t: &[u8], u: &[u8], x: u64) -> bool {
+        kept(t, u) && is_dec(t, u.len(), t.len(), x)
+    }
+
+    #[summary("`t` is `u` with the decimal text of `x` after it, `-` first when it is negative (Rust's `Display` of an `i64`)")]
+    spec fn wrote_i64(t: &[u8], u: &[u8], x: i64) -> bool {
+        x >= 0 && kept(t, u) && is_dec(t, u.len(), t.len(), x) || x < 0 && kept(t, u) && u.len() < t.len() && t[u.len()] == 45 && is_dec(t, u.len() + 1, t.len(), 0 - x)
     }
 }
