@@ -160,23 +160,144 @@ mod json {
     #[summary("A value of a JSON text: its kind (0 `null`, 1 `false`, 2 `true`, 3 number, 4 string, 5 array, 6 object), its bytes `start..end` and the node after it and all it holds (`next`). An array's elements and an object's keys and values (each key a string node before its value) follow it in order")]
     struct Node { kind: u8, start: usize, end: usize, next: usize }
 
+    #[uses(after_it, here, is_key, rest)]
+    proof fn a_key(w: &[Node], t: &[u8], i: usize, p: usize)
+        requires p < w.len(), i < t.len(), t[i] == 58, rest(t, w[p].end) == i, w[p].kind == 4, here(w, t, p),
+        ensures is_key(w, t, p),
+    {}
+
     #[summary("Adds a node of `kind` over `start..end` with nothing in it (its `next` is the node after it); the state holds at `j`")]
     #[effects(alloc)]
-    #[uses(nodes_in, opens)]
-    fn add(v: &mut Vec<Node>, open: &[usize], kind: u8, start: usize, end: usize, j: usize) -> ()
-        requires add_pre(v.as_slice(), open, start, end, j),
-        ensures tape(v.as_slice(), open, j), one_node_more(v.as_slice(), old(v).as_slice()),
+    #[uses(added, here, leaf_step, node_says, nodes_in, opens, rest)]
+    fn add(t: &[u8], v: &mut Vec<Node>, open: &[usize], state: u8, kind: u8, start: usize, end: usize, j: usize) -> ()
+        requires add_pre(v.as_slice(), open, start, end, j), spelt(v.as_slice(), t), leaf(t, kind, start, end), good(v.as_slice(), t, open, start, state), state < 4, state >= 2 ==> kind == 4, j == past_ws(t, end),
+        ensures tape(v.as_slice(), open, j), spelt(v.as_slice(), t), good(v.as_slice(), t, open, j, if state < 2 { 5 } else { 4 }),
     {
         let k: usize = v.len();
         v.push(Node { kind: kind, start: start, end: end, next: k + 1 });
+        proof {
+            good_leaf(v.as_slice(), old(v).as_slice(), t, open, start, j, state, if state < 2 { 5 } else { 4 });
+        }
     }
 
     spec fn add_pre(v: &[Node], open: &[usize], start: usize, end: usize, j: usize) -> bool {
         tape(v, open, start) && start < end && end <= j && j < 1152921504606846975
     }
 
+    spec fn added(v: &[Node], w: &[Node], start: usize) -> bool {
+        v.len() == w.len() + 1 && (forall|k: usize| k < w.len() ==> #[trigger] v[k] == w[k]) && v[w.len()].next == v.len() && v[w.len()].start == start && start < v[w.len()].end
+    }
+
     spec fn after(d: &Doc, i: usize, r: usize) -> bool {
         i < r && r <= d.nodes.len()
+    }
+
+    #[summary("The byte after `n` and the white space, 0 at the end of the text")]
+    spec fn after_it(v: &[Node], t: &[u8], p: usize) -> u8 {
+        if past_ws(t, v[p].end) < t.len() {
+            t[past_ws(t, v[p].end)]
+        } else {
+            0
+        }
+    }
+
+    spec fn all_but(v: &[Node], w: &[Node], m: usize) -> bool {
+        forall|k: usize| k < w.len() && k != m ==> #[trigger] v[k] == w[k]
+    }
+
+    #[uses(close_step)]
+    proof fn all_close(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, m: usize, n: usize)
+        requires chain(w, t, i, state), close_step(v, w, t, i, j, state, later, m), within(w, t, i, m), n <= v.len(),
+        ensures chain_to(v, t, j, later, n),
+        decreases n,
+    {
+        if n == 0 {
+            none_yet(v, t, j, later);
+        } else {
+            all_close(v, w, t, i, j, state, later, m, n - 1);
+            if n - 1 == m {
+                follows(w, t, i, state, m);
+                here_closed(v, w, t, i, j, state, later, m, m);
+                new_close(v, w, t, i, j, state, later, m);
+            } else {
+                old_close(v, w, t, i, j, state, later, m, n - 1);
+            }
+            chain_more(v, t, j, later, n - 1);
+        }
+    }
+
+    proof fn all_last(v: &[Node], t: &[u8], open: &[usize], n: usize)
+        requires good(v, t, open, t.len(), 5), open.len() == 0, n <= v.len(),
+        ensures all_written(v, t, n),
+        decreases n,
+    {
+        if n == 0 {
+            written_none(v, t);
+        } else {
+            all_last(v, t, open, n - 1);
+            filled_last(v, t, open, n - 1);
+            if n > 1 {
+                joined_last(v, t, open, n - 1);
+            }
+            written_more(v, t, n - 1);
+        }
+    }
+
+    proof fn all_leaf(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, n: usize)
+        requires chain(w, t, i, state), leaf_step(v, w, t, i, j, state, later), n <= v.len(),
+        ensures chain_to(v, t, j, later, n),
+        decreases n,
+    {
+        leaf_same(v, w, t, i, j, state, later);
+        if n == 0 {
+            none_yet(v, t, j, later);
+        } else {
+            all_leaf(v, w, t, i, j, state, later, n - 1);
+            if n - 1 < w.len() {
+                old_leaf(v, w, t, i, j, state, later, n - 1);
+            } else {
+                new_leaf(v, w, t, i, j, state, later);
+            }
+            chain_more(v, t, j, later, n - 1);
+        }
+    }
+
+    proof fn all_mark(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, n: usize)
+        requires chain(w, t, i, state), mark_step(v, w, t, i, j, state, later), due(w, t, i, state, later == 2), last_key(w, t, i, state), n <= v.len(),
+        ensures chain_to(v, t, j, later, n),
+        decreases n,
+    {
+        mark_same(v, w, t, i, j, state, later);
+        if n == 0 {
+            none_yet(v, t, j, later);
+        } else {
+            all_mark(v, w, t, i, j, state, later, n - 1);
+            old_mark(v, w, t, i, j, state, later, n - 1);
+            chain_more(v, t, j, later, n - 1);
+        }
+    }
+
+    proof fn all_open(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, n: usize)
+        requires chain(w, t, i, state), open_step(v, w, t, i, j, state, later), n <= v.len(),
+        ensures chain_to(v, t, j, later, n),
+        decreases n,
+    {
+        open_same(v, w, t, i, j, state, later);
+        if n == 0 {
+            none_yet(v, t, j, later);
+        } else {
+            all_open(v, w, t, i, j, state, later, n - 1);
+            if n - 1 < w.len() {
+                old_open(v, w, t, i, j, state, later, n - 1);
+            } else {
+                new_open(v, w, t, i, j, state, later);
+            }
+            chain_more(v, t, j, later, n - 1);
+        }
+    }
+
+    spec fn all_written(v: &[Node], t: &[u8], n: usize) -> bool {
+        forall|p: usize| p < n ==> #[trigger] written(v, t, p)
     }
 
     spec fn at(t: &[u8], i: usize) -> bool {
@@ -204,6 +325,27 @@ mod json {
         kept(t, u) && u.len() < t.len() && t[u.len()] == 34
     }
 
+    #[uses(rising)]
+    proof fn below(y: &[usize], a: usize, b: usize)
+        requires rising(y), a < b, b < y.len(),
+        ensures y[a] < y[b],
+    {}
+
+    spec fn chain(v: &[Node], t: &[u8], i: usize, state: u8) -> bool {
+        forall|p: usize| p < v.len() ==> #[trigger] here(v, t, p) && followed(v, t, p, i, state)
+    }
+
+    #[uses(chain_to)]
+    proof fn chain_more(v: &[Node], t: &[u8], i: usize, state: u8, n: usize)
+        requires chain_to(v, t, i, state, n), here(v, t, n), followed(v, t, n, i, state),
+        ensures chain_to(v, t, i, state, n + 1),
+    {}
+
+    #[summary("`chain` for the first `n` nodes")]
+    spec fn chain_to(v: &[Node], t: &[u8], i: usize, state: u8, n: usize) -> bool {
+        forall|p: usize| p < n ==> #[trigger] here(v, t, p) && followed(v, t, p, i, state)
+    }
+
     #[summary("The length of the character of a string at `j` (RFC 8259 §7: an escape or a UTF-8 sequence), 0 when none is there: a quote, a control byte, a wrong escape, ill-formed UTF-8")]
     spec fn char_len(t: &[u8], j: usize) -> usize {
         if t[j] == 34 || t[j] < 32 {
@@ -227,22 +369,173 @@ mod json {
         }
     }
 
-    #[summary("Closes the innermost open array or object with the bracket at `i`: it ends after `i`, and the node after it is the next one to come; false when none is open. The state holds at `j`")]
+    #[summary("Closes the innermost open array or object with the bracket at `i`: it ends after `i`, and the node after it is the next one to come. The state holds at `j`")]
     #[effects(pure)]
-    #[uses(nodes_in, opens)]
-    fn close(v: &mut Vec<Node>, open: &mut Vec<usize>, i: usize, j: usize) -> (r: bool)
-        requires moved_pre(v.as_slice(), open.as_slice(), i, j),
-        ensures tape(v.as_slice(), open.as_slice(), j), same_len(v.as_slice(), old(v).as_slice()),
+    #[uses(all_but, close_step, good, here, inner, led, level, node_says, nodes_in, opens, popped, rest, same_open, shut, stack, top)]
+    fn close(t: &[u8], v: &mut Vec<Node>, open: &mut Vec<usize>, state: u8, i: usize, j: usize) -> ()
+        requires moved_pre(v.as_slice(), open.as_slice(), i, j), spelt(v.as_slice(), t), shuts(v.as_slice(), open.as_slice(), t, i), good(v.as_slice(), t, open.as_slice(), i, state), state == 1 || state == 3 || state == 5, j == past_ws(t, i + 1),
+        ensures tape(v.as_slice(), open.as_slice(), j), spelt(v.as_slice(), t), good(v.as_slice(), t, open.as_slice(), j, 5), same_len(v.as_slice(), old(v).as_slice()),
     {
         match open.pop() {
-            None => false,
-            Some(k) => { let n: usize = v.len(); v[k].end = i + 1; v[k].next = n; true },
+            None => {},
+            Some(k) => { proof { good_top(v.as_slice(), t, old(open).as_slice(), i, state); } let n: usize = v.len(); let kind: u8 = v[k].kind; let start: usize = v[k].start; v[k] = Node { kind: kind, start: start, end: i + 1, next: n }; proof { good_close(v.as_slice(), old(v).as_slice(), t, open.as_slice(), old(open).as_slice(), i, j, state, 5); } },
         }
+    }
+
+    #[uses(after_it, all_but, close_step, is_key, is_open, is_value)]
+    proof fn close_marks(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, m: usize, p: usize)
+        requires close_step(v, w, t, i, j, state, later, m), p < w.len(),
+        ensures is_value(v, t, p) == is_value(w, t, p), p != m ==> is_key(v, t, p) == is_key(w, t, p) && after_it(v, t, p) == after_it(w, t, p) && is_open(v, p) == is_open(w, p) && v[p] == w[p], !is_open(v, m), v.len() == w.len(), i < j, !is_key(w, t, m), !is_key(v, t, m),
+    {}
+
+    #[summary("The bracket at `i` ends `m`, the innermost open array or object")]
+    spec fn close_step(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, m: usize) -> bool {
+        v.len() == w.len() && m < w.len() && all_but(v, w, m) && is_open(w, m) && here(w, t, m) && w[m].end <= i && i < t.len() && v[m].kind == w[m].kind && v[m].start == w[m].start && v[m].end == i + 1 && v[m].next == w.len() && i < j && rest(t, i + 1) == j && t[i] == (if w[m].kind == 5 { 93 } else { 125 }) && (state == 1 || state == 3 || state == 5) && later == 5
     }
 
     #[summary("`t` is `u` with the UTF-8 bytes of `c` after it (RFC 3629 §3)")]
     spec fn coded(t: &[u8], u: &[u8], c: u32) -> bool {
         kept(t, u) && (if c < 128 { t.len() == u.len() + 1 && t[u.len()] == c } else if c < 2048 { t.len() == u.len() + 2 && t[u.len()] == 192 + c / 64 && t[u.len() + 1] == 128 + c % 64 } else if c < 65536 { t.len() == u.len() + 3 && t[u.len()] == 224 + c / 4096 && t[u.len() + 1] == 128 + c / 64 % 64 && t[u.len() + 2] == 128 + c % 64 } else { t.len() == u.len() + 4 && t[u.len()] == 240 + c / 262144 && t[u.len() + 1] == 128 + c / 4096 % 64 && t[u.len() + 2] == 128 + c / 64 % 64 && t[u.len() + 3] == 128 + c % 64 })
+    }
+
+    #[summary("Node `c` stands where the white space after `a` ends, and is a key when `want` says so; when it is still to come, the state says both")]
+    spec fn comes(v: &[Node], t: &[u8], c: usize, a: usize, want: bool, i: usize, state: u8) -> bool {
+        if c == v.len() {
+            i == past_ws(t, a) && (if want { state == 2 } else { state == 0 })
+        } else {
+            c < v.len() && v[c].start == past_ws(t, a) && (if v[c].kind == 4 && past_ws(t, v[c].end) == i { want == (state == 4) } else { want == is_key(v, t, c) })
+        }
+    }
+
+    #[uses(after_it, all_but, close_step, comes, followed, here, is_key, is_open, rest)]
+    proof fn comes_close(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, m: usize, c: usize, a: usize, want: bool)
+        requires chain(w, t, i, state), close_step(v, w, t, i, j, state, later, m), comes(w, t, c, a, want, i, state), c <= w.len(),
+        ensures comes(v, t, c, a, want, j, later),
+    {
+        if c < w.len() {
+            follows(w, t, i, state, c);
+        }
+    }
+
+    #[uses(after_it, comes, is_key, stands_at)]
+    proof fn comes_last(v: &[Node], t: &[u8], c: usize, a: usize, want: bool)
+        requires comes(v, t, c, a, want, t.len(), 5),
+        ensures stands_at(v, t, c, a, want),
+    {}
+
+    #[uses(added, after_it, comes, here, is_key, leaf_step)]
+    proof fn comes_leaf(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, c: usize, a: usize, want: bool)
+        requires chain(w, t, i, state), leaf_step(v, w, t, i, j, state, later), comes(w, t, c, a, want, i, state), c <= w.len(),
+        ensures comes(v, t, c, a, want, j, later),
+    {
+        if c < w.len() && w[c].kind == 4 {
+            passed(w, t, i, state, c);
+            follows(w, t, i, state, c);
+        }
+    }
+
+    #[uses(after_it, comes, followed, here, is_key, is_open, mark_step, rest, same_nodes)]
+    proof fn comes_mark(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, c: usize, a: usize, want: bool)
+        requires chain(w, t, i, state), mark_step(v, w, t, i, j, state, later), comes(w, t, c, a, want, i, state), c <= w.len(),
+        ensures comes(v, t, c, a, want, j, later),
+    {
+        if c < w.len() {
+            follows(w, t, i, state, c);
+        }
+    }
+
+    #[uses(added, after_it, comes, here, is_key, open_step)]
+    proof fn comes_open(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, c: usize, a: usize, want: bool)
+        requires chain(w, t, i, state), open_step(v, w, t, i, j, state, later), comes(w, t, c, a, want, i, state), c <= w.len(),
+        ensures comes(v, t, c, a, want, j, later),
+    {
+        if c < w.len() && w[c].kind == 4 {
+            passed(w, t, i, state, c);
+            follows(w, t, i, state, c);
+        }
+    }
+
+    #[uses(covered)]
+    proof fn cover_at(v: &[Node], open: &[usize], k: usize)
+        requires covered(v, open), k < v.len(), is_open(v, k),
+        ensures on(open, k),
+    {}
+
+    #[summary("No array or object is open but those")]
+    spec fn covered(v: &[Node], open: &[usize]) -> bool {
+        forall|k: usize| k < v.len() && #[trigger] is_open(v, k) ==> on(open, k)
+    }
+
+    #[uses(covered, covered_to)]
+    proof fn covered_all(v: &[Node], open: &[usize])
+        requires covered_to(v, open, v.len()),
+        ensures covered(v, open),
+    {}
+
+    proof fn covered_close(v: &[Node], w: &[Node], t: &[u8], x: &[usize], y: &[usize], i: usize, j: usize, state: u8, later: u8, n: usize)
+        requires covered(w, y), y.len() > 0, close_step(v, w, t, i, j, state, later, top(y)), popped(x, y), n <= v.len(),
+        ensures covered_to(v, x, n),
+        decreases n,
+    {
+        if n == 0 {
+            covered_none(v, x);
+        } else {
+            covered_close(v, w, t, x, y, i, j, state, later, n - 1);
+            close_marks(v, w, t, i, j, state, later, top(y), n - 1);
+            if is_open(v, n - 1) {
+                cover_at(w, y, n - 1);
+                on_less(x, y, n - 1);
+            }
+            covered_more(v, x, n - 1);
+        }
+    }
+
+    proof fn covered_kept(v: &[Node], w: &[Node], t: &[u8], x: &[usize], y: &[usize], n: usize)
+        requires covered(w, y), same_nodes(v, w, w.len()), same_open(x, y, y.len()), y.len() <= x.len(), n <= w.len(), w.len() <= v.len(),
+        ensures covered_to(v, x, n),
+        decreases n,
+    {
+        if n == 0 {
+            covered_none(v, x);
+        } else {
+            covered_kept(v, w, t, x, y, n - 1);
+            same_marks(v, w, t, w.len(), n - 1);
+            if is_open(w, n - 1) {
+                cover_at(w, y, n - 1);
+                on_more(x, y, n - 1);
+            }
+            covered_more(v, x, n - 1);
+        }
+    }
+
+    #[uses(covered_to)]
+    proof fn covered_more(v: &[Node], open: &[usize], n: usize)
+        requires covered_to(v, open, n), n < v.len(), is_open(v, n) ==> on(open, n),
+        ensures covered_to(v, open, n + 1),
+    {}
+
+    #[uses(covered_to)]
+    proof fn covered_none(v: &[Node], open: &[usize])
+        ensures covered_to(v, open, 0),
+    {}
+
+    #[summary("`covered` for the first `n` nodes")]
+    spec fn covered_to(v: &[Node], open: &[usize], n: usize) -> bool {
+        forall|k: usize| k < n && #[trigger] is_open(v, k) ==> on(open, k)
+    }
+
+    #[uses(good, here, rest, root, stack)]
+    proof fn derived(v: &[Node], t: &[u8], open: &[usize])
+        requires good(v, t, open, t.len(), 5), open.len() == 0, v.len() > 0, spelt(v, t),
+        ensures derives(v, t),
+    {
+        all_last(v, t, open, v.len());
+        filled_last(v, t, open, 0);
+    }
+
+    #[summary("The nodes are a derivation of `t` in the grammar of RFC 8259 §2 to §7")]
+    spec fn derives(v: &[Node], t: &[u8]) -> bool {
+        v.len() > 0 && v[0].start == past_ws(t, 0) && v[0].next == v.len() && past_ws(t, v[0].end) == t.len() && spelt(v, t) && all_written(v, t, v.len())
     }
 
     spec fn digit(b: u8) -> bool {
@@ -300,16 +593,48 @@ mod json {
     #[summary("The parsed text of length `n`")]
     #[effects(pure)]
     #[uses(doc_sound, nodes_in, opens, tape)]
-    fn done(v: Vec<Node>, open: &[usize], n: usize) -> (d: Doc)
-        requires done_pre(v.as_slice(), open, n),
-        ensures doc_of(&d, n),
+    fn done(t: &[u8], v: Vec<Node>, open: &[usize], n: usize) -> (d: Doc)
+        requires done_pre(v.as_slice(), open, n), spelt(v.as_slice(), t), good(v.as_slice(), t, open, n, 5), n == t.len(), open.len() == 0,
+        ensures doc_of(&d, n), derives(d.nodes.as_slice(), t),
     {
+        proof {
+            derived(v.as_slice(), t, open);
+        }
         Doc { nodes: v, len: n }
     }
 
     spec fn done_pre(v: &[Node], open: &[usize], i: usize) -> bool {
         tape(v, open, i) && v.len() > 0
     }
+
+    #[summary("A node that ends right before `i` is a value just when what is open is an object")]
+    spec fn due(w: &[Node], t: &[u8], i: usize, state: u8, object: bool) -> bool {
+        forall|p: usize| p < w.len() && state == 5 && !is_open(w, p) && #[trigger] rest(t, w[p].end) == i ==> is_value(w, t, p) == object
+    }
+
+    #[uses(due, last_key, rest, ripe, ripe_at)]
+    proof fn due_now(w: &[Node], t: &[u8], open: &[usize], i: usize, state: u8)
+        requires ripe(w, t, open, i, state), open.len() > 0,
+        ensures due(w, t, i, state, w[top(open)].kind == 6), last_key(w, t, i, state), within(w, t, i, top(open)),
+    {}
+
+    #[uses(due)]
+    proof fn due_same(w: &[Node], t: &[u8], i: usize, state: u8, a: bool, b: bool)
+        requires due(w, t, i, state, a), state == 5 ==> a == b,
+        ensures due(w, t, i, state, b),
+    {}
+
+    #[uses(all_but, close_step, ends_with, is_open)]
+    proof fn end_closed(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, m: usize, k: usize, q: usize)
+        requires close_step(v, w, t, i, j, state, later, m), k < w.len(),
+        ensures k != m ==> ends_with(v, k, q) == ends_with(w, k, q) && v[k].next == w[k].next, !ends_with(w, m, q),
+    {}
+
+    #[uses(ends_with, is_open, same_nodes)]
+    proof fn end_kept(v: &[Node], w: &[Node], n: usize, m: usize, q: usize)
+        requires same_nodes(v, w, n), m < n,
+        ensures ends_with(v, m, q) == ends_with(w, m, q), v[m].next == w[m].next,
+    {}
 
     spec fn ended(t: &[u8], i: usize, r: Option<usize>) -> bool {
         match r {
@@ -318,16 +643,12 @@ mod json {
         }
     }
 
-    #[summary("`r` is the position `e`, none when `e` is 0")]
-    spec fn ends_at(r: Option<usize>, e: usize) -> bool {
-        match r {
-            None => e == 0,
-            Some(x) => x == e && 0 < e,
-        }
-    }
-
     spec fn ends_by(s: &[u8], n: usize, m: usize) -> bool {
         quote_at(s, n) <= m
+    }
+
+    spec fn ends_with(v: &[Node], m: usize, q: usize) -> bool {
+        !is_open(v, m) && v[m].kind >= 5 && v[m].end == q + 1
     }
 
     #[summary("Byte `m` of what `b` is in a JSON string (what `serde_json` writes): `b` itself, or a backslash and `\"`, `\\`, `b`, `t`, `n`, `f`, `r`, or `u00` and two hex digits")]
@@ -394,6 +715,25 @@ mod json {
         }
     }
 
+    #[summary("An array or object holds nothing, or starts with an element or with a key")]
+    spec fn filled(v: &[Node], t: &[u8], m: usize) -> bool {
+        v[m].kind < 5 || v[m].next == m + 1 && v[m].end == past_ws(t, v[m].start + 1) + 1 || v[m].next > m + 1 && stands_at(v, t, m + 1, v[m].start + 1, v[m].kind == 6)
+    }
+
+    #[uses(filled, here, led_in)]
+    proof fn filled_last(v: &[Node], t: &[u8], open: &[usize], p: usize)
+        requires good(v, t, open, t.len(), 5), open.len() == 0, p < v.len(),
+        ensures filled(v, t, p), here(v, t, p), !is_open(v, p),
+    {
+        good_parts(v, t, open, t.len(), 5);
+        follows(v, t, t.len(), 5, p);
+        none_open(v, t, open, p);
+        head_at(v, t, t.len(), 5, v.len(), p);
+        if comes(v, t, p + 1, v[p].start + 1, v[p].kind == 6, t.len(), 5) {
+            comes_last(v, t, p + 1, v[p].start + 1, v[p].kind == 6);
+        }
+    }
+
     #[summary("The state holds at the start")]
     #[uses(nodes_in, opens)]
     proof fn first(v: &[Node], open: &[usize], i: usize)
@@ -405,12 +745,31 @@ mod json {
         v.len() == 0 && open.len() == 0 && i < 1152921504606846975
     }
 
+    #[summary("What stands after node `p`: nothing read yet, a colon and its value, a comma and the next one, or the bracket that ends what holds it")]
+    spec fn followed(v: &[Node], t: &[u8], p: usize, i: usize, state: u8) -> bool {
+        is_open(v, p) || past_ws(t, v[p].end) == i && v[p].next == v.len() && (state == 5 || state == 4 && v[p].kind == 4) || past_ws(t, v[p].end) < i && (is_key(v, t, p) && v[p].next == p + 1 && comes(v, t, p + 1, past_ws(t, v[p].end) + 1, false, i, state) || after_it(v, t, p) == 44 && comes(v, t, v[p].next, past_ws(t, v[p].end) + 1, is_value(v, t, p), i, state) || (after_it(v, t, p) == 93 || after_it(v, t, p) == 125) && holder(v, p, past_ws(t, v[p].end)))
+    }
+
+    #[uses(chain, here)]
+    proof fn follows(w: &[Node], t: &[u8], i: usize, state: u8, p: usize)
+        requires chain(w, t, i, state), p < w.len(),
+        ensures followed(w, t, p, i, state), here(w, t, p),
+    {}
+
     #[summary("RFC 8259 §6 `frac`: where it ends when there is one at `j`, `j` when there is none, 0 when it has no digit")]
     spec fn frac_to(t: &[u8], j: usize) -> usize {
         if j < t.len() && t[j] == 46 {
             some_digits(t, j + 1)
         } else {
             j
+        }
+    }
+
+    #[summary("Whether there is a document")]
+    spec fn given(r: &Option<Doc>) -> bool {
+        match r {
+            None => false,
+            Some(d) => true,
         }
     }
 
@@ -434,9 +793,393 @@ mod json {
         }
     }
 
+    #[summary("Everything known of the nodes so far at byte `i`")]
+    spec fn good(v: &[Node], t: &[u8], open: &[usize], i: usize, state: u8) -> bool {
+        chain(v, t, i, state) && heads(v, t, i, state, v.len()) && stack(v, t, open, i, state)
+    }
+
+    #[uses(good, stack)]
+    proof fn good_close(v: &[Node], w: &[Node], t: &[u8], x: &[usize], y: &[usize], i: usize, j: usize, state: u8, later: u8)
+        requires good(w, t, y, i, state), close_step(v, w, t, i, j, state, later, top(y)), popped(x, y), y.len() > 0,
+        ensures good(v, t, x, j, later),
+    {
+        close_marks(v, w, t, i, j, state, later, top(y), top(y));
+        due_now(w, t, y, i, state);
+        if state == 1 || state == 3 {
+            new_top(w, t, y, i, state);
+        }
+        all_close(v, w, t, i, j, state, later, top(y), v.len());
+        whole(v, t, j, later);
+        heads_close(v, w, t, i, j, state, later, top(y), v.len());
+        levels_close(v, w, t, x, y, i, j, state, later, x.len());
+        rising_close(x, y);
+        covered_close(v, w, t, x, y, i, j, state, later, v.len());
+        covered_all(v, x);
+        ripes_close(v, w, t, x, y, i, j, state, later, v.len());
+        ripe_all(v, t, x, j, later);
+        rest_close(v, w, t, x, y, i, j, state, later);
+    }
+
+    #[uses(mark_step, rest)]
+    proof fn good_colon(v: &[Node], t: &[u8], open: &[usize], i: usize, j: usize)
+        requires good(v, t, open, i, 4), i < t.len(), t[i] == 58, i < j, j == past_ws(t, i + 1),
+        ensures good(v, t, open, j, 0),
+    {
+        same_self(v);
+        good_kind(v, t, open, i, 4);
+        good_mark(v, v, t, open, i, j, 4, 0);
+    }
+
+    #[uses(here, inner, mark_step, rest, top)]
+    proof fn good_comma(v: &[Node], t: &[u8], open: &[usize], i: usize, j: usize, kind: u8)
+        requires good(v, t, open, i, 5), i < t.len(), t[i] == 44, i < j, j == past_ws(t, i + 1), inner(v, open, kind),
+        ensures good(v, t, open, j, if kind == 5 { 0 } else { 2 }),
+    {
+        same_self(v);
+        good_top(v, t, open, i, 5);
+        good_mark(v, v, t, open, i, j, 5, if kind == 5 { 0 } else { 2 });
+    }
+
+    #[uses(good, led_by, stack, top)]
+    proof fn good_kind(v: &[Node], t: &[u8], open: &[usize], i: usize, state: u8)
+        requires good(v, t, open, i, state),
+        ensures state == 4 ==> open.len() > 0 && v[top(open)].kind == 6, state == 1 ==> open.len() > 0 && v[top(open)].kind == 5, state == 3 ==> open.len() > 0 && v[top(open)].kind == 6,
+    {}
+
+    #[uses(good, stack)]
+    proof fn good_leaf(v: &[Node], w: &[Node], t: &[u8], open: &[usize], i: usize, j: usize, state: u8, later: u8)
+        requires good(w, t, open, i, state), leaf_step(v, w, t, i, j, state, later),
+        ensures good(v, t, open, j, later),
+    {
+        leaf_same(v, w, t, i, j, state, later);
+        all_leaf(v, w, t, i, j, state, later, v.len());
+        whole(v, t, j, later);
+        heads_leaf(v, w, t, i, j, state, later, v.len());
+        itself(open);
+        levels_kept(v, w, t, open, open, open.len());
+        covered_kept(v, w, t, open, open, w.len());
+        shut_leaf(v, w, t, i, j, state, later);
+        covered_more(v, open, w.len());
+        covered_all(v, open);
+        led_leaf(v, w, t, open, i, j, state, later);
+        ripes_leaf(v, w, t, open, i, j, state, later, v.len());
+        ripe_all(v, t, open, j, later);
+        root_leaf(v, w, t, open, i, j, state, later);
+    }
+
+    #[uses(good, stack, top)]
+    proof fn good_mark(v: &[Node], w: &[Node], t: &[u8], open: &[usize], i: usize, j: usize, state: u8, later: u8)
+        requires good(w, t, open, i, state), mark_step(v, w, t, i, j, state, later), open.len() > 0, w[top(open)].kind == 5 || w[top(open)].kind == 6, state == 5 ==> (later == 2) == (w[top(open)].kind == 6),
+        ensures good(v, t, open, j, later),
+    {
+        mark_same(v, w, t, i, j, state, later);
+        due_now(w, t, open, i, state);
+        due_same(w, t, i, state, w[top(open)].kind == 6, later == 2);
+        all_mark(v, w, t, i, j, state, later, v.len());
+        whole(v, t, j, later);
+        heads_mark(v, w, t, i, j, state, later, v.len());
+        itself(open);
+        levels_kept(v, w, t, open, open, open.len());
+        covered_kept(v, w, t, open, open, w.len());
+        covered_all(v, open);
+        ripes_mark(v, w, t, open, i, j, state, later, v.len());
+        ripe_all(v, t, open, j, later);
+        rest_mark(v, w, t, open, i, j, state, later);
+    }
+
+    #[uses(good, stack)]
+    proof fn good_open(v: &[Node], w: &[Node], t: &[u8], x: &[usize], y: &[usize], i: usize, j: usize, state: u8, later: u8)
+        requires good(w, t, y, i, state), open_step(v, w, t, i, j, state, later), pushed(x, y, w.len()),
+        ensures good(v, t, x, j, later),
+    {
+        open_same(v, w, t, i, j, state, later);
+        all_open(v, w, t, i, j, state, later, v.len());
+        whole(v, t, j, later);
+        heads_open(v, w, t, i, j, state, later, v.len());
+        pushed_same(x, y, w.len());
+        levels_kept(v, w, t, x, y, y.len());
+        level_open(v, w, t, x, y, i, j, state, later);
+        level_more(v, t, x, y.len());
+        lie_below(w, t, y);
+        rising_open(w, t, x, y);
+        covered_kept(v, w, t, x, y, w.len());
+        last_pushed(x, y, w.len());
+        on_last(x);
+        covered_more(v, x, w.len());
+        covered_all(v, x);
+        ripes_open(v, w, t, x, i, j, state, later, v.len());
+        ripe_all(v, t, x, j, later);
+        rest_open(v, w, t, x, y, i, j, state, later);
+    }
+
+    #[uses(good)]
+    proof fn good_parts(v: &[Node], t: &[u8], open: &[usize], i: usize, state: u8)
+        requires good(v, t, open, i, state),
+        ensures chain(v, t, i, state), heads(v, t, i, state, v.len()),
+    {}
+
+    #[uses(inner, shuts)]
+    proof fn good_shuts(v: &[Node], t: &[u8], open: &[usize], i: usize, state: u8)
+        requires good(v, t, open, i, state), i < t.len(), state == 1 && t[i] == 93 || state == 3 && t[i] == 125,
+        ensures shuts(v, open, t, i),
+    {
+        good_kind(v, t, open, i, state);
+        good_top(v, t, open, i, state);
+    }
+
+    #[uses(chain, covered, good, heads, led_by, levels, rest, ripe, rising, root, stack)]
+    proof fn good_start(v: &[Node], t: &[u8], open: &[usize], i: usize)
+        requires v.len() == 0, open.len() == 0, i == rest(t, 0),
+        ensures good(v, t, open, i, 0),
+    {}
+
+    #[uses(good, level, stack)]
+    proof fn good_top(v: &[Node], t: &[u8], open: &[usize], i: usize, state: u8)
+        requires good(v, t, open, i, state), open.len() > 0,
+        ensures 0 <= top(open), top(open) < v.len(), is_open(v, top(open)), here(v, t, top(open)), is_open(v, top(open)) ==> v[top(open)].kind >= 5,
+    {
+        level_of(v, t, open, open.len(), open.len() - 1);
+        follows(v, t, i, state, top(open));
+    }
+
     spec fn grew4(v: &[u8], w: &[u8]) -> bool {
         v.len() <= w.len() + 4
     }
+
+    #[uses(heads)]
+    proof fn head_at(v: &[Node], t: &[u8], i: usize, state: u8, n: usize, m: usize)
+        requires heads(v, t, i, state, n), m < n,
+        ensures headed(v, t, m, i, state),
+    {}
+
+    #[uses(all_but, close_step, here, is_open, led_in, rest)]
+    proof fn head_close(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, k: usize, m: usize)
+        requires chain(w, t, i, state), close_step(v, w, t, i, j, state, later, k), m < w.len(), headed(w, t, m, i, state), state == 1 || state == 3 ==> k + 1 == w.len(),
+        ensures headed(v, t, m, j, later),
+    {
+        follows(w, t, i, state, m);
+        close_marks(v, w, t, i, j, state, later, k, m);
+        if comes(w, t, m + 1, w[m].start + 1, w[m].kind == 6, i, state) {
+            comes_close(v, w, t, i, j, state, later, k, m + 1, w[m].start + 1, w[m].kind == 6);
+        }
+    }
+
+    #[uses(added, comes, here, is_key, is_open, leaf_step, led_in, rest)]
+    proof fn head_leaf(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, m: usize)
+        requires chain(w, t, i, state), leaf_step(v, w, t, i, j, state, later), m < w.len(), headed(w, t, m, i, state),
+        ensures headed(v, t, m, j, later),
+    {
+        follows(w, t, i, state, m);
+        leaf_same(v, w, t, i, j, state, later);
+        same_marks(v, w, t, w.len(), m);
+        if comes(w, t, m + 1, w[m].start + 1, w[m].kind == 6, i, state) {
+            comes_leaf(v, w, t, i, j, state, later, m + 1, w[m].start + 1, w[m].kind == 6);
+        }
+    }
+
+    #[uses(here, is_open, led_in, mark_step)]
+    proof fn head_mark(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, m: usize)
+        requires chain(w, t, i, state), mark_step(v, w, t, i, j, state, later), m < w.len(), headed(w, t, m, i, state),
+        ensures headed(v, t, m, j, later),
+    {
+        follows(w, t, i, state, m);
+        mark_same(v, w, t, i, j, state, later);
+        same_marks(v, w, t, w.len(), m);
+        if comes(w, t, m + 1, w[m].start + 1, w[m].kind == 6, i, state) {
+            comes_mark(v, w, t, i, j, state, later, m + 1, w[m].start + 1, w[m].kind == 6);
+        }
+    }
+
+    #[uses(heads)]
+    proof fn head_more(v: &[Node], t: &[u8], i: usize, state: u8, n: usize)
+        requires heads(v, t, i, state, n), headed(v, t, n, i, state), n < v.len(),
+        ensures heads(v, t, i, state, n + 1),
+    {}
+
+    #[uses(heads)]
+    proof fn head_none(v: &[Node], t: &[u8], i: usize, state: u8)
+        ensures heads(v, t, i, state, 0),
+    {}
+
+    #[uses(added, comes, here, is_key, is_open, led_in, open_step, rest)]
+    proof fn head_open(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, m: usize)
+        requires chain(w, t, i, state), open_step(v, w, t, i, j, state, later), m < w.len(), headed(w, t, m, i, state),
+        ensures headed(v, t, m, j, later),
+    {
+        follows(w, t, i, state, m);
+        open_same(v, w, t, i, j, state, later);
+        same_marks(v, w, t, w.len(), m);
+        if comes(w, t, m + 1, w[m].start + 1, w[m].kind == 6, i, state) {
+            comes_open(v, w, t, i, j, state, later, m + 1, w[m].start + 1, w[m].kind == 6);
+        }
+    }
+
+    spec fn headed(v: &[Node], t: &[u8], m: usize, i: usize, state: u8) -> bool {
+        led_in(v, t, m, i, state)
+    }
+
+    spec fn heads(v: &[Node], t: &[u8], i: usize, state: u8, n: usize) -> bool {
+        forall|m: usize| m < n ==> #[trigger] headed(v, t, m, i, state)
+    }
+
+    proof fn heads_close(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, k: usize, n: usize)
+        requires chain(w, t, i, state), heads(w, t, i, state, w.len()), close_step(v, w, t, i, j, state, later, k), n <= v.len(), state == 1 || state == 3 ==> k + 1 == w.len(),
+        ensures heads(v, t, j, later, n),
+        decreases n,
+    {
+        if n == 0 {
+            head_none(v, t, j, later);
+        } else {
+            heads_close(v, w, t, i, j, state, later, k, n - 1);
+            head_at(w, t, i, state, w.len(), n - 1);
+            head_close(v, w, t, i, j, state, later, k, n - 1);
+            head_more(v, t, j, later, n - 1);
+        }
+    }
+
+    proof fn heads_leaf(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, n: usize)
+        requires chain(w, t, i, state), heads(w, t, i, state, w.len()), leaf_step(v, w, t, i, j, state, later), n <= v.len(),
+        ensures heads(v, t, j, later, n),
+        decreases n,
+    {
+        if n == 0 {
+            head_none(v, t, j, later);
+        } else {
+            leaf_same(v, w, t, i, j, state, later);
+            heads_leaf(v, w, t, i, j, state, later, n - 1);
+            if n - 1 < w.len() {
+                head_at(w, t, i, state, w.len(), n - 1);
+                head_leaf(v, w, t, i, j, state, later, n - 1);
+            } else {
+                own_leaf(v, w, t, i, j, state, later);
+            }
+            head_more(v, t, j, later, n - 1);
+        }
+    }
+
+    proof fn heads_mark(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, n: usize)
+        requires chain(w, t, i, state), heads(w, t, i, state, w.len()), mark_step(v, w, t, i, j, state, later), n <= v.len(),
+        ensures heads(v, t, j, later, n),
+        decreases n,
+    {
+        if n == 0 {
+            head_none(v, t, j, later);
+        } else {
+            heads_mark(v, w, t, i, j, state, later, n - 1);
+            head_at(w, t, i, state, w.len(), n - 1);
+            head_mark(v, w, t, i, j, state, later, n - 1);
+            head_more(v, t, j, later, n - 1);
+        }
+    }
+
+    proof fn heads_open(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, n: usize)
+        requires chain(w, t, i, state), heads(w, t, i, state, w.len()), open_step(v, w, t, i, j, state, later), n <= v.len(),
+        ensures heads(v, t, j, later, n),
+        decreases n,
+    {
+        if n == 0 {
+            head_none(v, t, j, later);
+        } else {
+            open_same(v, w, t, i, j, state, later);
+            heads_open(v, w, t, i, j, state, later, n - 1);
+            if n - 1 < w.len() {
+                head_at(w, t, i, state, w.len(), n - 1);
+                head_open(v, w, t, i, j, state, later, n - 1);
+            } else {
+                own_open(v, w, t, i, j, state, later);
+            }
+            head_more(v, t, j, later, n - 1);
+        }
+    }
+
+    #[summary("`holder` among the first `n` nodes")]
+    spec fn held(v: &[Node], p: usize, q: usize, n: usize) -> bool {
+        exists|m: usize| m < n && v[m].next == v[p].next && #[trigger] ends_with(v, m, q)
+    }
+
+    #[uses(held, holder)]
+    proof fn held_all(v: &[Node], p: usize, q: usize)
+        ensures holder(v, p, q) == held(v, p, q, p),
+    {}
+
+    #[uses(held)]
+    proof fn held_at(v: &[Node], p: usize, q: usize, n: usize, m: usize)
+        requires m < n, v[m].next == v[p].next, ends_with(v, m, q),
+        ensures held(v, p, q, n),
+    {}
+
+    proof fn held_closed(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, m: usize, p: usize, q: usize, n: usize)
+        requires close_step(v, w, t, i, j, state, later, m), p < w.len(), p != m, held(w, p, q, n), n <= p,
+        ensures held(v, p, q, n),
+        decreases n,
+    {
+        if n == 0 {
+            held_none(w, p, q);
+        } else {
+            end_closed(v, w, t, i, j, state, later, m, n - 1, q);
+            end_closed(v, w, t, i, j, state, later, m, p, q);
+            if w[n - 1].next == w[p].next && ends_with(w, n - 1, q) {
+                held_at(v, p, q, n, n - 1);
+            } else {
+                held_less(w, p, q, n - 1);
+                held_closed(v, w, t, i, j, state, later, m, p, q, n - 1);
+                held_more(v, p, q, n - 1);
+            }
+        }
+    }
+
+    proof fn held_kept(v: &[Node], w: &[Node], p: usize, q: usize, n: usize)
+        requires same_nodes(v, w, w.len()), p < w.len(), held(w, p, q, n), n <= p,
+        ensures held(v, p, q, n),
+        decreases n,
+    {
+        if n == 0 {
+            held_none(w, p, q);
+        } else {
+            end_kept(v, w, w.len(), n - 1, q);
+            end_kept(v, w, w.len(), p, q);
+            if w[n - 1].next == w[p].next && ends_with(w, n - 1, q) {
+                held_at(v, p, q, n, n - 1);
+            } else {
+                held_less(w, p, q, n - 1);
+                held_kept(v, w, p, q, n - 1);
+                held_more(v, p, q, n - 1);
+            }
+        }
+    }
+
+    #[uses(held)]
+    proof fn held_less(v: &[Node], p: usize, q: usize, n: usize)
+        requires n < v.len(), held(v, p, q, n + 1), !(v[n].next == v[p].next && ends_with(v, n, q)),
+        ensures held(v, p, q, n),
+    {}
+
+    #[uses(held)]
+    proof fn held_more(v: &[Node], p: usize, q: usize, n: usize)
+        requires n < v.len(), held(v, p, q, n),
+        ensures held(v, p, q, n + 1),
+    {}
+
+    #[uses(held)]
+    proof fn held_none(v: &[Node], p: usize, q: usize)
+        ensures !held(v, p, q, 0),
+    {}
+
+    spec fn here(v: &[Node], t: &[u8], p: usize) -> bool {
+        0 <= v[p].start && v[p].start < v[p].end && v[p].end <= t.len() && p < v[p].next && v[p].next <= v.len() && 0 <= v[p].kind && v[p].kind < 7
+    }
+
+    #[uses(all_but, close_step, here)]
+    proof fn here_closed(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, m: usize, p: usize)
+        requires close_step(v, w, t, i, j, state, later, m), p < w.len(), here(w, t, p),
+        ensures here(v, t, p),
+    {}
+
+    #[uses(here)]
+    proof fn here_kept(v: &[Node], w: &[Node], t: &[u8], p: usize)
+        requires here(w, t, p), v[p] == w[p], w.len() <= v.len(),
+        ensures here(v, t, p),
+    {}
 
     spec fn hex(b: u8) -> bool {
         48 <= b && b <= 57 || 97 <= b && b <= 102 || 65 <= b && b <= 70
@@ -488,14 +1231,36 @@ mod json {
         55296 <= u && u <= 56319
     }
 
+    #[summary("The bracket at `q` ends an array or object that holds node `p` last")]
+    spec fn holder(v: &[Node], p: usize, q: usize) -> bool {
+        exists|m: usize| m < p && v[m].next == v[p].next && #[trigger] ends_with(v, m, q)
+    }
+
+    proof fn holder_closed(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, m: usize, p: usize, q: usize)
+        requires close_step(v, w, t, i, j, state, later, m), p < w.len(), p != m, holder(w, p, q),
+        ensures holder(v, p, q),
+    {
+        held_all(w, p, q);
+        held_closed(v, w, t, i, j, state, later, m, p, q, p);
+        held_all(v, p, q);
+    }
+
+    proof fn holder_kept(v: &[Node], w: &[Node], p: usize, q: usize)
+        requires same_nodes(v, w, w.len()), p < w.len(), holder(w, p, q),
+        ensures holder(v, p, q),
+    {
+        held_all(w, p, q);
+        held_kept(v, w, p, q, p);
+        held_all(v, p, q);
+    }
+
     #[summary("What `s` is in a JSON string stands in `t` from `a`")]
     spec fn holds(t: &[u8], a: usize, s: &[u8]) -> bool {
         a + quote_at(s, s.len()) <= t.len() && (forall|k: usize| k < quote_at(s, s.len()) ==> t[a + k] == #[trigger] quote_byte(s, s.len(), k))
     }
 
-    #[summary("`t` is `u` with something in quotes after it")]
-    spec fn in_quotes(t: &[u8], u: &[u8]) -> bool {
-        begun(t, u) && t.len() >= u.len() + 2 && t[t.len() - 1] == 34
+    spec fn inner(v: &[Node], open: &[usize], kind: u8) -> bool {
+        open.len() > 0 && open[open.len() - 1] < v.len() && v[open[open.len() - 1]].kind == kind
     }
 
     #[summary("RFC 8259 §6 `int`: where `0` or the digits not led by `0` at `j` end, 0 when there is none")]
@@ -531,13 +1296,23 @@ mod json {
 
     #[summary("Whether `t` is one JSON text")]
     #[effects(alloc)]
-    fn is_json(t: &[u8]) -> bool
+    fn is_json(t: &[u8]) -> (r: bool)
         requires short(t),
+        ensures r == given(&parse(t)),
     {
         match parse(t) {
             None => false,
             Some(d) => true,
         }
+    }
+
+    #[summary("`n` is a key: a string with a colon after it")]
+    spec fn is_key(v: &[Node], t: &[u8], p: usize) -> bool {
+        v[p].kind == 4 && after_it(v, t, p) == 58
+    }
+
+    spec fn is_open(v: &[Node], p: usize) -> bool {
+        v[p].kind >= 5 && v[p].end == v[p].start + 1
     }
 
     spec fn is_read(v: &[u8], t: &[u8], a: usize, b: usize) -> bool {
@@ -546,6 +1321,39 @@ mod json {
 
     spec fn is_u(t: &[u8], j: usize, b: usize) -> bool {
         is_esc(t, j, b) && t[j + 1] == 117
+    }
+
+    #[summary("Node `p` is the value of a key, which is a scalar and so the node before it")]
+    spec fn is_value(v: &[Node], t: &[u8], p: usize) -> bool {
+        p > 0 && is_key(v, t, p - 1)
+    }
+
+    #[uses(same_open)]
+    proof fn itself(open: &[usize])
+        ensures same_open(open, open, open.len()),
+    {}
+
+    #[summary("What stands after node `p` in the finished text: a colon and its value, a comma and the next one, or the bracket that ends what holds it")]
+    spec fn joined(v: &[Node], t: &[u8], p: usize) -> bool {
+        is_key(v, t, p) && v[p].next == p + 1 && stands_at(v, t, p + 1, past_ws(t, v[p].end) + 1, false) || after_it(v, t, p) == 44 && stands_at(v, t, v[p].next, past_ws(t, v[p].end) + 1, is_value(v, t, p)) || (after_it(v, t, p) == 93 || after_it(v, t, p) == 125) && holder(v, p, past_ws(t, v[p].end))
+    }
+
+    #[uses(followed, joined, rest)]
+    proof fn joined_last(v: &[Node], t: &[u8], open: &[usize], p: usize)
+        requires good(v, t, open, t.len(), 5), open.len() == 0, p < v.len(), p > 0,
+        ensures joined(v, t, p),
+    {
+        good_parts(v, t, open, t.len(), 5);
+        follows(v, t, t.len(), 5, p);
+        none_open(v, t, open, p);
+        root_last(v, t, open, p);
+        ws_on(t, v[p].end);
+        if comes(v, t, p + 1, rest(t, v[p].end) + 1, false, t.len(), 5) {
+            comes_last(v, t, p + 1, rest(t, v[p].end) + 1, false);
+        }
+        if comes(v, t, v[p].next, rest(t, v[p].end) + 1, is_value(v, t, p), t.len(), 5) {
+            comes_last(v, t, v[p].next, rest(t, v[p].end) + 1, is_value(v, t, p));
+        }
     }
 
     #[summary("`t` begins with `u`")]
@@ -558,12 +1366,71 @@ mod json {
         (b == 110 ==> r == 0) && (b == 102 ==> r == 1) && (b == 116 ==> r == 2) && (b == 34 ==> r == 4) && (b != 110 && b != 102 && b != 116 && b != 34 ==> r == 3)
     }
 
+    #[summary("A colon is due only after the last node")]
+    spec fn last_key(w: &[Node], t: &[u8], i: usize, state: u8) -> bool {
+        forall|p: usize| p < w.len() && state == 4 && !is_open(w, p) && #[trigger] rest(t, w[p].end) == i ==> p + 1 == w.len()
+    }
+
+    #[uses(pushed)]
+    proof fn last_pushed(x: &[usize], y: &[usize], n: usize)
+        requires pushed(x, y, n),
+        ensures x[y.len()] == n,
+    {}
+
     #[summary("The state holds at a later byte")]
     #[uses(nodes_in, opens)]
     proof fn later(v: &[Node], open: &[usize], i: usize, j: usize)
         requires moved_pre(v, open, i, j),
         ensures tape(v, open, j),
     {}
+
+    spec fn leaf(t: &[u8], kind: u8, start: usize, end: usize) -> bool {
+        kind < 5 && start < t.len() && start < end && end <= t.len() && kind_led(kind, t[start]) && end == scalar_to(t, start)
+    }
+
+    #[uses(leaf)]
+    proof fn leaf_of(t: &[u8], kind: u8, i: usize, e: usize)
+        requires at(t, i), i < e, e <= t.len(), kind_led(kind, t[i]), e == scalar_to(t, i),
+        ensures leaf(t, kind, i, e),
+    {}
+
+    #[uses(added, leaf_step)]
+    proof fn leaf_same(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8)
+        requires leaf_step(v, w, t, i, j, state, later),
+        ensures same_nodes(v, w, w.len()), v.len() == w.len() + 1, i < j, state < 4,
+    {}
+
+    spec fn leaf_step(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8) -> bool {
+        added(v, w, i) && here(v, t, w.len()) && v[w.len()].kind < 5 && v[w.len()].end <= j && i < j && rest(t, v[w.len()].end) == j && (state < 2 && later == 5 || 2 <= state && state < 4 && later == 4 && v[w.len()].kind == 4)
+    }
+
+    spec fn led(t: &[u8], kind: u8, i: usize) -> bool {
+        i < t.len() && (kind == 5 && t[i] == 91 || kind == 6 && t[i] == 123)
+    }
+
+    #[summary("What the state says of the innermost open array or object")]
+    spec fn led_by(v: &[Node], t: &[u8], open: &[usize], i: usize, state: u8) -> bool {
+        if open.len() == 0 {
+            v.len() == 0 && state == 0 && i == past_ws(t, 0) || v.len() > 0 && state == 5
+        } else {
+            v.len() > 0 && (state == 0 && is_key(v, t, v.len() - 1) == (v[top(open)].kind == 6) || state == 1 && top(open) + 1 == v.len() && v[top(open)].kind == 5 || state == 3 && top(open) + 1 == v.len() && v[top(open)].kind == 6 || state == 2 && v[top(open)].kind == 6 || state == 4 && v[top(open)].kind == 6 && v[v.len() - 1].kind == 4 && rest(t, v[v.len() - 1].end) == i || state == 5)
+        }
+    }
+
+    #[summary("What stands first in an array or object `m`")]
+    spec fn led_in(v: &[Node], t: &[u8], m: usize, i: usize, state: u8) -> bool {
+        v[m].kind < 5 || (if is_open(v, m) && m + 1 == v.len() { i == past_ws(t, v[m].start + 1) && state == (if v[m].kind == 6 { 3 } else { 1 }) } else if !is_open(v, m) && v[m].next == m + 1 { v[m].end == past_ws(t, v[m].start + 1) + 1 } else { comes(v, t, m + 1, v[m].start + 1, v[m].kind == 6, i, state) && m + 1 < v.len() })
+    }
+
+    #[uses(added, leaf_step, led_by, level, levels, same_nodes, top)]
+    proof fn led_leaf(v: &[Node], w: &[Node], t: &[u8], open: &[usize], i: usize, j: usize, state: u8, later: u8)
+        requires levels(w, t, open, open.len()), led_by(w, t, open, i, state), leaf_step(v, w, t, i, j, state, later),
+        ensures led_by(v, t, open, j, later),
+    {
+        if open.len() > 0 {
+            assert(level(w, t, open, open.len() - 1));
+        }
+    }
 
     #[summary("RFC 8259 §7: the byte the escape letter `e` stands for")]
     spec fn letter(e: u8) -> u8 {
@@ -582,12 +1449,111 @@ mod json {
         }
     }
 
+    spec fn level(v: &[Node], t: &[u8], open: &[usize], d: usize) -> bool {
+        0 <= open[d] && open[d] < v.len() && is_open(v, open[d]) && (if d == 0 { open[d] == 0 } else { 0 <= open[d - 1] && open[d - 1] < v.len() && is_value(v, t, open[d]) == (v[open[d - 1]].kind == 6) })
+    }
+
+    #[uses(level, popped, same_open, top)]
+    proof fn level_close(v: &[Node], w: &[Node], t: &[u8], x: &[usize], y: &[usize], i: usize, j: usize, state: u8, later: u8, d: usize)
+        requires close_step(v, w, t, i, j, state, later, top(y)), popped(x, y), rising(y), levels(w, t, y, y.len()), d < x.len(),
+        ensures level(v, t, x, d),
+    {
+        level_of(w, t, y, y.len(), d);
+        below(y, d, y.len() - 1);
+        close_marks(v, w, t, i, j, state, later, top(y), y[d]);
+        if d > 0 {
+            below(y, d - 1, y.len() - 1);
+            close_marks(v, w, t, i, j, state, later, top(y), y[d - 1]);
+        }
+    }
+
+    #[uses(same_nodes)]
+    proof fn level_kept(v: &[Node], w: &[Node], t: &[u8], x: &[usize], y: &[usize], d: usize)
+        requires level(w, t, y, d), same_nodes(v, w, w.len()), d < x.len(), d < y.len(), x[d] == y[d], d > 0 ==> x[d - 1] == y[d - 1],
+        ensures level(v, t, x, d),
+    {
+        same_marks(v, w, t, w.len(), y[d]);
+    }
+
+    #[uses(levels)]
+    proof fn level_more(v: &[Node], t: &[u8], open: &[usize], n: usize)
+        requires levels(v, t, open, n), level(v, t, open, n), n < open.len(),
+        ensures levels(v, t, open, n + 1),
+    {}
+
+    #[uses(levels)]
+    proof fn level_none(v: &[Node], t: &[u8], open: &[usize])
+        ensures levels(v, t, open, 0),
+    {}
+
+    #[uses(levels)]
+    proof fn level_of(v: &[Node], t: &[u8], open: &[usize], n: usize, d: usize)
+        requires levels(v, t, open, n), d < n,
+        ensures level(v, t, open, d),
+    {}
+
+    #[uses(added, after_it, here, is_key, is_open, is_value, led_by, level, levels, open_step, pushed, top)]
+    proof fn level_open(v: &[Node], w: &[Node], t: &[u8], x: &[usize], y: &[usize], i: usize, j: usize, state: u8, later: u8)
+        requires open_step(v, w, t, i, j, state, later), pushed(x, y, w.len()), levels(w, t, y, y.len()), led_by(w, t, y, i, state),
+        ensures level(v, t, x, y.len()),
+    {
+        open_same(v, w, t, i, j, state, later);
+        if y.len() > 0 {
+            level_of(w, t, y, y.len(), y.len() - 1);
+            same_marks(v, w, t, w.len(), w.len() - 1);
+        }
+    }
+
+    spec fn levels(v: &[Node], t: &[u8], open: &[usize], n: usize) -> bool {
+        forall|d: usize| d < n ==> #[trigger] level(v, t, open, d)
+    }
+
+    proof fn levels_close(v: &[Node], w: &[Node], t: &[u8], x: &[usize], y: &[usize], i: usize, j: usize, state: u8, later: u8, n: usize)
+        requires close_step(v, w, t, i, j, state, later, top(y)), popped(x, y), rising(y), levels(w, t, y, y.len()), n <= x.len(),
+        ensures levels(v, t, x, n),
+        decreases n,
+    {
+        if n == 0 {
+            level_none(v, t, x);
+        } else {
+            levels_close(v, w, t, x, y, i, j, state, later, n - 1);
+            level_close(v, w, t, x, y, i, j, state, later, n - 1);
+            level_more(v, t, x, n - 1);
+        }
+    }
+
+    #[uses(same_open)]
+    proof fn levels_kept(v: &[Node], w: &[Node], t: &[u8], x: &[usize], y: &[usize], n: usize)
+        requires levels(w, t, y, y.len()), same_nodes(v, w, w.len()), n <= x.len(), n <= y.len(), same_open(x, y, n),
+        ensures levels(v, t, x, n),
+        decreases n,
+    {
+        if n == 0 {
+            level_none(v, t, x);
+        } else {
+            levels_kept(v, w, t, x, y, n - 1);
+            level_of(w, t, y, y.len(), n - 1);
+            level_kept(v, w, t, x, y, n - 1);
+            level_more(v, t, x, n - 1);
+        }
+    }
+
+    #[uses(level, levels, lies_below)]
+    proof fn lie_below(w: &[Node], t: &[u8], y: &[usize])
+        requires levels(w, t, y, y.len()),
+        ensures lies_below(y, w.len()),
+    {}
+
+    spec fn lies_below(y: &[usize], n: usize) -> bool {
+        forall|d: usize| d < y.len() ==> #[trigger] y[d] < n
+    }
+
     #[summary("The end of the literal `true`, `false` or `null` at `i`")]
     #[effects(pure)]
     #[uses(literal_to)]
     fn literal_end(t: &[u8], i: usize) -> (r: Option<usize>)
         requires at(t, i),
-        ensures ended(t, i, r), ends_at(r, literal_to(t, i)),
+        ensures ended(t, i, r), stop(r) == literal_to(t, i),
     {
         if t[i] == b't' && i + 3 < t.len() && t[i + 1] == b'r' && t[i + 2] == b'u' && t[i + 3] == b'e' {
             return Some(i + 4);
@@ -626,6 +1592,37 @@ mod json {
         }
     }
 
+    #[uses(mark_step)]
+    proof fn mark_same(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8)
+        requires mark_step(v, w, t, i, j, state, later),
+        ensures same_nodes(v, w, w.len()), v.len() == w.len(), i < j, i < t.len(), state == 5 && t[i] == 44 && (later == 0 || later == 2) || state == 4 && t[i] == 58 && later == 0,
+    {}
+
+    #[summary("A comma (`later` 0 in an array, 2 in an object) or a colon at `i`, after which the next value or key is due")]
+    spec fn mark_step(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8) -> bool {
+        same_nodes(v, w, w.len()) && v.len() == w.len() && i < t.len() && i < j && rest(t, i + 1) == j && (state == 5 && t[i] == 44 && (later == 0 || later == 2) || state == 4 && t[i] == 58 && later == 0)
+    }
+
+    #[uses(after_it, close_step, ends_with, followed, here, holder, is_open, rest)]
+    proof fn met_close(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, m: usize, p: usize)
+        requires chain(w, t, i, state), close_step(v, w, t, i, j, state, later, m), p < w.len(), p != m, rest(t, w[p].end) == i, !is_open(w, p), within(w, t, i, m),
+        ensures followed(v, t, p, j, later),
+    {
+        follows(w, t, i, state, p);
+        close_marks(v, w, t, i, j, state, later, m, p);
+        assert(v[p].next == v[m].next && ends_with(v, m, i));
+    }
+
+    #[uses(after_it, comes, due, followed, here, is_key, last_key, mark_step, rest)]
+    proof fn met_mark(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, p: usize)
+        requires chain(w, t, i, state), mark_step(v, w, t, i, j, state, later), p < w.len(), rest(t, w[p].end) == i, !is_open(w, p), due(w, t, i, state, later == 2), last_key(w, t, i, state),
+        ensures followed(v, t, p, j, later),
+    {
+        follows(w, t, i, state, p);
+        mark_same(v, w, t, i, j, state, later);
+        same_marks(v, w, t, w.len(), p);
+    }
+
     spec fn moved_on(t: &[u8], i: usize, r: usize) -> bool {
         i <= r && r <= t.len()
     }
@@ -639,6 +1636,39 @@ mod json {
         r == (d.nodes[i].kind == 4 && d.nodes[i].start + 2 + k.len() == d.nodes[i].end && (forall|m: usize| m < k.len() ==> t[d.nodes[i].start + 1 + m] == #[trigger] k.as_bytes()[m]))
     }
 
+    #[uses(close_step, followed, is_open, rest)]
+    proof fn new_close(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, m: usize)
+        requires close_step(v, w, t, i, j, state, later, m),
+        ensures followed(v, t, m, j, later),
+    {}
+
+    #[uses(added, followed, leaf_step, rest)]
+    proof fn new_leaf(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8)
+        requires leaf_step(v, w, t, i, j, state, later),
+        ensures followed(v, t, w.len(), j, later), here(v, t, w.len()),
+    {}
+
+    #[uses(added, followed, is_open, open_step)]
+    proof fn new_open(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8)
+        requires open_step(v, w, t, i, j, state, later),
+        ensures followed(v, t, w.len(), j, later), here(v, t, w.len()),
+    {}
+
+    #[uses(led_by)]
+    proof fn new_top(w: &[Node], t: &[u8], y: &[usize], i: usize, state: u8)
+        requires led_by(w, t, y, i, state), y.len() > 0, state == 1 || state == 3,
+        ensures top(y) + 1 == w.len(),
+    {}
+
+    #[uses(after_it, comes, followed, here, is_key, is_open, rest)]
+    proof fn no_key(w: &[Node], t: &[u8], i: usize, p: usize)
+        requires chain(w, t, i, 5), p + 1 == w.len(), i < t.len(), t[i] == 44,
+        ensures !is_key(w, t, p),
+    {
+        follows(w, t, i, 5, p);
+        ws_on(t, w[p].end);
+    }
+
     spec fn node_count(d: &Doc, r: usize) -> bool {
         r == d.nodes.len()
     }
@@ -647,9 +1677,32 @@ mod json {
         i < d.nodes.len()
     }
 
+    spec fn node_says(t: &[u8], n: Node) -> bool {
+        n.start < t.len() && n.end <= t.len() && (if n.kind < 5 { leaf(t, n.kind, n.start, n.end) } else { led(t, n.kind, n.start) && (n.end == n.start + 1 || n.start < n.end && t[n.end - 1] == shut(n.kind)) })
+    }
+
     #[summary("Every node lies in the first `len` bytes and its `next` is after it")]
     spec fn nodes_in(v: &[Node], n: usize, len: usize) -> bool {
         n == v.len() && (forall|k: usize| k < v.len() ==> #[trigger] v[k].start < v[k].end && v[k].end <= len && k < v[k].next && v[k].next <= n)
+    }
+
+    #[uses(covered, good, on, stack)]
+    proof fn none_open(v: &[Node], t: &[u8], open: &[usize], p: usize)
+        requires good(v, t, open, t.len(), 5), open.len() == 0, p < v.len(),
+        ensures !is_open(v, p),
+    {}
+
+    #[uses(chain_to)]
+    proof fn none_yet(v: &[Node], t: &[u8], i: usize, state: u8)
+        ensures chain_to(v, t, i, state, 0),
+    {}
+
+    #[uses(followed, rest)]
+    proof fn not_late(w: &[Node], t: &[u8], i: usize, state: u8, p: usize)
+        requires chain(w, t, i, state), p < w.len(), !is_open(w, p),
+        ensures rest(t, w[p].end) <= i,
+    {
+        follows(w, t, i, state, p);
     }
 
     #[summary("The end of the number at `i` (RFC 8259 §6: `-`, then `0` or digits not led by `0`, then `.` and digits, then `e` or `E`, a sign and digits), none when there is none")]
@@ -657,7 +1710,7 @@ mod json {
     #[uses(digit, exp_to, frac_to, int_to, number_to, past_int, some_digits)]
     fn number_end(t: &[u8], i: usize) -> (r: Option<usize>)
         requires at(t, i),
-        ensures ended(t, i, r), ends_at(r, number_to(t, i)),
+        ensures ended(t, i, r), stop(r) == number_to(t, i),
     {
         let mut j: usize = i;
         if t[j] == b'-' {
@@ -671,12 +1724,18 @@ mod json {
         } else {
             j = digits(t, j + 1);
         }
+        proof {
+            assert(number_to(t, i) == past_int(t, j) && 0 < j);
+        }
         if j < t.len() && t[j] == b'.' {
             let f: usize = digits(t, j + 1);
             if f == j + 1 {
                 return None;
             }
             j = f;
+        }
+        proof {
+            assert(number_to(t, i) == exp_to(t, j) && 0 < j);
         }
         if j < t.len() && (t[j] == b'e' || t[j] == b'E') {
             let mut k: usize = j + 1;
@@ -705,34 +1764,181 @@ mod json {
         d.len == t.len()
     }
 
+    #[uses(close_step, followed, here)]
+    proof fn old_close(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, m: usize, p: usize)
+        requires chain(w, t, i, state), close_step(v, w, t, i, j, state, later, m), p < w.len(), within(w, t, i, m), p != m,
+        ensures followed(v, t, p, j, later), here(v, t, p),
+    {
+        follows(w, t, i, state, p);
+        close_marks(v, w, t, i, j, state, later, m, p);
+        here_closed(v, w, t, i, j, state, later, m, p);
+        ws_on(t, w[p].end);
+        if !is_open(w, p) {
+            if rest(t, w[p].end) < i {
+                if comes(w, t, p + 1, rest(t, w[p].end) + 1, false, i, state) {
+                    comes_close(v, w, t, i, j, state, later, m, p + 1, rest(t, w[p].end) + 1, false);
+                }
+                if comes(w, t, w[p].next, rest(t, w[p].end) + 1, is_value(w, t, p), i, state) {
+                    comes_close(v, w, t, i, j, state, later, m, w[p].next, rest(t, w[p].end) + 1, is_value(w, t, p));
+                }
+                if holder(w, p, rest(t, w[p].end)) {
+                    holder_closed(v, w, t, i, j, state, later, m, p, rest(t, w[p].end));
+                }
+            }
+            if rest(t, w[p].end) == i {
+                met_close(v, w, t, i, j, state, later, m, p);
+            }
+        }
+    }
+
+    #[uses(followed, here)]
+    proof fn old_leaf(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, p: usize)
+        requires chain(w, t, i, state), leaf_step(v, w, t, i, j, state, later), p < w.len(),
+        ensures followed(v, t, p, j, later), here(v, t, p),
+    {
+        follows(w, t, i, state, p);
+        leaf_same(v, w, t, i, j, state, later);
+        same_marks(v, w, t, w.len(), p);
+        here_kept(v, w, t, p);
+        ws_on(t, w[p].end);
+        if !is_open(w, p) {
+            if rest(t, w[p].end) < i {
+                if comes(w, t, p + 1, rest(t, w[p].end) + 1, false, i, state) {
+                    comes_leaf(v, w, t, i, j, state, later, p + 1, rest(t, w[p].end) + 1, false);
+                }
+                if comes(w, t, w[p].next, rest(t, w[p].end) + 1, is_value(w, t, p), i, state) {
+                    comes_leaf(v, w, t, i, j, state, later, w[p].next, rest(t, w[p].end) + 1, is_value(w, t, p));
+                }
+                if holder(w, p, rest(t, w[p].end)) {
+                    holder_kept(v, w, p, rest(t, w[p].end));
+                }
+            }
+        }
+    }
+
+    #[uses(followed, here, mark_step)]
+    proof fn old_mark(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, p: usize)
+        requires chain(w, t, i, state), mark_step(v, w, t, i, j, state, later), p < w.len(), due(w, t, i, state, later == 2), last_key(w, t, i, state),
+        ensures followed(v, t, p, j, later), here(v, t, p),
+    {
+        follows(w, t, i, state, p);
+        mark_same(v, w, t, i, j, state, later);
+        same_marks(v, w, t, w.len(), p);
+        here_kept(v, w, t, p);
+        ws_on(t, w[p].end);
+        if !is_open(w, p) {
+            if rest(t, w[p].end) < i {
+                if comes(w, t, p + 1, rest(t, w[p].end) + 1, false, i, state) {
+                    comes_mark(v, w, t, i, j, state, later, p + 1, rest(t, w[p].end) + 1, false);
+                }
+                if comes(w, t, w[p].next, rest(t, w[p].end) + 1, is_value(w, t, p), i, state) {
+                    comes_mark(v, w, t, i, j, state, later, w[p].next, rest(t, w[p].end) + 1, is_value(w, t, p));
+                }
+                if holder(w, p, rest(t, w[p].end)) {
+                    holder_kept(v, w, p, rest(t, w[p].end));
+                }
+            }
+            if rest(t, w[p].end) == i {
+                met_mark(v, w, t, i, j, state, later, p);
+            }
+        }
+    }
+
+    #[uses(followed, here, open_step)]
+    proof fn old_open(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8, p: usize)
+        requires chain(w, t, i, state), open_step(v, w, t, i, j, state, later), p < w.len(),
+        ensures followed(v, t, p, j, later), here(v, t, p),
+    {
+        follows(w, t, i, state, p);
+        open_same(v, w, t, i, j, state, later);
+        same_marks(v, w, t, w.len(), p);
+        here_kept(v, w, t, p);
+        ws_on(t, w[p].end);
+        if !is_open(w, p) {
+            if rest(t, w[p].end) < i {
+                if comes(w, t, p + 1, rest(t, w[p].end) + 1, false, i, state) {
+                    comes_open(v, w, t, i, j, state, later, p + 1, rest(t, w[p].end) + 1, false);
+                }
+                if comes(w, t, w[p].next, rest(t, w[p].end) + 1, is_value(w, t, p), i, state) {
+                    comes_open(v, w, t, i, j, state, later, w[p].next, rest(t, w[p].end) + 1, is_value(w, t, p));
+                }
+                if holder(w, p, rest(t, w[p].end)) {
+                    holder_kept(v, w, p, rest(t, w[p].end));
+                }
+            }
+        }
+    }
+
+    spec fn on(open: &[usize], k: usize) -> bool {
+        exists|d: usize| d < open.len() && #[trigger] open[d] == k
+    }
+
+    #[uses(on)]
+    proof fn on_last(x: &[usize])
+        requires x.len() > 0,
+        ensures on(x, x[x.len() - 1]),
+    {}
+
+    #[uses(on, popped, same_open, top)]
+    proof fn on_less(x: &[usize], y: &[usize], k: usize)
+        requires on(y, k), popped(x, y), k != top(y),
+        ensures on(x, k),
+    {
+        assert(forall|d: usize| d < x.len() ==> #[trigger] y[d] == x[d]);
+    }
+
+    #[uses(on, same_open)]
+    proof fn on_more(x: &[usize], y: &[usize], k: usize)
+        requires on(y, k), same_open(x, y, y.len()), y.len() <= x.len(),
+        ensures on(x, k),
+    {}
+
     spec fn one_more(out: &str, before: &str) -> bool {
         out.len() == before.len() + 1
     }
 
-    spec fn one_node_more(v: &[Node], w: &[Node]) -> bool {
-        v.len() == w.len() + 1
-    }
-
-    spec fn one_room(out: &str) -> bool {
-        out.len() + 1 < 9223372036854775807
-    }
-
     #[summary("Opens an array (`kind` 5) or object (6) at the bracket at `i`; the state holds at `j`")]
     #[effects(alloc)]
-    #[uses(nodes_in, opens)]
-    fn open_at(v: &mut Vec<Node>, open: &mut Vec<usize>, kind: u8, i: usize, j: usize) -> ()
-        requires moved_pre(v.as_slice(), open.as_slice(), i, j),
-        ensures tape(v.as_slice(), open.as_slice(), j),
+    #[uses(added, here, node_says, nodes_in, open_step, opens, pushed, rest)]
+    fn open_at(t: &[u8], v: &mut Vec<Node>, open: &mut Vec<usize>, state: u8, kind: u8, i: usize, j: usize) -> ()
+        requires moved_pre(v.as_slice(), open.as_slice(), i, j), spelt(v.as_slice(), t), led(t, kind, i), good(v.as_slice(), t, open.as_slice(), i, state), state < 2, j == past_ws(t, i + 1),
+        ensures tape(v.as_slice(), open.as_slice(), j), spelt(v.as_slice(), t), good(v.as_slice(), t, open.as_slice(), j, if kind == 5 { 1 } else { 3 }),
     {
         let k: usize = v.len();
         v.push(Node { kind: kind, start: i, end: i + 1, next: k + 1 });
         open.push(k);
+        proof {
+            good_open(v.as_slice(), old(v).as_slice(), t, open.as_slice(), old(open).as_slice(), i, j, state, if kind == 5 { 1 } else { 3 });
+        }
+    }
+
+    #[uses(added, open_step)]
+    proof fn open_same(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8)
+        requires open_step(v, w, t, i, j, state, later),
+        ensures same_nodes(v, w, w.len()), v.len() == w.len() + 1, i < j, state < 4,
+    {}
+
+    #[summary("An array or object starts at `i`")]
+    spec fn open_step(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8) -> bool {
+        added(v, w, i) && here(v, t, w.len()) && v[w.len()].end == i + 1 && i < j && rest(t, i + 1) == j && state < 2 && (v[w.len()].kind == 5 && later == 1 || v[w.len()].kind == 6 && later == 3)
     }
 
     #[summary("The open arrays and objects are nodes")]
     spec fn opens(open: &[usize], n: usize) -> bool {
         forall|k: usize| k < open.len() ==> #[trigger] open[k] < n
     }
+
+    #[uses(added, is_open, leaf_step, led_in, rest)]
+    proof fn own_leaf(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8)
+        requires leaf_step(v, w, t, i, j, state, later),
+        ensures headed(v, t, w.len(), j, later),
+    {}
+
+    #[uses(added, is_open, led_in, open_step, rest)]
+    proof fn own_open(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8)
+        requires open_step(v, w, t, i, j, state, later),
+        ensures headed(v, t, w.len(), j, later),
+    {}
 
     #[summary("The nodes of `t` when it is one JSON text (RFC 8259 §2: a value between whitespace), none when it is not. The open arrays and objects are a stack, so the depth is not the machine's. The state (`tape`) is kept by the helpers `add`, `open_at`, `close`, `later` and `first`, so this function's queries do not see its quantifiers. The loop's `state`: 0 a value is due, 1 a value or `]` (just after `[`), 2 a key is due, 3 a key or `}` (just after `{`), 4 `:` is due, 5 a value has ended")]
     #[effects(alloc)]
@@ -746,48 +1952,51 @@ mod json {
         let mut i: usize = skip_ws(t, 0);
         proof {
             first(nodes.as_slice(), open.as_slice(), i);
+            good_start(nodes.as_slice(), t, open.as_slice(), i);
         }
         while i < t.len()
-            invariant i <= t.len(), tape(nodes.as_slice(), open.as_slice(), i),
+            invariant i <= t.len(), tape(nodes.as_slice(), open.as_slice(), i), spelt(nodes.as_slice(), t), good(nodes.as_slice(), t, open.as_slice(), i, state), state < 6,
             decreases t.len() - i,
         {
             let b: u8 = t[i];
             if state == 0 || state == 1 {
                 if state == 1 && b == b']' {
-                    let j1: usize = skip_ws(t, i + 1);
-                    if !close(&mut nodes, &mut open, i, j1) {
-                        return None;
+                    proof {
+                        good_shuts(nodes.as_slice(), t, open.as_slice(), i, state);
                     }
+                    let j1: usize = skip_ws(t, i + 1);
+                    close(t, &mut nodes, &mut open, state, i, j1);
                     state = 5;
                     i = j1;
                 } else if b == b'[' || b == b'{' {
                     let j2: usize = skip_ws(t, i + 1);
                     if b == b'[' {
-                        open_at(&mut nodes, &mut open, 5, i, j2);
+                        open_at(t, &mut nodes, &mut open, state, 5, i, j2);
                         state = 1;
                     } else {
-                        open_at(&mut nodes, &mut open, 6, i, j2);
+                        open_at(t, &mut nodes, &mut open, state, 6, i, j2);
                         state = 3;
                     }
                     i = j2;
                 } else {
                     match scalar_end(t, i) {
                         None => { return None; },
-                        Some(e) => { let j3: usize = skip_ws(t, e); add(&mut nodes, open.as_slice(), scalar_kind(t[i]), i, e, j3); state = 5; i = j3; },
+                        Some(e) => { let kind: u8 = scalar_kind(b); proof { leaf_of(t, kind, i, e); } let j3: usize = skip_ws(t, e); add(t, &mut nodes, open.as_slice(), state, kind, i, e, j3); state = 5; i = j3; },
                     }
                 }
             } else if state == 2 || state == 3 {
                 if state == 3 && b == b'}' {
-                    let j4: usize = skip_ws(t, i + 1);
-                    if !close(&mut nodes, &mut open, i, j4) {
-                        return None;
+                    proof {
+                        good_shuts(nodes.as_slice(), t, open.as_slice(), i, state);
                     }
+                    let j4: usize = skip_ws(t, i + 1);
+                    close(t, &mut nodes, &mut open, state, i, j4);
                     state = 5;
                     i = j4;
                 } else if b == b'"' {
                     match string_end(t, i) {
                         None => { return None; },
-                        Some(f) => { let j5: usize = skip_ws(t, f); add(&mut nodes, open.as_slice(), 4, i, f, j5); state = 4; i = j5; },
+                        Some(f) => { proof { string_leaf(t, i, f); } let j5: usize = skip_ws(t, f); add(t, &mut nodes, open.as_slice(), state, 4, i, f, j5); state = 4; i = j5; },
                     }
                 } else {
                     return None;
@@ -799,6 +2008,7 @@ mod json {
                 let j6: usize = skip_ws(t, i + 1);
                 proof {
                     later(nodes.as_slice(), open.as_slice(), i, j6);
+                    good_colon(nodes.as_slice(), t, open.as_slice(), i, j6);
                 }
                 state = 0;
                 i = j6;
@@ -811,6 +2021,7 @@ mod json {
                 if b == b',' {
                     proof {
                         later(nodes.as_slice(), open.as_slice(), i, j7);
+                        good_comma(nodes.as_slice(), t, open.as_slice(), i, j7, top);
                     }
                     state = if top == 5 {
                         0
@@ -819,9 +2030,7 @@ mod json {
                     };
                     i = j7;
                 } else if b == b']' && top == 5 || b == b'}' && top == 6 {
-                    if !close(&mut nodes, &mut open, i, j7) {
-                        return None;
-                    }
+                    close(t, &mut nodes, &mut open, state, i, j7);
                     i = j7;
                 } else {
                     return None;
@@ -829,7 +2038,7 @@ mod json {
             }
         }
         if state == 5 && open.len() == 0 && nodes.len() > 0 {
-            return Some(done(nodes, open.as_slice(), t.len()));
+            return Some(done(t, nodes, open.as_slice(), t.len()));
         }
         None
     }
@@ -837,8 +2046,16 @@ mod json {
     spec fn parsed(r: &Option<Doc>, t: &[u8]) -> bool {
         match r {
             None => true,
-            Some(d) => d.len == t.len(),
+            Some(d) => d.len == t.len() && derives(d.nodes.as_slice(), t),
         }
+    }
+
+    #[uses(followed, here, is_open)]
+    proof fn passed(w: &[Node], t: &[u8], i: usize, state: u8, c: usize)
+        requires chain(w, t, i, state), c < w.len(), w[c].kind < 5, state < 4,
+        ensures rest(t, w[c].end) < i,
+    {
+        follows(w, t, i, state, c);
     }
 
     spec fn past_int(t: &[u8], j: usize) -> usize {
@@ -848,6 +2065,17 @@ mod json {
             0
         } else {
             exp_to(t, frac_to(t, j))
+        }
+    }
+
+    #[summary("The first position from `i` that is not white space")]
+    spec fn past_ws(t: &[u8], i: usize) -> usize
+        decreases t.len() - i,
+    {
+        if i < t.len() && ws(t[i]) {
+            past_ws(t, i + 1)
+        } else {
+            i
         }
     }
 
@@ -868,6 +2096,10 @@ mod json {
         } else {
             unit(t, j)
         }
+    }
+
+    spec fn popped(x: &[usize], y: &[usize]) -> bool {
+        x.len() + 1 == y.len() && same_open(x, y, x.len())
     }
 
     #[summary("Adds what `b` is in a JSON string, a byte that does not stand for itself there: `\\\"`, `\\\\`, `\\b`, `\\f`, `\\n`, `\\r`, `\\t` or `\\u00xx`")]
@@ -1002,6 +2234,16 @@ mod json {
         }
     }
 
+    spec fn pushed(x: &[usize], y: &[usize], n: usize) -> bool {
+        x.len() == y.len() + 1 && x[y.len()] == n && (forall|d: usize| d < y.len() ==> #[trigger] x[d] == y[d])
+    }
+
+    #[uses(pushed, same_open)]
+    proof fn pushed_same(x: &[usize], y: &[usize], n: usize)
+        requires pushed(x, y, n),
+        ensures same_open(x, y, y.len()), x.len() == y.len() + 1,
+    {}
+
     #[summary("How many bytes the first `i` bytes of `s` take in a JSON string")]
     spec fn quote_at(s: &[u8], i: usize) -> usize
         decreases i,
@@ -1098,13 +2340,236 @@ mod json {
         back_from(t, l + 1, s, 0, l + 1, t.len() - 1);
     }
 
-    spec fn room4(v: &[u8]) -> bool {
-        v.len() + 4 < 4611686018427387904
+    #[summary("`past_ws`, for a contract to name")]
+    spec fn rest(t: &[u8], i: usize) -> usize {
+        past_ws(t, i)
     }
+
+    #[uses(all_but, close_step, is_open, led_by, level, popped, root, same_open, top)]
+    proof fn rest_close(v: &[Node], w: &[Node], t: &[u8], x: &[usize], y: &[usize], i: usize, j: usize, state: u8, later: u8)
+        requires close_step(v, w, t, i, j, state, later, top(y)), popped(x, y), levels(w, t, y, y.len()), root(w, t, y, i),
+        ensures root(v, t, x, j), led_by(v, t, x, j, later),
+    {
+        level_of(w, t, y, y.len(), y.len() - 1);
+    }
+
+    #[uses(is_open, led_by, level, rest, root, same_nodes, top)]
+    proof fn rest_mark(v: &[Node], w: &[Node], t: &[u8], open: &[usize], i: usize, j: usize, state: u8, later: u8)
+        requires chain(w, t, i, state), levels(w, t, open, open.len()), led_by(w, t, open, i, state), root(w, t, open, i), mark_step(v, w, t, i, j, state, later), open.len() > 0, w[top(open)].kind == 5 || w[top(open)].kind == 6, state == 5 ==> (later == 2) == (w[top(open)].kind == 6),
+        ensures root(v, t, open, j), led_by(v, t, open, j, later),
+    {
+        mark_same(v, w, t, i, j, state, later);
+        level_of(w, t, open, open.len(), open.len() - 1);
+        if state == 5 {
+            no_key(w, t, i, w.len() - 1);
+        } else {
+            follows(w, t, i, state, w.len() - 1);
+            a_key(w, t, i, w.len() - 1);
+        }
+        same_marks(v, w, t, w.len(), w.len() - 1);
+        same_marks(v, w, t, w.len(), 0);
+        same_marks(v, w, t, w.len(), top(open));
+    }
+
+    #[uses(added, is_open, led_by, open_step, pushed, root, top)]
+    proof fn rest_open(v: &[Node], w: &[Node], t: &[u8], x: &[usize], y: &[usize], i: usize, j: usize, state: u8, later: u8)
+        requires led_by(w, t, y, i, state), root(w, t, y, i), open_step(v, w, t, i, j, state, later), pushed(x, y, w.len()),
+        ensures root(v, t, x, j), led_by(v, t, x, j, later),
+    {}
+
+    #[summary("The nodes that end right before `i`")]
+    spec fn ripe(v: &[Node], t: &[u8], open: &[usize], i: usize, state: u8) -> bool {
+        forall|p: usize| p < v.len() ==> #[trigger] ripe_at(v, t, open, i, state, p)
+    }
+
+    #[uses(ripe, ripe_to)]
+    proof fn ripe_all(v: &[Node], t: &[u8], open: &[usize], i: usize, state: u8)
+        requires ripe_to(v, t, open, i, state, v.len()),
+        ensures ripe(v, t, open, i, state),
+    {}
+
+    spec fn ripe_at(v: &[Node], t: &[u8], open: &[usize], i: usize, state: u8, p: usize) -> bool {
+        !is_open(v, p) && rest(t, v[p].end) == i ==> (if open.len() == 0 { p == 0 } else { top(open) < p && (state == 5 ==> is_value(v, t, p) == (v[top(open)].kind == 6)) }) && (state == 4 ==> p + 1 == v.len())
+    }
+
+    #[uses(level, popped, ripe_at, same_open, top)]
+    proof fn ripe_close(v: &[Node], w: &[Node], t: &[u8], x: &[usize], y: &[usize], i: usize, j: usize, state: u8, later: u8, p: usize)
+        requires chain(w, t, i, state), close_step(v, w, t, i, j, state, later, top(y)), popped(x, y), rising(y), levels(w, t, y, y.len()), p < v.len(),
+        ensures ripe_at(v, t, x, j, later, p),
+    {
+        if p != top(y) && !is_open(w, p) {
+            not_late(w, t, i, state, p);
+        }
+        level_of(w, t, y, y.len(), y.len() - 1);
+        close_marks(v, w, t, i, j, state, later, top(y), p);
+        if x.len() > 0 {
+            below(y, x.len() - 1, y.len() - 1);
+            close_marks(v, w, t, i, j, state, later, top(y), y[x.len() - 1]);
+        }
+    }
+
+    #[uses(added, after_it, followed, here, is_key, is_open, is_value, leaf_step, led_by, level, levels, rest, ripe_at, top)]
+    proof fn ripe_leaf(v: &[Node], w: &[Node], t: &[u8], open: &[usize], i: usize, j: usize, state: u8, later: u8, p: usize)
+        requires chain(w, t, i, state), levels(w, t, open, open.len()), led_by(w, t, open, i, state), leaf_step(v, w, t, i, j, state, later), p < v.len(),
+        ensures ripe_at(v, t, open, j, later, p),
+    {
+        if open.len() > 0 {
+            assert(level(w, t, open, open.len() - 1));
+        }
+        if p < w.len() {
+            follows(w, t, i, state, p);
+        }
+    }
+
+    #[uses(followed, here, is_open, mark_step, rest, ripe_at, same_nodes)]
+    proof fn ripe_mark(v: &[Node], w: &[Node], t: &[u8], open: &[usize], i: usize, j: usize, state: u8, later: u8, p: usize)
+        requires chain(w, t, i, state), mark_step(v, w, t, i, j, state, later), p < v.len(),
+        ensures ripe_at(v, t, open, j, later, p),
+    {
+        mark_same(v, w, t, i, j, state, later);
+        follows(w, t, i, state, p);
+    }
+
+    #[uses(ripe_at, ripe_to)]
+    proof fn ripe_more(v: &[Node], t: &[u8], open: &[usize], i: usize, state: u8, n: usize)
+        requires ripe_to(v, t, open, i, state, n), ripe_at(v, t, open, i, state, n), n < v.len(),
+        ensures ripe_to(v, t, open, i, state, n + 1),
+    {}
+
+    #[uses(ripe_to)]
+    proof fn ripe_none(v: &[Node], t: &[u8], open: &[usize], i: usize, state: u8)
+        ensures ripe_to(v, t, open, i, state, 0),
+    {}
+
+    #[uses(added, followed, here, is_open, led_by, open_step, pushed, rest, ripe_at, top)]
+    proof fn ripe_open(v: &[Node], w: &[Node], t: &[u8], x: &[usize], i: usize, j: usize, state: u8, later: u8, p: usize)
+        requires chain(w, t, i, state), open_step(v, w, t, i, j, state, later), p < v.len(),
+        ensures ripe_at(v, t, x, j, later, p),
+    {
+        if p < w.len() {
+            follows(w, t, i, state, p);
+        }
+    }
+
+    spec fn ripe_to(v: &[Node], t: &[u8], open: &[usize], i: usize, state: u8, n: usize) -> bool {
+        forall|p: usize| p < n ==> #[trigger] ripe_at(v, t, open, i, state, p)
+    }
+
+    proof fn ripes_close(v: &[Node], w: &[Node], t: &[u8], x: &[usize], y: &[usize], i: usize, j: usize, state: u8, later: u8, n: usize)
+        requires chain(w, t, i, state), close_step(v, w, t, i, j, state, later, top(y)), n <= v.len(), popped(x, y), rising(y), levels(w, t, y, y.len()),
+        ensures ripe_to(v, t, x, j, later, n),
+        decreases n,
+    {
+        if n == 0 {
+            ripe_none(v, t, x, j, later);
+        } else {
+            ripes_close(v, w, t, x, y, i, j, state, later, n - 1);
+            ripe_close(v, w, t, x, y, i, j, state, later, n - 1);
+            ripe_more(v, t, x, j, later, n - 1);
+        }
+    }
+
+    proof fn ripes_leaf(v: &[Node], w: &[Node], t: &[u8], open: &[usize], i: usize, j: usize, state: u8, later: u8, n: usize)
+        requires chain(w, t, i, state), leaf_step(v, w, t, i, j, state, later), n <= v.len(), levels(w, t, open, open.len()), led_by(w, t, open, i, state),
+        ensures ripe_to(v, t, open, j, later, n),
+        decreases n,
+    {
+        if n == 0 {
+            ripe_none(v, t, open, j, later);
+        } else {
+            ripes_leaf(v, w, t, open, i, j, state, later, n - 1);
+            ripe_leaf(v, w, t, open, i, j, state, later, n - 1);
+            ripe_more(v, t, open, j, later, n - 1);
+        }
+    }
+
+    proof fn ripes_mark(v: &[Node], w: &[Node], t: &[u8], open: &[usize], i: usize, j: usize, state: u8, later: u8, n: usize)
+        requires chain(w, t, i, state), mark_step(v, w, t, i, j, state, later), n <= v.len(),
+        ensures ripe_to(v, t, open, j, later, n),
+        decreases n,
+    {
+        if n == 0 {
+            ripe_none(v, t, open, j, later);
+        } else {
+            ripes_mark(v, w, t, open, i, j, state, later, n - 1);
+            ripe_mark(v, w, t, open, i, j, state, later, n - 1);
+            ripe_more(v, t, open, j, later, n - 1);
+        }
+    }
+
+    proof fn ripes_open(v: &[Node], w: &[Node], t: &[u8], x: &[usize], i: usize, j: usize, state: u8, later: u8, n: usize)
+        requires chain(w, t, i, state), open_step(v, w, t, i, j, state, later), n <= v.len(),
+        ensures ripe_to(v, t, x, j, later, n),
+        decreases n,
+    {
+        if n == 0 {
+            ripe_none(v, t, x, j, later);
+        } else {
+            ripes_open(v, w, t, x, i, j, state, later, n - 1);
+            ripe_open(v, w, t, x, i, j, state, later, n - 1);
+            ripe_more(v, t, x, j, later, n - 1);
+        }
+    }
+
+    #[summary("The open arrays and objects in order, each the value of a key just when the one around it is an object")]
+    spec fn rising(open: &[usize]) -> bool {
+        forall|a: usize, b: usize| a < b && b < open.len() ==> #[trigger] open[a] < #[trigger] open[b]
+    }
+
+    #[uses(popped, rising, same_open)]
+    proof fn rising_close(x: &[usize], y: &[usize])
+        requires rising(y), popped(x, y),
+        ensures rising(x),
+    {}
+
+    #[uses(lies_below, pushed, rising)]
+    proof fn rising_open(w: &[Node], t: &[u8], x: &[usize], y: &[usize])
+        requires rising(y), pushed(x, y, w.len()), lies_below(y, w.len()),
+        ensures rising(x),
+    {}
+
+    spec fn root(v: &[Node], t: &[u8], open: &[usize], i: usize) -> bool {
+        v.len() > 0 ==> v[0].start == past_ws(t, 0) && (open.len() == 0 ==> v[0].next == v.len() && !is_open(v, 0) && rest(t, v[0].end) == i)
+    }
+
+    #[uses(good, ripe, ripe_at, stack)]
+    proof fn root_last(v: &[Node], t: &[u8], open: &[usize], p: usize)
+        requires good(v, t, open, t.len(), 5), open.len() == 0, p < v.len(), p > 0,
+        ensures rest(t, v[p].end) != t.len(),
+    {
+        none_open(v, t, open, p);
+        assert(ripe_at(v, t, open, t.len(), 5, p));
+    }
+
+    #[uses(added, is_open, leaf_step, led_by, root)]
+    proof fn root_leaf(v: &[Node], w: &[Node], t: &[u8], open: &[usize], i: usize, j: usize, state: u8, later: u8)
+        requires led_by(w, t, open, i, state), root(w, t, open, i), leaf_step(v, w, t, i, j, state, later),
+        ensures root(v, t, open, j),
+    {}
 
     spec fn same_len(v: &[Node], w: &[Node]) -> bool {
         v.len() == w.len()
     }
+
+    #[uses(after_it, is_key, is_open, is_value)]
+    proof fn same_marks(v: &[Node], w: &[Node], t: &[u8], n: usize, p: usize)
+        requires same_nodes(v, w, n), p < n,
+        ensures is_value(v, t, p) == is_value(w, t, p), is_key(v, t, p) == is_key(w, t, p), after_it(v, t, p) == after_it(w, t, p), is_open(v, p) == is_open(w, p), v[p] == w[p],
+    {}
+
+    #[summary("The first `n` nodes are the same")]
+    spec fn same_nodes(v: &[Node], w: &[Node], n: usize) -> bool {
+        n <= v.len() && n <= w.len() && (forall|k: usize| k < n ==> #[trigger] v[k] == w[k])
+    }
+
+    spec fn same_open(x: &[usize], y: &[usize], n: usize) -> bool {
+        forall|d: usize| d < n ==> #[trigger] x[d] == y[d]
+    }
+
+    #[uses(same_nodes)]
+    proof fn same_self(v: &[Node])
+        ensures same_nodes(v, v, v.len()),
+    {}
 
     spec fn scalar(c: u32) -> bool {
         c <= 1114111
@@ -1115,7 +2580,7 @@ mod json {
     #[uses(digit)]
     fn scalar_end(t: &[u8], i: usize) -> (r: Option<usize>)
         requires at(t, i),
-        ensures ended(t, i, r), ends_at(r, scalar_to(t, i)),
+        ensures ended(t, i, r), stop(r) == scalar_to(t, i),
     {
         let b: u8 = t[i];
         if b == b'"' {
@@ -1160,16 +2625,34 @@ mod json {
         t.len() < 1152921504606846975
     }
 
+    spec fn shut(kind: u8) -> u8 {
+        if kind == 5 {
+            93
+        } else {
+            125
+        }
+    }
+
+    #[uses(is_open, leaf_step)]
+    proof fn shut_leaf(v: &[Node], w: &[Node], t: &[u8], i: usize, j: usize, state: u8, later: u8)
+        requires leaf_step(v, w, t, i, j, state, later),
+        ensures !is_open(v, w.len()),
+    {}
+
+    spec fn shuts(v: &[Node], open: &[usize], t: &[u8], i: usize) -> bool {
+        i < t.len() && (inner(v, open, 5) && t[i] == 93 || inner(v, open, 6) && t[i] == 125)
+    }
+
     #[summary("The first position from `i` that is not JSON whitespace")]
     #[effects(pure)]
-    #[uses(ws)]
+    #[uses(past_ws, ws)]
     fn skip_ws(t: &[u8], i: usize) -> (r: usize)
         requires upto(t, i),
-        ensures moved_on(t, i, r), ws_to(t, i, r),
+        ensures moved_on(t, i, r), ws_to(t, i, r), r == past_ws(t, i),
     {
         let mut j: usize = i;
         while j < t.len() && (t[j] == b' ' || t[j] == b'\t' || t[j] == b'\n' || t[j] == b'\r')
-            invariant i <= j, j <= t.len(), forall|k: usize| i <= k && k < j ==> ws(#[trigger] t[k]),
+            invariant i <= j, j <= t.len(), forall|k: usize| i <= k && k < j ==> ws(#[trigger] t[k]), past_ws(t, i) == past_ws(t, j),
             decreases t.len() - j,
         {
             j = j + 1;
@@ -1214,6 +2697,16 @@ mod json {
         p + esc_len(c) <= b && b <= t.len() && t[p] == esc_byte(c, 0) && (esc_len(c) > 1 ==> t[p + 1] == esc_byte(c, 1)) && (esc_len(c) > 2 ==> t[p + 2] == esc_byte(c, 2) && t[p + 3] == esc_byte(c, 3) && t[p + 4] == esc_byte(c, 4) && t[p + 5] == esc_byte(c, 5))
     }
 
+    #[summary("Every node so far is what the text says at its place")]
+    spec fn spelt(v: &[Node], t: &[u8]) -> bool {
+        forall|k: usize| k < v.len() ==> node_says(t, #[trigger] v[k])
+    }
+
+    #[summary("The parser's state at byte `i`")]
+    spec fn stack(v: &[Node], t: &[u8], open: &[usize], i: usize, state: u8) -> bool {
+        levels(v, t, open, open.len()) && rising(open) && covered(v, open) && led_by(v, t, open, i, state) && ripe(v, t, open, i, state) && root(v, t, open, i)
+    }
+
     spec fn stands(t: &[u8], j: usize, b: usize, n: usize, c: u32) -> bool {
         text_ok(t, j, b) == text_ok(t, j + n, b) && text_len(t, j, b) == wide(c) + text_len(t, j + n, b) && (forall|k: usize| #[trigger] text_byte(t, j, b, k) == (if k < wide(c) { wide_byte(c, k) } else { text_byte(t, j + n, b, k - wide(c)) }))
     }
@@ -1225,6 +2718,11 @@ mod json {
     #[summary("The bytes `a..b` of `t` stand for the bytes of `s` from `j`")]
     spec fn stands_as(t: &[u8], a: usize, b: usize, s: &[u8], j: usize) -> bool {
         text_ok(t, a, b) && text_len(t, a, b) == s.len() - j && (forall|k: usize| k < s.len() - j ==> #[trigger] text_byte(t, a, b, k) == s[j + k])
+    }
+
+    #[summary("Node `c` stands where the white space after `a` ends, and is a key when `key` says so")]
+    spec fn stands_at(v: &[Node], t: &[u8], c: usize, a: usize, key: bool) -> bool {
+        c < v.len() && v[c].start == past_ws(t, a) && is_key(v, t, c) == key
     }
 
     #[summary("RFC 8259 §7: `b` 8, `t` 9, `n` 10, `f` 12, `r` 13, any other byte itself")]
@@ -1240,6 +2738,14 @@ mod json {
         text_next(t, p, b);
     }
 
+    #[summary("The position in `r`, 0 when there is none")]
+    spec fn stop(r: Option<usize>) -> usize {
+        match r {
+            None => 0,
+            Some(e) => e,
+        }
+    }
+
     #[summary("From `l` to its end `t` is `s` as a JSON string: a quote, byte by byte what `s` is in it (`quote_byte`), a quote")]
     spec fn string_at(t: &[u8], l: usize, s: &[u8]) -> bool {
         l + 2 <= t.len() && t.len() == l + 2 + quote_at(s, s.len()) && t[l] == 34 && t[t.len() - 1] == 34 && (forall|k: usize| k < quote_at(s, s.len()) ==> t[l + 1 + k] == #[trigger] quote_byte(s, s.len(), k))
@@ -1250,7 +2756,7 @@ mod json {
     #[uses(char_len, hex, std::utf8::seq_len, string_to)]
     fn string_end(t: &[u8], i: usize) -> (r: Option<usize>)
         requires at(t, i),
-        ensures ended(t, i, r), ends_at(r, string_to(t, i + 1)),
+        ensures ended(t, i, r), stop(r) == string_to(t, i + 1),
     {
         let mut j: usize = i + 1;
         while j < t.len()
@@ -1289,6 +2795,12 @@ mod json {
         }
         None
     }
+
+    #[uses(kind_led, scalar_to)]
+    proof fn string_leaf(t: &[u8], i: usize, e: usize)
+        requires at(t, i), i < e, e <= t.len(), t[i] == 34, e == string_to(t, i + 1),
+        ensures leaf(t, 4, i, e),
+    {}
 
     #[summary("The position after the quote that ends the string whose characters go on at `j`, 0 when none does")]
     spec fn string_to(t: &[u8], j: usize) -> usize
@@ -1421,11 +2933,16 @@ mod json {
         ensures text_apart(t, j, b),
     {}
 
+    spec fn top(open: &[usize]) -> usize {
+        open[open.len() - 1]
+    }
+
     #[summary("The kind of the innermost open array or object")]
     #[effects(pure)]
     #[uses(nodes_in, opens, tape)]
-    fn top_kind(v: &[Node], open: &[usize], i: usize) -> u8
+    fn top_kind(v: &[Node], open: &[usize], i: usize) -> (r: u8)
         requires some_open(v, open, i),
+        ensures inner(v, open, r),
     {
         v[open[open.len() - 1]].kind
     }
@@ -1544,6 +3061,12 @@ mod json {
         }
     }
 
+    #[uses(chain, chain_to)]
+    proof fn whole(v: &[Node], t: &[u8], i: usize, state: u8)
+        requires chain_to(v, t, i, state, v.len()),
+        ensures chain(v, t, i, state),
+    {}
+
     #[summary("How many bytes `c` takes in UTF-8")]
     spec fn wide(c: u32) -> usize {
         if c < 128 {
@@ -1586,9 +3109,41 @@ mod json {
         }
     }
 
+    #[summary("What ends right before `i` lies in `m`")]
+    spec fn within(w: &[Node], t: &[u8], i: usize, m: usize) -> bool {
+        forall|p: usize| p < w.len() && !is_open(w, p) && #[trigger] rest(t, w[p].end) == i ==> m < p
+    }
+
+    #[summary("Node `p` is read as RFC 8259 writes it")]
+    spec fn written(v: &[Node], t: &[u8], p: usize) -> bool {
+        here(v, t, p) && !is_open(v, p) && filled(v, t, p) && (p == 0 || joined(v, t, p))
+    }
+
+    #[uses(all_written)]
+    proof fn written_more(v: &[Node], t: &[u8], n: usize)
+        requires all_written(v, t, n), written(v, t, n), n < v.len(),
+        ensures all_written(v, t, n + 1),
+    {}
+
+    #[uses(all_written)]
+    proof fn written_none(v: &[Node], t: &[u8])
+        ensures all_written(v, t, 0),
+    {}
+
     #[summary("JSON whitespace (RFC 8259 §2)")]
     spec fn ws(b: u8) -> bool {
         b == 32 || b == 9 || b == 10 || b == 13
+    }
+
+    #[uses(past_ws, rest)]
+    proof fn ws_on(t: &[u8], i: usize)
+        requires i <= t.len(),
+        ensures i <= rest(t, i), rest(t, i) <= t.len(),
+        decreases t.len() - i,
+    {
+        if i < t.len() && ws(t[i]) {
+            ws_on(t, i + 1);
+        }
     }
 
     spec fn ws_to(t: &[u8], i: usize, r: usize) -> bool {

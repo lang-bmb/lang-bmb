@@ -9218,7 +9218,11 @@ pub fn preconditions_satisfiable(
     let mut out = Vec::new();
     let mut spent = 0u64;
     for (path, d) in &prog.defs {
-        if d.inst || d.f.kind != FnKind::Exec || d.f.requires.is_empty() {
+        if d.inst
+            || d.f.kind != FnKind::Exec
+            || d.f.requires.is_empty()
+            || crate::stdlib::in_std(path)
+        {
             continue;
         }
         let span = d.f.requires[0]
@@ -10493,6 +10497,10 @@ fn verify_pass(
         }
 
         if REACH.with(|r| r.get()) {
+            // The library's own gate asks its points: a program that uses it pays only for its own.
+            if !first && crate::stdlib::in_std(path) {
+                continue;
+            }
             let mut prefix = header.join("\n");
             prefix.push('\n');
             prefix.push_str(&enc.sorts);

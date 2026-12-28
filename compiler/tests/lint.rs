@@ -2475,3 +2475,35 @@ mod k {
         assert!(ok, "{diags}");
     }
 }
+
+/// The library's own gate runs the two satisfiability checks on `lib/std`. A
+/// program that names a unit of it pays for its own definitions alone.
+#[test]
+fn the_satisfiability_checks_leave_the_library_out() {
+    let src = r#"#[summary("t")]
+mod n {
+    #[effects(alloc)]
+    fn ok(t: &[u8]) -> Option<Vec<u8>>
+        requires t.len() < 10,
+    {
+        std::base64::decode(t)
+    }
+}
+"#;
+    let out = lint_args(&["lint", "--select", "W0901,W0905"], &one("n.bmb", src)).unwrap();
+    assert_eq!(out.diagnostics, "");
+    let report = out.report();
+    for field in ["\"pre_undecided\":0", "\"reach_undecided\":0"] {
+        assert!(report.contains(field), "{report}");
+    }
+    let cost = |k: &str| -> u64 {
+        let at = report.find(k).unwrap() + k.len();
+        let digits: String = report[at..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        digits.parse().unwrap()
+    };
+    let spent = cost("\"pre_rlimit\":") + cost("\"reach_rlimit\":");
+    assert!(0 < spent && spent < 100_000, "{report}");
+}
