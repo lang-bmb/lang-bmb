@@ -260,12 +260,17 @@
    "kind": "result changed",
    "name": "tests/run/std_str.bmb",
    "reason": "The body of the standard library's `bytes::extend` is one `extend_from_slice` instead of a loop (ADR-0199): `bmb hash` gives the definitions that call it another identity. The contract is the same, and so are what is accepted, the diagnostics and the normal form."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_str.bmb",
+   "reason": "`push_u64`, `push_i64` and `parse_u64` of the standard library's `bytes` have contracts that fix what they write or answer: `bmb hash` gives them and their callers another identity and lists the new spec functions. What is accepted, the diagnostics and the normal form are the same."
   }
  ],
  "programs": {
   "lib/std": {
-   "out": "4620a1debc7c80ec",
-   "src": "3eabadd105170c60"
+   "out": "5a7ab8ef99bb6c20",
+   "src": "d871b2544c28bd75"
   },
   "tests/check/err/arith_methods.bmb": {
    "out": "0316b2e9f7cbdc81",
@@ -916,7 +921,7 @@
    "src": "2b82eb5ba9bb733f"
   },
   "tests/run/std_str.bmb": {
-   "out": "035c41e24bdc1b05",
+   "out": "a630a6f211a6d45c",
    "src": "f685a34c5a94f9b4"
   },
   "tests/run/std_text_keys.bmb": {
