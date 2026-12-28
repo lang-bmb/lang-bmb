@@ -38,7 +38,7 @@ mod canon {
 
     // Prints `s` as a JSON string (std::json's writer) and a newline.
     #[effects(alloc, io)]
-    #[uses(std::json::quote_grew, std::json::quote_room)]
+    #[uses(std::json::quote_grew)]
     fn print_quoted(tag: &str, s: &str) -> () {
         let mut out: String = String::new();
         if s.len() < 1000000000 && tag.len() < 10 {

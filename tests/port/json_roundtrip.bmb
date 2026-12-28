@@ -33,7 +33,7 @@ mod app {
     // The text of `d` without whitespace, strings written again from their
     // values. False when a string has no value (a lone surrogate).
     #[effects(alloc)]
-    #[uses(std::json::node_pos, std::json::node_count, std::json::of_text, std::json::span_start, std::json::span_end, std::json::after, std::json::quote_room)]
+    #[uses(std::json::node_pos, std::json::node_count, std::json::of_text, std::json::span_start, std::json::span_end, std::json::after)]
     fn write(d: &std::json::Doc, t: &[u8], out: &mut Vec<u8>) -> bool
         requires std::json::of_text(d, t),
     {

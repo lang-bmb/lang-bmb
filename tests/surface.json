@@ -285,12 +285,17 @@
    "kind": "result changed",
    "name": "tests/run/std_json.bmb",
    "reason": "The standard library's `json::parse` has a contract that says the tree it gives is a derivation of the text in the grammar, with the specifications and lemmas that prove it, and `is_json` says that it answers what `parse` does: `bmb hash` lists them and gives the callers another identity. What is accepted, the diagnostics and the normal form are the same."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_json.bmb",
+   "reason": "The standard library's `json::parse` and `is_json` say that they accept every JSON text (`text_is`, the grammar as a function on the text), `parse` says which tree it gives (`tree`, in place of `derives` and the lemmas that proved it), and `Doc::element` and `Doc::member` which node they give, with the specifications and lemmas that prove it: `bmb hash` lists them and gives the callers another identity. The code that runs, what is accepted, the diagnostics and the normal form are the same."
   }
  ],
  "programs": {
   "lib/std": {
-   "out": "7f8f9d686fe282bf",
-   "src": "b96d2f51b500a8ae"
+   "out": "f03bfd00554e194d",
+   "src": "d001b7503c176443"
   },
   "tests/check/err/arith_methods.bmb": {
    "out": "0316b2e9f7cbdc81",
@@ -925,7 +930,7 @@
    "src": "95ba6f81a6925d5c"
   },
   "tests/run/std_json.bmb": {
-   "out": "7ea979ea20cbbac8",
+   "out": "6a4fdcbfdd42a1fa",
    "src": "c9f0ce07ea273fde"
   },
   "tests/run/std_moved_values.bmb": {
