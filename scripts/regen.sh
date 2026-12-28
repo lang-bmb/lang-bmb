@@ -3,8 +3,8 @@
 #
 #   docs/diagnostics.md, the reference index, the surface fingerprint (while
 #   the surface is not frozen), the conformance table, the state blocks of
-#   README.md and docs/ROADMAP.md (from docs/state.json), and the port
-#   ledger when BMB_PORT_LEDGER names it.
+#   README.md and docs/ROADMAP.md (from docs/state.json), the port's copy of
+#   lib/std (selfhost/std_units.bmb), and the port ledger when BMB_PORT_LEDGER names it.
 #
 #   scripts/regen.sh              # all of the above
 #
@@ -26,6 +26,7 @@ if grep -q '"frozen": false' tests/surface.json; then
 fi
 python3 scripts/conformance.py table --write
 python3 scripts/docs_state.py write
+python3 scripts/std_units.py write
 if [ -n "${BMB_PORT_LEDGER:-}" ]; then
   python3 scripts/components.py ledger --write
 fi
