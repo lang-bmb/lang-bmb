@@ -2068,6 +2068,9 @@ mod codegen {
             let r: String = self.t();
             let mut al: String = String::new();
             std::num::push_u64(&mut al, align(elem) as u64);
+            if elem == "i1" {
+                al.push_str(", !range !{i8 0, i8 2}");
+            }
             self.emit(types::cat7(r.as_str(), " = load ", mem(elem).as_str(), ", ptr ", ptr, ", align ", al.as_str()).as_str());
             let b: String = self.t();
             if elem == "i1" {
@@ -2094,7 +2097,7 @@ mod codegen {
         fn load_mem(self: &mut Gen, ptr: &str, t: &ast::TypeKind) -> String {
             let r: String = self.t();
             if body::is_bool(t) {
-                self.emit(types::cat3(r.as_str(), " = load i8, ptr ", ptr).as_str());
+                self.emit(types::cat4(r.as_str(), " = load i8, ptr ", ptr, ", !range !{i8 0, i8 2}").as_str());
                 let b: String = self.t();
                 self.emit(types::cat4(b.as_str(), " = trunc i8 ", r.as_str(), " to i1").as_str());
                 return b;

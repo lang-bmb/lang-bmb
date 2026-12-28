@@ -887,6 +887,9 @@ fn elem_kind(t: &TypeKind) -> &'static str {
     }
 }
 
+/// A `bool` in memory is 0 or 1 (every store is a `zext i1`), said to LLVM.
+const BOOL_RANGE: &str = ", !range !{i8 0, i8 2}";
+
 /// The narrow integer an element kind names: its width and signedness.
 fn narrow(elem: &str) -> Option<(u32, bool)> {
     IntTy::from_name(elem)
@@ -1061,8 +1064,9 @@ impl<'p> Gen<'p> {
 
     fn load_elem(&mut self, elem: &str, ptr: &str) -> String {
         let r = self.t();
+        let range = if elem == "i1" { BOOL_RANGE } else { "" };
         self.emit(format!(
-            "{r} = load {}, ptr {ptr}, align {}",
+            "{r} = load {}, ptr {ptr}, align {}{range}",
             mem(elem),
             align(elem)
         ));
@@ -1146,7 +1150,7 @@ impl<'p> Gen<'p> {
     fn load_mem(&mut self, ptr: &str, t: &TypeKind) -> String {
         let r = self.t();
         if *t == TypeKind::Bool {
-            self.emit(format!("{r} = load i8, ptr {ptr}"));
+            self.emit(format!("{r} = load i8, ptr {ptr}{BOOL_RANGE}"));
             let b = self.t();
             self.emit(format!("{b} = trunc i8 {r} to i1"));
             return b;

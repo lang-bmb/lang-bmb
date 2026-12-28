@@ -85,6 +85,8 @@ The language surface carries its own version, apart from the compiler crate's.
 - The self-hosted compiler's code generator lowers an array filled from a block that ends in an expression that does not end (`let q: [u8; 4] = { return 1; };`, the same assigned to an array local): it copies nothing, as the Rust compiler does, and the IR of the two is the same bytes. Before, it stopped with "not ported yet" and wrote nothing.
 - `bmb lint --select W0918` judges also functions with `&mut` parameters, arrays and vectors, and its summary lists the functions whose contract is proved to fix the result, those not shown to, and those without `ensures` ([ADR-0200](docs/adr/0200-a-contract-proved-to-fix-the-result-is-said-to.md)).
 - `String::push` stores an ASCII character in place when the capacity has room for it. It wrote every character through a buffer and a copy of variable length.
+- A `bool` read from memory tells LLVM that the byte is 0 or 1. LLVM masked every byte again and vectorized the counting loop of `sieve` worse than Rust's: it runs 0.973 times the instructions of safe Rust (it was 1.068).
+- `std::bytes::push_u64` and `push_i64` say what they write (the decimal text, the first digit not `0` unless the number is), and `parse_u64` when it answers `None`. They only bounded the length, and gave `None` no meaning, so that a program that writes numbers could not prove its text.
 
 ### Standard library
 

@@ -180,6 +180,39 @@ fn proved_index_has_no_check_and_unproved_keeps_one() {
 }
 
 #[test]
+fn a_bool_read_from_memory_is_said_to_be_0_or_1() {
+    let text = r#"#[summary("Reads of bool: an element, and a field")]
+mod p {
+    struct S { b: bool, n: u64 }
+
+    #[effects(pure)]
+    fn element(a: &[bool], i: usize) -> bool
+        requires i < a.len(),
+    { a[i] }
+
+    #[effects(pure)]
+    fn byte(a: &[u8], i: usize) -> u8
+        requires i < a.len(),
+    { a[i] }
+
+    #[effects(pure)]
+    fn field(s: &S) -> bool { s.b }
+}
+"#;
+    let ir = emit(&src("p.bmb", text)).ir.unwrap();
+    let loads = |f: &str| -> Vec<String> {
+        let body = ir.split(f).nth(1).unwrap().split("\n}").next().unwrap();
+        let load = body.lines().filter(|l| l.contains("= load i8"));
+        load.map(str::to_string).collect()
+    };
+    for (f, ranged) in [("p::element", true), ("p::byte", false), ("p::field", true)] {
+        let l = loads(&format!("@\"{f}\""));
+        assert_eq!(l.len(), 1, "{f}: {ir}");
+        assert_eq!(l[0].ends_with(", !range !{i8 0, i8 2}"), ranged, "{}", l[0]);
+    }
+}
+
+#[test]
 fn output_before_a_trap_reaches_stdout() {
     // Rust's `stdout` is line-buffered, so the lines printed before a panic
     // reach a pipe; the trap flushes first to do the same.
