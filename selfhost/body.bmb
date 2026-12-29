@@ -2283,7 +2283,9 @@ mod body {
                 self.c.help("E0401", span, msg.as_str(), "read the value it refers to: `*x`");
             } else if types::is_int(found) && types::is_int(want) {
                 let w: String = types::text(want);
-                let fix: String = if conv_obligation(found, want) {
+                let fix: String = if self.spec_widen {
+                    types::cat3("pass the value through a `spec fn` whose parameter is `", w.as_str(), "`: it takes every integer type")
+                } else if conv_obligation(found, want) {
                     types::cat3("convert: `x as ", w.as_str(), "` (its range is a proof obligation)")
                 } else {
                     types::cat3("convert: `x as ", w.as_str(), "` (every value fits)")

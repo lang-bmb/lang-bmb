@@ -5870,7 +5870,12 @@ impl<'a> Checker<'a> {
                 // Integers convert explicitly (ADR-0028): no implicit widening.
                 TypeKind::Int(_) if is_int(want) => {
                     let w = ty_str(want);
-                    let fix = if conv_obligation(found, want) {
+                    let fix = if self.spec_widen {
+                        // A conversion there is E0513.
+                        format!(
+                            "pass the value through a `spec fn` whose parameter is `{w}`: it takes every integer type"
+                        )
+                    } else if conv_obligation(found, want) {
                         format!(
                             "convert: `x as {w}` (its range is a proof obligation)"
                         )

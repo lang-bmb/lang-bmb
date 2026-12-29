@@ -21,6 +21,7 @@ The language surface carries its own version, apart from the compiler crate's.
 
 ### Compiler
 
+- A type error in a specification no longer advises `x as T`, which a specification refuses. It names what works: pass the value through a `spec fn` whose parameter has the type, since that takes every integer type.
 - The hint of a failed proof names generic specification functions too, and a counterexample under one says so. Both left them out: the hint named functions that did not help, and values that hold were shown as a counterexample.
 - A proof the solver could not decide says when its counterexample rests on a specification function applied outside the type of a parameter. Only a refuted one said so.
 - `bmb lint` and `bmb fix` leave a widening conversion in a specification alone when it gives a sum the type that is asked for (`P { x: a + n as usize }` with `n: u64`). W0917 called it needless, and without it the program did not pass the checker.
