@@ -252,3 +252,4 @@ appears as (a), (b), (c), or as (i), (ii), (iii) where the record already used L
 | [0199](0199-many-elements-are-appended-to-a-vec-at-once.md) | Many elements are appended to a `Vec` at once | Accepted |
 | [0200](0200-a-contract-proved-to-fix-the-result-is-said-to.md) | A contract proved to fix the result is said to | Accepted |
 | [0201](0201-an-impl-is-found-by-the-type-as-written-and-a-string-may-have-one.md) | An impl is found by the type as written, and a `String` may have one with a specification function | Accepted |
+| [0202](0202-a-match-in-a-proof-knows-the-ranges-of-a-value-of-code-only.md) | A `match` in a proof knows the ranges of a payload only for a value of code | Accepted |

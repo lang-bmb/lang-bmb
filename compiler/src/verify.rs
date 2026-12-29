@@ -2815,6 +2815,10 @@ pub struct Enc<'p, 'q> {
     /// block. Its expressions are specifications (no overflow or index
     /// obligations); its effects are the facts it proves.
     ghost: bool,
+    /// In a `proof` block, the variables that hold values of code: each is
+    /// in its type at every depth. A value built in a proof may hold what
+    /// is outside its type, `O::A(x - 1)` (ADR-0202).
+    coded: BTreeSet<String>,
     /// The text values known valid UTF-8 here, bytes and length
     /// (`assume_text`).
     texts: Vec<(String, String)>,
@@ -3993,6 +3997,7 @@ impl<'p, 'q> Enc<'p, 'q> {
             loops: Vec::new(),
             backs: Vec::new(),
             ghost: false,
+            coded: BTreeSet::new(),
             texts: Vec::new(),
             valid_decl: BTreeSet::new(),
             valid_depth: 0,
@@ -5711,7 +5716,7 @@ impl<'p, 'q> Enc<'p, 'q> {
                     (TypeKind::Ref { mutable: true, .. }, _) => Some((**scrut).clone()),
                     _ => None,
                 };
-                self.match_arms(&sv, &st, arms, 0, &t, back.as_ref())
+                self.match_arms(&sv, &st, arms, 0, &t, back.as_ref(), true)
             }
         }
     }
@@ -6035,7 +6040,8 @@ impl<'p, 'q> Enc<'p, 'q> {
                 let (env, old) = self.cur_env();
                 let sv = self.spec(scrut, &env, &old).s();
                 let st = value_ty(&self.ty(scrut)).clone();
-                self.match_arms(&sv, &st, arms, 0, &TypeKind::Unit, None);
+                let coded = coded_place(scrut, &self.coded);
+                self.match_arms(&sv, &st, arms, 0, &TypeKind::Unit, None, coded);
             }
             ExprKind::Block(b) => {
                 self.block(b);
@@ -6061,6 +6067,9 @@ impl<'p, 'q> Enc<'p, 'q> {
     fn proof_block(&mut self, body: &Block) {
         let before: BTreeSet<String> = self.vars.keys().cloned().collect();
         let ghost = std::mem::replace(&mut self.ghost, true);
+        if !ghost {
+            self.coded = before.clone();
+        }
         self.block(body);
         self.ghost = ghost;
         self.vars.retain(|k, _| before.contains(k));
@@ -6396,6 +6405,7 @@ impl<'p, 'q> Enc<'p, 'q> {
             Stmt::Let { name, init, .. } if self.ghost => {
                 let (env, old) = self.cur_env();
                 let v = self.spec(init, &env, &old);
+                self.coded.remove(&name.name);
                 self.bind_var(name.name.clone(), v);
             }
             Stmt::Let { name, init, .. } => {
@@ -7230,7 +7240,9 @@ impl<'p, 'q> Enc<'p, 'q> {
 
     /// Arms `i..` of an executable `match` on `sv`: each arm runs under its
     /// tester (the last one under the others' negations: arms are
-    /// exhaustive), with its bindings and their range facts.
+    /// exhaustive), with its bindings and, for a value of code (`coded`),
+    /// their range facts.
+    #[allow(clippy::too_many_arguments)]
     fn match_arms(
         &mut self,
         sv: &str,
@@ -7239,14 +7251,21 @@ impl<'p, 'q> Enc<'p, 'q> {
         i: usize,
         t: &TypeKind,
         back: Option<&Expr>,
+        coded: bool,
     ) -> Val {
         let arm = &arms[i];
         let v = arm.pat.path.last().unwrap().name.clone();
         let run = |s: &mut Self| {
             let (vals, facts) = s.payload(st, &v, sv);
-            s.pc.extend(facts);
+            if coded {
+                s.pc.extend(facts);
+            }
             for (b, val) in arm.pat.binds.iter().zip(&vals) {
                 if let Some(id) = b {
+                    s.coded.remove(&id.name);
+                    if coded {
+                        s.coded.insert(id.name.clone());
+                    }
                     s.bind_var(id.name.clone(), val.clone());
                 }
             }
@@ -7268,7 +7287,9 @@ impl<'p, 'q> Enc<'p, 'q> {
             return run(self);
         }
         let c = format!("((_ is {}) {sv})", ctor(st, &v));
-        self.branch(&c, t, run, |s| s.match_arms(sv, st, arms, i + 1, t, back))
+        self.branch(&c, t, run, |s| {
+            s.match_arms(sv, st, arms, i + 1, t, back, coded)
+        })
     }
 
     /// Writes the bindings of the `&mut` match arms entered since `from`
@@ -7890,6 +7911,17 @@ fn root_var(e: &Expr) -> Option<String> {
         | ExprKind::Field { base: x, .. }
         | ExprKind::Index { base: x, .. } => root_var(x),
         _ => None,
+    }
+}
+
+/// Whether `e` is a variable of `coded` or a field of one.
+fn coded_place(e: &Expr, coded: &BTreeSet<String>) -> bool {
+    match &e.kind {
+        ExprKind::Var(id) => coded.contains(&id.name),
+        ExprKind::Ref { expr: x, .. } | ExprKind::Deref(x) | ExprKind::Field { base: x, .. } => {
+            coded_place(x, coded)
+        }
+        _ => false,
     }
 }
 

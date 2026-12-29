@@ -4,7 +4,7 @@ mod encode_exec {
     struct Branch { vars: table::Table<encode_terms::Val>, n: usize, c: String }
 
     #[summary("Symbolic state of one executable or proof definition (stage0 Enc, the fields code reads). enc is the state specifications read: the declarations, the path condition, the obligations. vars are the locals, var_rank the order in which each was first bound (ADR-0063 §2), was the values behind &mut parameters on entry (`old`), entry_measure the decreases measure on entry, inputs the entry values of the parameters in order. dead says the current path has returned or left a loop (ADR-0049 §3). loops are the loops around the code being encoded, innermost last. ghost says ghost code is being encoded (ADR-0062 §2): a proof fn body or a proof block, whose expressions are specifications and whose effects are the facts it proves. texts are the text values known valid UTF-8, bytes and length. valid_decl are the validity symbols declared, valid_depth the nesting depth of element quantifiers, valid_defs the definitions of the recursive types' validity functions, valid_memo whether a type has a validity, by its text (a RefCell of stage0 Prog: a memo, so each definition may fill its own). reaching and reach are stage0's thread-local REACH and the points it records; trust is its thread-local TRUST, None trusting everything")]
-    struct Exec { enc: encode_spec::Enc, vars: table::Table<encode_terms::Val>, var_rank: table::Table<usize>, was: table::Table<encode_terms::Val>, entry_measure: Option<encode_spec::Measure>, inputs: Vec<encode_spec::Shown>, dead: bool, ghost: bool, texts: Vec<encode_terms::Pair>, valid_decl: table::Table<bool>, valid_depth: u64, valid_defs: Vec<encode_spec::AxiomParts>, valid_memo: table::Table<bool>, reaching: bool, reach: Vec<Reach>, trust: Option<Trust>, loops: Vec<VLoop>, backs: Vec<MutArm>, sorts: String, site: Option<Site>, captured: Option<encode_terms::Val> }
+    struct Exec { enc: encode_spec::Enc, vars: table::Table<encode_terms::Val>, var_rank: table::Table<usize>, was: table::Table<encode_terms::Val>, entry_measure: Option<encode_spec::Measure>, inputs: Vec<encode_spec::Shown>, dead: bool, ghost: bool, coded: table::Table<bool>, texts: Vec<encode_terms::Pair>, valid_decl: table::Table<bool>, valid_depth: u64, valid_defs: Vec<encode_spec::AxiomParts>, valid_memo: table::Table<bool>, reaching: bool, reach: Vec<Reach>, trust: Option<Trust>, loops: Vec<VLoop>, backs: Vec<MutArm>, sorts: String, site: Option<Site>, captured: Option<encode_terms::Val> }
 
     impl Exec {
         #[summary("abstract_reads for block b (stage0 Enc::abstract_block): each `let` binds its name for what follows it")]
@@ -1183,7 +1183,7 @@ mod encode_exec {
             } else {
                 None
             };
-            self.match_arms(sv.as_str(), &st, x.arms.as_slice(), 0, &t, &back, pg, f - 1)
+            self.match_arms(sv.as_str(), &st, x.arms.as_slice(), 0, &t, &back, true, pg, f - 1)
         }
 
         #[summary("A built-in method call in code (the Method arms of stage0 Enc::eval): T::try_from(x).unwrap() with its range obligation (E0815) and .ok() as an Option (ADR-0028); len; the views of a Vec and of text, and clone; push_str and push on text (text_change); push, pop and truncate on a Vec (vec_change); copy_within; is_char_boundary and len_utf8; the methods of f64; the bit methods through a named bit-vector; the bytes of an integer; the arithmetic methods (a checked one is an Option, with its lemmas)")]
@@ -1608,7 +1608,7 @@ mod encode_exec {
                 ast::ExprKind::Path(gxe_path0) => {},
                 ast::ExprKind::Deref(gxe_deref0) => {},
                 ast::ExprKind::Field(gxe_field0, gxe_field1) => {},
-                ast::ExprKind::Match(mx) => { let menv: table::Table<encode_terms::Val> = self.vars.clone(); let mwas: table::Table<encode_terms::Val> = self.was.clone(); let sv: String = encode_terms::scalar_of(&self.enc.spec_expr(&*mx.scrut, &menv, &mwas, pg, 100000)); let st: ast::TypeKind = lowered::value_ty(&self.enc.ty(&*mx.scrut, pg)); let back: Option<ast::Expr> = None; self.match_arms(sv.as_str(), &st, mx.arms.as_slice(), 0, &unit, &back, pg, f - 1); },
+                ast::ExprKind::Match(mx) => { let menv: table::Table<encode_terms::Val> = self.vars.clone(); let mwas: table::Table<encode_terms::Val> = self.was.clone(); let sv: String = encode_terms::scalar_of(&self.enc.spec_expr(&*mx.scrut, &menv, &mwas, pg, 100000)); let st: ast::TypeKind = lowered::value_ty(&self.enc.ty(&*mx.scrut, pg)); let back: Option<ast::Expr> = None; let coded: bool = coded_place(&*mx.scrut, &self.coded, 100000); self.match_arms(sv.as_str(), &st, mx.arms.as_slice(), 0, &unit, &back, coded, pg, f - 1); },
                 ast::ExprKind::Return(gxe_return0) => {},
                 ast::ExprKind::Try(gxe_try0) => {},
                 ast::ExprKind::Loop(gxe_loop0) => {},
@@ -1996,7 +1996,7 @@ mod encode_exec {
 
         #[summary("Arms i.. of an executable `match` on sv of type st (stage0 Enc::match_arms): each arm runs under its tester, the last one under the others' negations (arms are exhaustive), with its bindings and their range facts")]
         #[effects(alloc)]
-        fn match_arms(self: &mut Exec, sv: &str, st: &ast::TypeKind, arms: &[ast::Arm], i: usize, t: &ast::TypeKind, back: &Option<ast::Expr>, pg: &encode_spec::Prog, f: usize) -> encode_terms::Val
+        fn match_arms(self: &mut Exec, sv: &str, st: &ast::TypeKind, arms: &[ast::Arm], i: usize, t: &ast::TypeKind, back: &Option<ast::Expr>, coded: bool, pg: &encode_spec::Prog, f: usize) -> encode_terms::Val
             decreases f,
         {
             if f == 0 {
@@ -2007,12 +2007,12 @@ mod encode_exec {
             }
             let v: String = last_name(arms[i].pat.path.as_slice());
             if i + 1 == arms.len() {
-                return self.run_arm(sv, st, &arms[i], v.as_str(), back, pg, f - 1);
+                return self.run_arm(sv, st, &arms[i], v.as_str(), back, coded, pg, f - 1);
             }
             let b: Branch = self.branch_start(types::cat5("((_ is ", encode_decls::ctor(st, v.as_str()).as_str(), ") ", sv, ")").as_str());
-            let tv: encode_terms::Val = self.run_arm(sv, st, &arms[i], v.as_str(), back, pg, f - 1);
+            let tv: encode_terms::Val = self.run_arm(sv, st, &arms[i], v.as_str(), back, coded, pg, f - 1);
             let first: Side = self.branch_else(&b);
-            let ev: encode_terms::Val = self.match_arms(sv, st, arms, i + 1, t, back, pg, f - 1);
+            let ev: encode_terms::Val = self.match_arms(sv, st, arms, i + 1, t, back, coded, pg, f - 1);
             self.branch_join(&b, &first, tv, ev, t, pg)
         }
 
@@ -2266,6 +2266,9 @@ mod encode_exec {
             let before: table::Table<encode_terms::Val> = self.vars.clone();
             let ghost: bool = self.ghost;
             self.ghost = true;
+            if !ghost {
+                self.coded = coded_vars(&before);
+            }
             self.block(b, pg, f - 1);
             self.ghost = ghost;
             self.vars = retain(&self.vars, &before);
@@ -2485,21 +2488,23 @@ mod encode_exec {
 
         #[summary("One arm of an executable `match` on sv of type st, read as variant v (the run closure of stage0 Enc::match_arms): the payload's range facts hold, the bindings are locals, the body runs; for a match on &mut the arm is entered in backs, and its bindings as they are at the end are written back to the scrutinee's place back (write_backs)")]
         #[effects(alloc)]
-        fn run_arm(self: &mut Exec, sv: &str, st: &ast::TypeKind, arm: &ast::Arm, v: &str, back: &Option<ast::Expr>, pg: &encode_spec::Prog, f: usize) -> encode_terms::Val
+        fn run_arm(self: &mut Exec, sv: &str, st: &ast::TypeKind, arm: &ast::Arm, v: &str, back: &Option<ast::Expr>, coded: bool, pg: &encode_spec::Prog, f: usize) -> encode_terms::Val
             decreases f,
         {
             if f == 0 {
                 return encode_terms::Val::Unit;
             }
             let pl: encode_spec::Payload = encode_spec::payload(pg, st, v, sv);
-            extend(&mut self.enc.pc, pl.facts.as_slice());
+            if coded {
+                extend(&mut self.enc.pc, pl.facts.as_slice());
+            }
             for k in 0..arm.pat.binds.len()
                 invariant 0 <= k && k <= arm.pat.binds.len(),
             {
                 if k < pl.vals.len() {
                     match &arm.pat.binds[k] {
                         None => {},
-                        Some(id) => self.bind_var(id.name.as_str(), pl.vals[k].clone()),
+                        Some(id) => { self.coded.insert(id.name.as_str(), coded); self.bind_var(id.name.as_str(), pl.vals[k].clone()); },
                     }
                 }
             }
@@ -2552,7 +2557,7 @@ mod encode_exec {
                 return;
             }
             match s {
-                ast::Stmt::Let(sl) => { if self.ghost { let genv: table::Table<encode_terms::Val> = self.vars.clone(); let gwas: table::Table<encode_terms::Val> = self.was.clone(); let gv: encode_terms::Val = self.enc.spec_expr(&sl.init, &genv, &gwas, pg, 100000); self.bind_var(sl.name.name.as_str(), gv); } else { let v: encode_terms::Val = self.eval(&sl.init, pg, f - 1); self.bind_var(sl.name.name.as_str(), v); } },
+                ast::Stmt::Let(sl) => { if self.ghost { let genv: table::Table<encode_terms::Val> = self.vars.clone(); let gwas: table::Table<encode_terms::Val> = self.was.clone(); let gv: encode_terms::Val = self.enc.spec_expr(&sl.init, &genv, &gwas, pg, 100000); self.coded.insert(sl.name.name.as_str(), false); self.bind_var(sl.name.name.as_str(), gv); } else { let v: encode_terms::Val = self.eval(&sl.init, pg, f - 1); self.bind_var(sl.name.name.as_str(), v); } },
                 ast::Stmt::Assign(sa) => { let av: encode_terms::Val = self.eval(&sa.value, pg, f - 1); self.write_place(&sa.target, &av, true, pg, f - 1); },
                 ast::Stmt::While(w) => { let wc: Option<ast::Expr> = Some(w.cond.clone()); let ws: Option<ForStep> = None; self.loop_core(&w.label, &wc, w.invariants.as_slice(), &w.measure, &w.body, &ws, w.span, pg, f - 1); },
                 ast::Stmt::For(fo) => self.stmt_for(fo, pg, f - 1),
@@ -3347,6 +3352,66 @@ mod encode_exec {
         out
     }
 
+    #[summary("Whether e is a variable marked as a value of code, or a field of one (stage0 coded_place, ADR-0202)")]
+    #[effects(pure)]
+    fn coded_place(e: &ast::Expr, coded: &table::Table<bool>, f: usize) -> bool
+        decreases f,
+    {
+        if f == 0 {
+            return false;
+        }
+        match &e.kind {
+            ast::ExprKind::Int(cpe_int0, cpe_int1) => false,
+            ast::ExprKind::Float(cpe_float0) => false,
+            ast::ExprKind::ByteLit(cpe_bytelit0) => false,
+            ast::ExprKind::ByteStr(cpe_bytestr0) => false,
+            ast::ExprKind::StrLit(cpe_strlit0) => false,
+            ast::ExprKind::CharLit(cpe_charlit0) => false,
+            ast::ExprKind::Bool(cpe_bool0) => false,
+            ast::ExprKind::Unit => false,
+            ast::ExprKind::Var(id) => match coded.find(id.name.as_str()) { None => false, Some(at) => coded.items[at], },
+            ast::ExprKind::Call(cpe_call0) => false,
+            ast::ExprKind::Method(cpe_method0) => false,
+            ast::ExprKind::Index(ib, ii) => false,
+            ast::ExprKind::Unary(cpe_unary0, cpe_unary1) => false,
+            ast::ExprKind::Binary(cpe_binary0, cpe_binary1, cpe_binary2) => false,
+            ast::ExprKind::Ref(rm, rx) => coded_place(&**rx, coded, f - 1),
+            ast::ExprKind::If(cpe_if0) => false,
+            ast::ExprKind::Block(cpe_block0) => false,
+            ast::ExprKind::Array(cpe_array0) => false,
+            ast::ExprKind::Repeat(cpe_repeat0) => false,
+            ast::ExprKind::Old(cpe_old0) => false,
+            ast::ExprKind::Quant(cpe_quant0) => false,
+            ast::ExprKind::Trigger(cpe_trigger0) => false,
+            ast::ExprKind::Closure(cpe_closure0) => false,
+            ast::ExprKind::StructLit(cpe_structlit0) => false,
+            ast::ExprKind::Path(cpe_path0) => false,
+            ast::ExprKind::Deref(dx) => coded_place(&**dx, coded, f - 1),
+            ast::ExprKind::Field(fb, fname) => coded_place(&**fb, coded, f - 1),
+            ast::ExprKind::Match(cpe_match0) => false,
+            ast::ExprKind::Return(cpe_return0) => false,
+            ast::ExprKind::Try(cpe_try0) => false,
+            ast::ExprKind::Loop(cpe_loop0) => false,
+            ast::ExprKind::Break(cpe_break0) => false,
+            ast::ExprKind::Continue(cpe_continue0) => false,
+            ast::ExprKind::Range(cpe_range0) => false,
+            ast::ExprKind::Error => false,
+        }
+    }
+
+    #[summary("The names of vars, each marked as a value of code: what a `proof` block starts from")]
+    #[effects(alloc)]
+    fn coded_vars(vars: &table::Table<encode_terms::Val>) -> table::Table<bool> {
+        let mut out: table::Table<bool> = table::new::<bool>();
+        for n in 0..vars.len()
+            invariant 0 <= n,
+        {
+            let k: String = vars.key(n);
+            out.insert(k.as_str(), true);
+        }
+        out
+    }
+
     #[summary("A copy of expression e")]
     #[effects(alloc)]
     fn copy_expr(e: &ast::Expr) -> ast::Expr {
@@ -3681,7 +3746,7 @@ mod encode_exec {
     #[summary("The state of executable definition path of unit before anything is encoded (stage0 Enc::new): no reach points are recorded and every fact is trusted, as in a pass without escapes")]
     #[effects(alloc)]
     fn new_exec(pg: &encode_spec::Prog, path: &str, unit: &str) -> Exec {
-        Exec { enc: encode_spec::new_enc(pg, path, unit), vars: table::new::<encode_terms::Val>(), var_rank: table::new::<usize>(), was: table::new::<encode_terms::Val>(), entry_measure: None, inputs: Vec::new(), dead: false, ghost: false, texts: Vec::new(), valid_decl: table::new::<bool>(), valid_depth: 0, valid_defs: Vec::new(), valid_memo: table::new::<bool>(), reaching: false, reach: Vec::new(), trust: None, loops: Vec::new(), backs: Vec::new(), sorts: String::new(), site: None, captured: None }
+        Exec { enc: encode_spec::new_enc(pg, path, unit), vars: table::new::<encode_terms::Val>(), var_rank: table::new::<usize>(), was: table::new::<encode_terms::Val>(), entry_measure: None, inputs: Vec::new(), dead: false, ghost: false, coded: table::new::<bool>(), texts: Vec::new(), valid_decl: table::new::<bool>(), valid_depth: 0, valid_defs: Vec::new(), valid_memo: table::new::<bool>(), reaching: false, reach: Vec::new(), trust: None, loops: Vec::new(), backs: Vec::new(), sorts: String::new(), site: None, captured: None }
     }
 
     #[summary("The name of a type parameter, if t is one")]

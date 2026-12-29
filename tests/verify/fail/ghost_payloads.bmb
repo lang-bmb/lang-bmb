@@ -1,0 +1,86 @@
+#[summary("A value built in a proof may hold what is outside its type: a match on it knows no range (ADR-0202)")]
+mod gpf {
+    enum O { A(u32), B }
+
+    enum W { I(O), N }
+
+    proof fn bits(x: u32)
+        ensures low(x - 1),
+    {
+        match mk(x) {
+            O::A(z) => { assert(z >= 0) by (bit_vector); },
+            O::B => {},
+        }
+    }
+
+    proof fn built(x: u32)
+        ensures low(x - 1),
+    {
+        let a: O = O::A(x - 1);
+        match &a {
+            O::A(y) => natural(*y),
+            O::B => {},
+        }
+    }
+
+    proof fn by_spec(x: u32)
+        ensures low(x - 1),
+    {
+        match mk(x) {
+            O::A(z) => natural(z),
+            O::B => {},
+        }
+    }
+
+    proof fn element(a: &[O], x: u32)
+        requires a.len() == 1, a[0] == O::A(x - 1),
+        ensures low(x - 1),
+    {
+        match &a[0] {
+            O::A(y) => natural(*y),
+            O::B => {},
+        }
+    }
+
+    spec fn low(x: i64) -> bool {
+        x >= 0
+    }
+
+    spec fn mk(x: u32) -> O {
+        O::A(x - 1)
+    }
+
+    proof fn natural(x: u32)
+        ensures low(x),
+    {}
+
+    #[effects(pure)]
+    fn reused(w: W, x: u32) -> (r: u32)
+        ensures low(x - 1),
+    {
+        proof {
+            match w {
+                W::I(h) => {},
+                W::N => {},
+            }
+            if x == 0 {
+                let h: O = O::A(x - 1);
+                match h {
+                    O::A(z) => natural(z),
+                    O::B => {},
+                }
+            }
+        }
+        3
+    }
+
+    proof fn through(a: &O, x: u32)
+        requires *a == O::A(x - 1),
+        ensures low(x - 1),
+    {
+        match a {
+            O::A(y) => natural(*y),
+            O::B => {},
+        }
+    }
+}

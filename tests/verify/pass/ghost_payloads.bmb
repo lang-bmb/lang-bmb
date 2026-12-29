@@ -1,0 +1,62 @@
+#[summary("A match in a proof block on a value of code knows the ranges of its payload, at every depth (ADR-0202)")]
+mod gpp {
+    enum O { A(u32), B }
+
+    struct S { o: O, k: u32 }
+
+    enum W { I(O), N }
+
+    proof fn asked(a: &O, x: u32)
+        requires *a == O::A(x),
+        ensures low(x),
+    {
+        match a {
+            O::A(y) => natural(*y),
+            O::B => {},
+        }
+    }
+
+    #[effects(pure)]
+    fn field(p: &S) -> () {
+        proof {
+            match &p.o {
+                O::A(y) => natural(*y),
+                O::B => {},
+            }
+        }
+    }
+
+    spec fn low(x: i64) -> bool {
+        x >= 0
+    }
+
+    proof fn natural(x: u32)
+        ensures low(x),
+    {}
+
+    #[effects(pure)]
+    fn nested(w: W) -> () {
+        proof {
+            match w {
+                W::I(h) => match h { O::A(z) => natural(z), O::B => {}, },
+                W::N => {},
+            }
+        }
+    }
+
+    #[effects(pure)]
+    fn whole(o: O) -> (r: u32)
+        ensures low(r),
+    {
+        proof {
+            match o {
+                O::A(z) => natural(z),
+                O::B => {},
+            }
+        }
+        match o {
+            O::A(z) => z,
+            O::B => 0,
+        }
+    }
+}

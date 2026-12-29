@@ -330,6 +330,11 @@
    "kind": "result changed",
    "name": "tests/run/std_str.bmb",
    "reason": "In the standard library `utf8::valid_up_to` passes 32 ASCII bytes at a time: its contract is the same, and so are what is accepted, the diagnostics and the normal form. The body and the functions it calls are new, so `bmb hash` gives it and its callers another identity."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/check/err/spec_widening.bmb",
+   "reason": "The advice on two integer types that differ in a specification names a spec fn parameter: the conversion it named before is refused in a specification."
   }
  ],
  "programs": {
@@ -562,7 +567,7 @@
    "src": "513fa55a9453464a"
   },
   "tests/check/err/spec_widening.bmb": {
-   "out": "2df7a5619ec89224",
+   "out": "05bb6abf5ff277c0",
    "src": "72ebdb86fd1e97a2"
   },
   "tests/check/err/specs.bmb": {
@@ -1189,6 +1194,10 @@
    "out": "9969daee165a0e9c",
    "src": "0e8305cb6b0026f5"
   },
+  "tests/verify/fail/ghost_payloads.bmb": {
+   "out": "24aff47ca3d356bc",
+   "src": "2eebc9d917bc5de5"
+  },
   "tests/verify/fail/hint_generic.bmb": {
    "out": "64192a22a6c197c6",
    "src": "1e881ad86ae71382"
@@ -1456,6 +1465,10 @@
   "tests/verify/pass/generics.bmb": {
    "out": "d2123d86e522e98b",
    "src": "4e1d0ab8bdb3153a"
+  },
+  "tests/verify/pass/ghost_payloads.bmb": {
+   "out": "71f3a3beee348701",
+   "src": "a01fb0a752dd825f"
   },
   "tests/verify/pass/index_preds.bmb": {
    "out": "665fc684880ca143",

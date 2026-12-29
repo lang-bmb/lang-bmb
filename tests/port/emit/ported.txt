@@ -489,6 +489,7 @@ tests/verify/fail/generic_mut_array.bmb
 tests/verify/fail/generic_mut_vec.bmb
 tests/verify/fail/generic_text.bmb
 tests/verify/fail/generics.bmb
+tests/verify/fail/ghost_payloads.bmb
 tests/verify/fail/hint_generic.bmb
 tests/verify/fail/inline_contracts.bmb
 tests/verify/fail/int_consts.bmb
@@ -556,6 +557,7 @@ tests/verify/pass/generic_growable_types.bmb
 tests/verify/pass/generic_invariants.bmb
 tests/verify/pass/generic_text.bmb
 tests/verify/pass/generics.bmb
+tests/verify/pass/ghost_payloads.bmb
 tests/verify/pass/index_preds.bmb
 tests/verify/pass/inline_contracts.bmb
 tests/verify/pass/invariants.bmb

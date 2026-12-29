@@ -21,6 +21,7 @@ The language surface carries its own version, apart from the compiler crate's.
 
 ### Compiler
 
+- A false contract could be proved through a `match` in a proof. The arm took the payload to be in its type, but a proof can build a value that is not (`O::A(x - 1)` at 0). The ranges are now known only for a value of code (ADR-0202), and a lemma that needs one of a parameter's payload states it in `requires`.
 - A type error in a specification no longer advises `x as T`, which a specification refuses. It names what works: pass the value through a `spec fn` whose parameter has the type, since that takes every integer type.
 - The hint of a failed proof names generic specification functions too, and a counterexample under one says so. Both left them out: the hint named functions that did not help, and values that hold were shown as a counterexample.
 - A proof the solver could not decide says when its counterexample rests on a specification function applied outside the type of a parameter. Only a refuted one said so.
