@@ -12,6 +12,11 @@ The language surface carries its own version, apart from the compiler crate's.
 - Since the freeze: `clone` is accepted for values that own memory (the self-hosting port needs it).
 - Since the freeze: `Vec<T>` with `T: Copy` has `extend_from_slice`, `extend_from_within` and `resize`. A loop of `push`es tests the capacity for every element, and a proved decompressor spent most of its time there.
 
+### Standard library
+
+- `std::slice::sort_indices` is a merge sort. It inserted one position at a time, so its time grew with the square of the length: 100,000 random keys took 1.8 s and take 0.01 s. Keys already in order are found by one scan. The contract is the same.
+- `std::base64` reads and writes characters through tables whose every entry is proved, and `std::utf8` passes 32 ASCII bytes at a time. Against the same work in Rust, decoding went from 9.2 times the time to 1.6, encoding from 3.6 to 1.3, and checking ASCII text from 42 to 1.4.
+
 ### Compiler
 
 - The proof gate, the checker, the normal form, the identity hash and LLVM IR generation are the compiler's own code; it runs Z3 and clang as external programs.

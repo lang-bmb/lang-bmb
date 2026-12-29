@@ -19,6 +19,11 @@ mod slice {
         forall|i: usize| i < r.len() ==> #[trigger] r[i] < n
     }
 
+    #[summary("Every position of `r` is in `lo..hi`")]
+    spec fn between(r: &[usize], lo: usize, hi: usize) -> bool {
+        forall|i: usize| i < r.len() ==> lo <= #[trigger] r[i] && r[i] < hi
+    }
+
     #[effects(pure)]
     fn binary_search<T: Copy + Ord>(v: &[T], x: T) -> (r: Result<usize, usize>)
         requires ascending::<T>(v),
@@ -47,13 +52,137 @@ mod slice {
         keys.len() < 1152921504606846975
     }
 
+    #[summary("Whether the keys of `lo..hi` never go down: a scan that ends at the first that does")]
+    #[effects(pure)]
+    fn climbs<T: Ord>(keys: &[T], lo: usize, hi: usize) -> (r: bool)
+        requires hi <= keys.len(),
+        ensures r ==> level::<T>(keys, lo, hi), !r ==> !level::<T>(keys, lo, hi),
+    {
+        for i in lo..hi
+            invariant level::<T>(keys, lo, i),
+        {
+            if i > lo && keys[i] < keys[i - 1] {
+                return false;
+            }
+        }
+        true
+    }
+
     #[summary("No position of `r` occurs twice")]
     spec fn distinct(r: &[usize]) -> bool {
         forall|i: usize, j: usize| i < j && j < r.len() ==> #[trigger] r[i] != #[trigger] r[j]
     }
 
+    #[summary("Every position of `r` comes before those of `a` from `i` on")]
+    spec fn first<T: Ord>(keys: &[T], r: &[usize], a: &[usize], i: usize) -> bool {
+        forall|p: usize, q: usize| p < r.len() && i <= q && q < a.len() ==> before::<T>(keys, #[trigger] r[p], #[trigger] a[q])
+    }
+
+    #[summary("The positions `lo..hi` as they are, when their keys never go down")]
+    #[effects(alloc)]
+    #[uses(before)]
+    fn in_place<T: Ord>(keys: &[T], lo: usize, hi: usize) -> (r: Vec<usize>)
+        requires lo <= hi, level::<T>(keys, lo, hi),
+        ensures r.len() == hi - lo, between(r.as_slice(), lo, hi), ordered::<T>(keys, r.as_slice()),
+    {
+        let mut out: Vec<usize> = Vec::new();
+        for i in lo..hi
+            invariant out.len() == i - lo, forall|k: usize| k < out.len() ==> #[trigger] out[k] == lo + k,
+        {
+            out.push(i);
+        }
+        out
+    }
+
+    #[summary("The positions `lo..hi` in stable order by `keys`, by insertion: each new position moves back past every position with a larger key")]
+    #[effects(alloc)]
+    #[uses(before)]
+    fn insert_range<T: Ord>(keys: &[T], lo: usize, hi: usize) -> (r: Vec<usize>)
+        requires lo <= hi, hi <= keys.len(),
+        ensures r.len() == hi - lo, between(r.as_slice(), lo, hi), ordered::<T>(keys, r.as_slice()),
+    {
+        let mut out: Vec<usize> = Vec::new();
+        for i in 0..hi - lo
+            invariant out.len() == i, between(out.as_slice(), lo, lo + i), ordered_but::<T>(keys, out.as_slice(), i, i),
+        {
+            let x: usize = lo + i;
+            out.push(x);
+            let mut j: usize = i;
+            while j > 0 && keys[out[j - 1]] > keys[x]
+                invariant j <= i, i < hi - lo, out.len() == i + 1, x == lo + i, x < keys.len(), out[j] == x, between(out.as_slice(), lo, x + 1), others_below(out.as_slice(), j, i + 1, x), ordered_but::<T>(keys, out.as_slice(), j, i + 1), above::<T>(keys, out.as_slice(), j, i + 1, x),
+                decreases j,
+            {
+                out[j] = out[j - 1];
+                out[j - 1] = x;
+                j = j - 1;
+            }
+        }
+        out
+    }
+
+    #[summary("The keys of `lo..hi` never go down")]
+    spec fn level<T: Ord>(keys: &[T], lo: usize, hi: usize) -> bool {
+        forall|a: usize, b: usize| lo <= a && a < b && b < hi ==> #[trigger] keys[a] <= #[trigger] keys[b]
+    }
+
+    #[summary("Merges two ordered lists of positions, every position of `a` below every one of `b`: a position of `b` goes first only when its key is smaller, so equal keys stay in order")]
+    #[effects(alloc)]
+    #[uses(before)]
+    fn merge<T: Ord>(keys: &[T], a: &[usize], b: &[usize], lo: usize, mid: usize, hi: usize) -> (r: Vec<usize>)
+        requires mid <= hi, hi <= keys.len(), a.len() + b.len() == hi - lo, lo <= mid, between(a, lo, mid), between(b, mid, hi), ordered::<T>(keys, a), ordered::<T>(keys, b),
+        ensures r.len() == hi - lo, between(r.as_slice(), lo, hi), ordered::<T>(keys, r.as_slice()),
+    {
+        let mut out: Vec<usize> = Vec::with_capacity(if hi - lo < 1000000000000 { hi - lo } else { 0 });
+        let mut i: usize = 0;
+        let mut j: usize = 0;
+        while i < a.len() && j < b.len()
+            invariant i <= a.len(), j <= b.len(), out.len() == i + j, between(out.as_slice(), lo, hi), ordered::<T>(keys, out.as_slice()), first::<T>(keys, out.as_slice(), a, i), first::<T>(keys, out.as_slice(), b, j),
+            decreases a.len() - i + (b.len() - j),
+        {
+            let x: usize = a[i];
+            let y: usize = b[j];
+            let later: bool = keys[y] < keys[x];
+            let z: usize = if later {
+                y
+            } else {
+                x
+            };
+            out.push(z);
+            j = if later {
+                j + 1
+            } else {
+                j
+            };
+            i = if later {
+                i
+            } else {
+                i + 1
+            };
+        }
+        while i < a.len()
+            invariant i <= a.len(), i < a.len() ==> j == b.len(), out.len() == i + j, j <= b.len(), between(out.as_slice(), lo, hi), ordered::<T>(keys, out.as_slice()), first::<T>(keys, out.as_slice(), a, i), first::<T>(keys, out.as_slice(), b, j),
+            decreases a.len() - i,
+        {
+            out.push(a[i]);
+            i = i + 1;
+        }
+        while j < b.len()
+            invariant i == a.len(), j <= b.len(), out.len() == i + j, between(out.as_slice(), lo, hi), ordered::<T>(keys, out.as_slice()), first::<T>(keys, out.as_slice(), b, j),
+            decreases b.len() - j,
+        {
+            out.push(b[j]);
+            j = j + 1;
+        }
+        out
+    }
+
     spec fn order_of<T: Ord>(r: &[usize], keys: &[T]) -> bool {
         sorted_order::<T>(r, keys)
+    }
+
+    #[summary("The positions of `r` are in stable order by `keys`")]
+    spec fn ordered<T: Ord>(keys: &[T], r: &[usize]) -> bool {
+        forall|a: usize, b: usize| a < b && b < r.len() ==> before::<T>(keys, #[trigger] r[a], #[trigger] r[b])
     }
 
     #[summary("The positions `r[0..n]` are in stable order by `keys`, except that position `j` of `r` is left out (`n` when none is)")]
@@ -79,32 +208,33 @@ mod slice {
         }
     }
 
-    #[summary("The positions of `keys` in the order of their keys, equal keys in the order of their positions: the order Rust's stable `sort_by_key` puts the items in (`v[r[0]], v[r[1]], ..` is the sorted `v`). By insertion: each new position moves back past every position with a larger key")]
+    #[summary("The positions of `keys` in the order of their keys, equal keys in the order of their positions: the order Rust's stable `sort_by_key` puts the items in (`v[r[0]], v[r[1]], ..` is the sorted `v`)")]
     #[effects(alloc)]
-    #[uses(before)]
+    #[uses(before, below, ordered_but)]
     fn sort_indices<T: Ord>(keys: &[T]) -> (out: Vec<usize>)
         ensures sorted_order::<T>(out.as_slice(), keys),
     {
-        let mut r: Vec<usize> = Vec::new();
-        let mut i: usize = 0;
-        while i < keys.len()
-            invariant i <= keys.len(), r.len() == i, below(r.as_slice(), i), ordered_but::<T>(keys, r.as_slice(), i, i),
-            decreases keys.len() - i,
-        {
-            r.push(i);
-            let mut j: usize = i;
-            while j > 0 && keys[r[j - 1]] > keys[i]
-                invariant j <= i, r.len() == i + 1, i < keys.len(), r[j] == i, below(r.as_slice(), i + 1), others_below(r.as_slice(), j, i + 1, i), ordered_but::<T>(keys, r.as_slice(), j, i + 1), above::<T>(keys, r.as_slice(), j, i + 1, i),
-                decreases j,
-            {
-                let t: usize = r[j - 1];
-                r[j - 1] = i;
-                r[j] = t;
-                j = j - 1;
-            }
-            i = i + 1;
+        sort_range::<T>(keys, 0, keys.len())
+    }
+
+    #[summary("The positions `lo..hi` in stable order by `keys`: as they are when the keys never go down, else each half, then merged")]
+    #[effects(alloc)]
+    #[uses(before)]
+    fn sort_range<T: Ord>(keys: &[T], lo: usize, hi: usize) -> (r: Vec<usize>)
+        requires lo <= hi, hi <= keys.len(),
+        ensures r.len() == hi - lo, between(r.as_slice(), lo, hi), ordered::<T>(keys, r.as_slice()),
+        decreases hi - lo,
+    {
+        if climbs::<T>(keys, lo, hi) {
+            in_place::<T>(keys, lo, hi)
+        } else if hi - lo <= 16 {
+            insert_range::<T>(keys, lo, hi)
+        } else {
+            let mid: usize = lo + (hi - lo) / 2;
+            let a: Vec<usize> = sort_range::<T>(keys, lo, mid);
+            let b: Vec<usize> = sort_range::<T>(keys, mid, hi);
+            merge::<T>(keys, a.as_slice(), b.as_slice(), lo, mid, hi)
         }
-        r
     }
 
     #[summary("A stable order of `keys` is a permutation of its positions: each below the length, none twice")]

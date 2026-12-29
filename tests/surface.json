@@ -315,12 +315,27 @@
    "kind": "result changed",
    "name": "tests/run/std_text_keys.bmb",
    "reason": "In the standard library `BTreeMap::value_at` says which value it gives: contracts only, so `bmb hash` gives the functions and their callers another identity. The code that runs, what is accepted, the diagnostics and the normal form are the same."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_slice.bmb",
+   "reason": "In the standard library `slice::sort_indices` merges sorted halves instead of inserting one position at a time: its contract is the same, and so are what is accepted, the diagnostics and the normal form. The body and the functions it calls are new, so `bmb hash` gives it and its callers another identity."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_json.bmb",
+   "reason": "In the standard library `utf8::valid_up_to` passes 32 ASCII bytes at a time: its contract is the same, and so are what is accepted, the diagnostics and the normal form. The body and the functions it calls are new, so `bmb hash` gives it and its callers another identity."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_str.bmb",
+   "reason": "In the standard library `utf8::valid_up_to` passes 32 ASCII bytes at a time: its contract is the same, and so are what is accepted, the diagnostics and the normal form. The body and the functions it calls are new, so `bmb hash` gives it and its callers another identity."
   }
  ],
  "programs": {
   "lib/std": {
-   "out": "5be768a6777193a0",
-   "src": "f3e5a27a5b246e5e"
+   "out": "f0a25a789478bfc6",
+   "src": "d99a2a1624ce3ef6"
   },
   "tests/check/err/arith_methods.bmb": {
    "out": "0316b2e9f7cbdc81",
@@ -955,7 +970,7 @@
    "src": "95ba6f81a6925d5c"
   },
   "tests/run/std_json.bmb": {
-   "out": "58f412e0552beb46",
+   "out": "1a5bdb8c1dcdf052",
    "src": "c9f0ce07ea273fde"
   },
   "tests/run/std_moved_values.bmb": {
@@ -967,11 +982,11 @@
    "src": "eb128fb3ff93de22"
   },
   "tests/run/std_slice.bmb": {
-   "out": "1d78c8a369f9406a",
+   "out": "a7fcffaa5e1161b5",
    "src": "2b82eb5ba9bb733f"
   },
   "tests/run/std_str.bmb": {
-   "out": "a630a6f211a6d45c",
+   "out": "2f536ee094346655",
    "src": "f685a34c5a94f9b4"
   },
   "tests/run/std_text_keys.bmb": {

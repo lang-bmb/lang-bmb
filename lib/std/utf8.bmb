@@ -30,6 +30,46 @@ mod utf8 {
         n == s.len()
     }
 
+    #[summary("The `n` bytes of `s` from `i` on are ASCII")]
+    spec fn low(s: &[u8], i: usize, n: usize) -> bool {
+        i + n <= s.len() && (forall|k: usize| i <= k && k < i + n ==> #[trigger] s[k] < 128)
+    }
+
+    #[summary("Whether the 32 bytes from `i` on are ASCII")]
+    #[effects(pure)]
+    fn low32(s: &[u8], i: usize) -> (r: bool)
+        requires i + 32 <= s.len(),
+        ensures r ==> low(s, i, 32),
+    {
+        let mut hi: u8 = 0;
+        let mut k: usize = 0;
+        while k < 32
+            invariant k <= 32, i + 32 <= s.len(), hi < 128 ==> low(s, i, k),
+            decreases 32 - k,
+        {
+            let b: u8 = s[i + k];
+            proof {
+                assert(hi | b < 128 ==> hi < 128 && b < 128) by (bit_vector);
+            }
+            hi = hi | b;
+            k = k + 1;
+        }
+        hi < 128
+    }
+
+    #[summary("ASCII bytes after a well-formed prefix make a longer one: each is a sequence")]
+    #[uses(parses, seq_len)]
+    proof fn low_run(s: &[u8], i: usize, n: usize)
+        requires low(s, i, n), valid_upto(s, i),
+        ensures valid_upto(s, i + n),
+        decreases n,
+    {
+        if n > 0 {
+            low_run(s, i, n - 1);
+            parses_extend(s, 0, i + n - 1);
+        }
+    }
+
     #[summary("The scan is deterministic: a concatenation that reaches `r` and one that reaches past it agree up to `r`, so a sequence starts at `r`")]
     #[uses(parses)]
     proof fn parse_goes_on(s: &[u8], a: usize, r: usize, n: usize)
@@ -138,14 +178,21 @@ mod utf8 {
             invariant valid_upto(s, i),
             decreases s.len() - i,
         {
-            let w: usize = width(s, i);
-            if w == 0 {
-                break;
+            if s[i] < 128 && s.len() - i >= 32 && low32(s, i) {
+                proof {
+                    low_run(s, i, 32);
+                }
+                i = i + 32;
+            } else {
+                let w: usize = width(s, i);
+                if w == 0 {
+                    break;
+                }
+                proof {
+                    parses_extend(s, 0, i);
+                }
+                i = i + w;
             }
-            proof {
-                parses_extend(s, 0, i);
-            }
-            i = i + w;
         }
         i
     }

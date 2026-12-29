@@ -104,6 +104,54 @@ mod base64 {
         r == alpha(x) && sym(r) && vz(r) == x
     }
 
+    #[effects(pure)]
+    #[uses(pads, sym, val, vz, well_formed)]
+    fn checked(tab: &[u8], t: &[u8]) -> (r: bool)
+        requires is_table(tab),
+        ensures valid_result(t, r),
+    {
+        let m: usize = t.len();
+        if m % 4 != 0 {
+            return false;
+        }
+        let p: usize = if m >= 1 && t[m - 1] == b'=' {
+            if m >= 2 && t[m - 2] == b'=' {
+                2
+            } else {
+                1
+            }
+        } else {
+            0
+        };
+        let mut ok: bool = true;
+        let mut i: usize = 0;
+        while i < m && ok
+            invariant i <= m, ok ==> ok_upto(t, i), !ok ==> 0 < i && bad_at(t, i - 1),
+            decreases m - i,
+        {
+            if m - i >= 32 && plain32(tab, t, i) {
+                i = i + 32;
+            } else {
+                let c: u8 = t[i];
+                let v: u8 = value(c);
+                if !(v < 64 && c != b'=') && !(c == b'=' && i + p >= m) {
+                    ok = false;
+                }
+                i = i + 1;
+            }
+        }
+        if !ok {
+            return false;
+        }
+        if p == 1 && value(t[m - 2]) % 4 != 0 {
+            return false;
+        }
+        if p == 2 && value(t[m - 3]) % 16 != 0 {
+            return false;
+        }
+        true
+    }
+
     spec fn count_ok(c: usize) -> bool {
         1 <= c && c <= 3
     }
@@ -157,7 +205,8 @@ mod base64 {
     fn decode(t: &[u8]) -> (r: Option<Vec<u8>>)
         ensures decoded(t, r),
     {
-        if !is_valid(t) {
+        let tab: [u8; 256] = table();
+        if !checked(&tab, t) {
             return None;
         }
         let m: usize = t.len();
@@ -171,15 +220,15 @@ mod base64 {
         } else {
             0
         };
-        let mut v: Vec<u8> = Vec::new();
+        let mut v: Vec<u8> = Vec::with_capacity(3 * groups);
         if groups > 0 {
             let last: usize = groups - 1;
             for g in 0..last
                 invariant m == t.len(), groups * 4 == m, well_formed(t), dec_prefix(t, v.as_slice(), 3 * g),
             {
-                push_bytes(&mut v, t, g, 3);
+                push_bytes(&tab, &mut v, t, g, 3);
             }
-            push_bytes(&mut v, t, last, 3 - p);
+            push_bytes(&tab, &mut v, t, last, 3 - p);
         }
         Some(v)
     }
@@ -263,11 +312,12 @@ mod base64 {
     {
         let n: usize = s.len();
         let full: usize = n / 3;
+        let abc: [u8; 64] = letters();
         let mut t: Vec<u8> = Vec::with_capacity((n + 2) / 3 * 4);
         for g in 0..full
             invariant full * 3 <= n, enc_upto(s, t.as_slice(), g), dec_upto(t.as_slice(), s, 3 * g),
         {
-            push_group(&mut t, s, g);
+            push_group(&abc, &mut t, s, g);
         }
         if n - 3 * full == 1 {
             push_one(&mut t, s, full);
@@ -359,48 +409,24 @@ mod base64 {
         r == e3(c) && r < 64
     }
 
+    #[summary("The 64 characters of the alphabet by value")]
+    spec fn is_letters(a: &[u8]) -> bool {
+        a.len() == 64 && (forall|x: usize| x < 64 ==> #[trigger] a[x] == alpha(x) && sym(a[x]) && vz(a[x]) == x)
+    }
+
+    #[summary("The value of every byte as a character: 64 for one outside the alphabet")]
+    spec fn is_table(t: &[u8]) -> bool {
+        t.len() == 256 && (forall|c: usize| c < 256 ==> #[trigger] t[c] == val(c))
+    }
+
     #[summary("Whether `t` is a canonical encoding")]
     #[effects(pure)]
     #[uses(pads, sym, val, vz, well_formed)]
     fn is_valid(t: &[u8]) -> (r: bool)
         ensures valid_result(t, r),
     {
-        let m: usize = t.len();
-        if m % 4 != 0 {
-            return false;
-        }
-        let p: usize = if m >= 1 && t[m - 1] == b'=' {
-            if m >= 2 && t[m - 2] == b'=' {
-                2
-            } else {
-                1
-            }
-        } else {
-            0
-        };
-        let mut ok: bool = true;
-        let mut i: usize = 0;
-        while i < m && ok
-            invariant i <= m, ok ==> ok_upto(t, i), !ok ==> 0 < i && bad_at(t, i - 1),
-            decreases m - i,
-        {
-            let c: u8 = t[i];
-            let v: u8 = value(c);
-            if !(v < 64 && c != b'=') && !(c == b'=' && i + p >= m) {
-                ok = false;
-            }
-            i = i + 1;
-        }
-        if !ok {
-            return false;
-        }
-        if p == 1 && value(t[m - 2]) % 4 != 0 {
-            return false;
-        }
-        if p == 2 && value(t[m - 3]) % 16 != 0 {
-            return false;
-        }
-        true
+        let tab: [u8; 256] = table();
+        checked(&tab, t)
     }
 
     spec fn is_vz(c: u8, r: u8) -> bool {
@@ -421,6 +447,33 @@ mod base64 {
         sym(t[4 * g]) && sym(t[4 * g + 1]) && sym(t[4 * g + 2]) && t[4 * g + 3] == 61 && val(t[4 * g + 2]) % 4 == 0
     }
 
+    #[summary("The character of a 6-bit value, by the table")]
+    #[effects(pure)]
+    fn letter(a: &[u8], x: u8) -> (r: u8)
+        requires is_letters(a), six(x),
+        ensures char_result(x, r),
+    {
+        a[x as usize]
+    }
+
+    #[effects(pure)]
+    #[uses(alpha, sym, val, vz)]
+    fn letters() -> (a: [u8; 64])
+        ensures is_letters(&a),
+    {
+        [65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 43, 47]
+    }
+
+    #[summary("A character's value by the table, `=` counting as zero")]
+    #[effects(pure)]
+    #[uses(val)]
+    fn look(tab: &[u8], c: u8) -> (r: u8)
+        requires is_table(tab), six(vz(c)),
+        ensures is_vz(c, r),
+    {
+        tab[c as usize] % 64
+    }
+
     spec fn ok_upto(t: &[u8], n: usize) -> bool {
         n <= t.len() && (forall|i: usize| i < n ==> sym(#[trigger] t[i]) || t[i] == 61 && i + pads(t) >= t.len())
     }
@@ -438,40 +491,69 @@ mod base64 {
         }
     }
 
+    #[summary("The `n` characters of `t` from `i` on are in the alphabet, `=` left out")]
+    spec fn plain(t: &[u8], i: usize, n: usize) -> bool {
+        i + n <= t.len() && (forall|k: usize| i <= k && k < i + n ==> val(#[trigger] t[k]) < 64)
+    }
+
+    #[summary("Whether the 32 characters from `i` on are in the alphabet, `=` left out")]
+    #[effects(pure)]
+    #[uses(val)]
+    fn plain32(tab: &[u8], t: &[u8], i: usize) -> (r: bool)
+        requires is_table(tab), i + 32 <= t.len(),
+        ensures r ==> plain(t, i, 32),
+    {
+        let mut all: u8 = 0;
+        let mut k: usize = 0;
+        while k < 32
+            invariant k <= 32, i + 32 <= t.len(), all < 64 ==> plain(t, i, k),
+            decreases 32 - k,
+        {
+            let c: u8 = t[i + k];
+            let y: u8 = tab[c as usize];
+            proof {
+                assert(all | y < 64 ==> all < 64 && y < 64) by (bit_vector);
+            }
+            all = all | y;
+            k = k + 1;
+        }
+        all < 64
+    }
+
     #[summary("Appends the first `c` bytes the characters of group `g` encode")]
     #[effects(alloc)]
     #[uses(dec_byte, kept)]
-    fn push_bytes(v: &mut Vec<u8>, t: &[u8], g: usize, c: usize) -> ()
-        requires digits(t, g), count_ok(c),
+    fn push_bytes(tab: &[u8], v: &mut Vec<u8>, t: &[u8], g: usize, c: usize) -> ()
+        requires is_table(tab), digits(t, g), count_ok(c),
         ensures appended(v.as_slice(), old(v).as_slice(), t, g, c),
     {
-        let x0: u8 = value(t[4 * g]);
-        let x1: u8 = value(t[4 * g + 1]);
-        let x2: u8 = value(t[4 * g + 2]);
-        let x3: u8 = value(t[4 * g + 3]);
+        let x0: u8 = look(tab, t[4 * g]);
+        let x1: u8 = look(tab, t[4 * g + 1]);
+        let x2: u8 = look(tab, t[4 * g + 2]);
+        let x3: u8 = look(tab, t[4 * g + 3]);
+        if c == 3 {
+            let three: [u8; 3] = [byte0(x0, x1), byte1(x1, x2), byte2(x2, x3)];
+            v.extend_from_slice(&three);
+            return;
+        }
         v.push(byte0(x0, x1));
         if c >= 2 {
             v.push(byte1(x1, x2));
-        }
-        if c >= 3 {
-            v.push(byte2(x2, x3));
         }
     }
 
     #[summary("Appends the encoding of the whole group `g` of `s`")]
     #[effects(alloc)]
     #[uses(at0, d0, d1, d2, dec_byte, e0, e1, e2, e3, enc_at, kept)]
-    fn push_group(t: &mut Vec<u8>, s: &[u8], g: usize) -> ()
-        requires fits(s), group_in(s, g), groups_done(t.as_slice(), g),
+    fn push_group(a: &[u8], t: &mut Vec<u8>, s: &[u8], g: usize) -> ()
+        requires is_letters(a), fits(s), group_in(s, g), groups_done(t.as_slice(), g),
         ensures grown(t.as_slice(), old(t).as_slice(), g), enc_c(s, t.as_slice(), g, 0), enc_c(s, t.as_slice(), g, 1), enc_c(s, t.as_slice(), g, 2), enc_c(s, t.as_slice(), g, 3), dec_b(s, t.as_slice(), g, 0), dec_b(s, t.as_slice(), g, 1), dec_b(s, t.as_slice(), g, 2), syms4(t.as_slice(), g),
     {
         let b0: u8 = s[3 * g];
         let b1: u8 = s[3 * g + 1];
         let b2: u8 = s[3 * g + 2];
-        t.push(char_of(field0(b0)));
-        t.push(char_of(field1(b0, b1)));
-        t.push(char_of(field2(b1, b2)));
-        t.push(char_of(field3(b2)));
+        let four: [u8; 4] = [letter(a, field0(b0)), letter(a, field1(b0, b1)), letter(a, field2(b1, b2)), letter(a, field3(b2))];
+        t.extend_from_slice(&four);
     }
 
     #[summary("Appends the encoding of the last group `g` of `s`, of one byte")]
@@ -532,6 +614,14 @@ mod base64 {
 
     spec fn syms4(t: &[u8], g: usize) -> bool {
         sym(t[4 * g]) && sym(t[4 * g + 1]) && sym(t[4 * g + 2]) && sym(t[4 * g + 3])
+    }
+
+    #[effects(pure)]
+    #[uses(val)]
+    fn table() -> (t: [u8; 256])
+        ensures is_table(&t),
+    {
+        [64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 62, 64, 64, 64, 63, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 64, 64, 64, 64, 64, 64, 64, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 64, 64, 64, 64, 64, 64, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64]
     }
 
     spec fn tail_at(s: &[u8], g: usize, k: usize) -> bool {
