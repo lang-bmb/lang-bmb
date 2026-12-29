@@ -346,6 +346,9 @@ mod prove {
             if cex2.len() > 0 {
                 msg.push_str("; unconfirmed counterexample: ");
                 msg.push_str(cex2.as_str());
+                if opts.jobs.len() == 0 {
+                    msg.push_str(outside(sol, cx, pg, pl).as_str());
+                }
             }
             let bound: Option<diag::Bound> = if bounded_none {
                 Some(diag::Bound { b: 8, l: 4 })

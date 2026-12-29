@@ -11406,6 +11406,9 @@ fn verify_pass(
                     };
                     if !cex.is_empty() {
                         msg.push_str(&format!("; unconfirmed counterexample: {cex}"));
+                        if !REFINE.with(|r| r.borrow().is_some()) {
+                            msg.push_str(&outside(sol, &axiom_parts, &q, ground, &prog));
+                        }
                     }
                     let mut d = Diag::new("E0811", o.span, msg).of_obligation(o.code);
                     if bounded_none {

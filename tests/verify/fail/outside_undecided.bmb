@@ -1,0 +1,31 @@
+#[summary("A proof the solver could not decide says when its counterexample rests on a spec fn applied outside the type of a parameter, where its value is unknown")]
+mod outside_undecided {
+    spec fn least(a: usize, b: usize) -> usize {
+        if a <= b { a } else { b }
+    }
+
+    // `steps(i, j - 1) + 1` may be past every `usize` as far as the proof
+    // of `within` knows: only the first of the two calls is bounded.
+    spec fn steps(i: usize, j: usize) -> usize
+        decreases i + j,
+    {
+        if i == 0 {
+            j
+        } else if j == 0 {
+            i
+        } else {
+            least(steps(i, j - 1) + 1, steps(i - 1, j) + 1)
+        }
+    }
+
+    #[uses(least)]
+    proof fn within(i: usize, j: usize)
+        requires i < 1000, j < 1000,
+        ensures steps(i, j) <= i + j,
+        decreases i + j,
+    {
+        if i > 0 && j > 0 {
+            within(i, j - 1);
+        }
+    }
+}
