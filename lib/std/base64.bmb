@@ -77,16 +77,25 @@ mod base64 {
         requires six(x),
         ensures char_result(x, r),
     {
-        if x < 26 {
-            x + 65
-        } else if x < 52 {
-            x + 71
-        } else if x < 62 {
-            x - 4
-        } else if x == 62 {
+        let p: u8 = if x == 62 {
             43
         } else {
             47
+        };
+        let q: u8 = if x < 62 {
+            x.wrapping_sub(4)
+        } else {
+            p
+        };
+        let l: u8 = if x < 52 {
+            x + 71
+        } else {
+            q
+        };
+        if x < 26 {
+            x + 65
+        } else {
+            l
         }
     }
 
@@ -556,13 +565,10 @@ mod base64 {
     fn value(c: u8) -> (r: u8)
         ensures is_vz(c, r),
     {
-        if c >= 65 && c <= 90 {
-            c - 65
-        } else if c >= 97 && c <= 122 {
-            c - 71
-        } else if c >= 48 && c <= 57 {
-            c + 4
-        } else if c == 43 {
+        let u: u8 = c.wrapping_sub(65);
+        let l: u8 = c.wrapping_sub(97);
+        let d: u8 = c.wrapping_sub(48);
+        let p: u8 = if c == 43 {
             62
         } else if c == 47 {
             63
@@ -570,6 +576,21 @@ mod base64 {
             0
         } else {
             64
+        };
+        let q: u8 = if d < 10 {
+            d + 52
+        } else {
+            p
+        };
+        let a: u8 = if l < 26 {
+            l + 26
+        } else {
+            q
+        };
+        if u < 26 {
+            u
+        } else {
+            a
         }
     }
 

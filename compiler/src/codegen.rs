@@ -227,7 +227,9 @@ entry:
   %cap = load i64, ptr %cp
   %z = icmp eq i64 %cap, 0
   %d = shl i64 %cap, 1
-  %new = select i1 %z, i64 4, i64 %d
+  %byte = icmp eq i64 %size, 1
+  %first = select i1 %byte, i64 8, i64 4
+  %new = select i1 %z, i64 %first, i64 %d
   %b = call i64 @bmb_vec_bytes(i64 %new, i64 %size)
   %buf = load ptr, ptr %h
   %p = call ptr @realloc(ptr %buf, i64 %b)
@@ -272,8 +274,10 @@ grow:
   %d = shl nuw i64 %cap, 1
   %big = icmp ugt i64 %need, %d
   %w = select i1 %big, i64 %need, i64 %d
-  %small = icmp ult i64 %w, 4
-  %new = select i1 %small, i64 4, i64 %w
+  %byte = icmp eq i64 %size, 1
+  %first = select i1 %byte, i64 8, i64 4
+  %small = icmp ult i64 %w, %first
+  %new = select i1 %small, i64 %first, i64 %w
   %b = call i64 @bmb_vec_bytes(i64 %new, i64 %size)
   %old = load ptr, ptr %h
   %p = call ptr @realloc(ptr %old, i64 %b)

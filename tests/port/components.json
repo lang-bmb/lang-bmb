@@ -513,8 +513,8 @@
         "selfhost/codegen_text.bmb"
       ],
       "pin": {
-        "stage0": "4e03f04fa2d5666c30a883f6d4347908f35fcf6c6a2184793c21c340f777bef6",
-        "port": "9cbe6d81ae882c05f66a587055501078c08aac25b396d08a4e5be3ccdd207c96"
+        "stage0": "8e3986624932b7061249b53dac21015a06a1a978f778123351dc65250a7aeb40",
+        "port": "bfe745bf3d563896f1b632e4293f141c7495146ba6d5ab871d1f7c4487a0a61b"
       },
       "ledger": {
         "session_tokens": null,
