@@ -613,20 +613,6 @@ mod prove {
         names_once(pairs.as_slice())
     }
 
-    #[summary("The names of pairs, one for each run of equal names: the instances of a generic spec fn follow each other in path order and share its name")]
-    #[effects(alloc)]
-    fn names_once(pairs: &[encode_terms::Pair]) -> Vec<String> {
-        let mut out: Vec<String> = Vec::new();
-        for i in 0..pairs.len()
-            invariant 0 <= i && i <= pairs.len(),
-        {
-            if i == 0 || pairs[i].a != pairs[i - 1].a {
-                out.push(pairs[i].a.clone());
-            }
-        }
-        out
-    }
-
     #[summary("The slot in out of the first definition in path order of spans that has a status in out and whose text holds position at (the search of stage0 split_pass)")]
     #[effects(alloc)]
     fn home_of(spans: &table::Table<source::Span>, out: &table::Table<DefResult>, at: source::Span) -> Option<usize> {
@@ -852,6 +838,20 @@ mod prove {
             }
         }
         false
+    }
+
+    #[summary("The names of pairs, one for each run of equal names: the instances of a generic spec fn follow each other in path order and share its name")]
+    #[effects(alloc)]
+    fn names_once(pairs: &[encode_terms::Pair]) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for i in 0..pairs.len()
+            invariant 0 <= i && i <= pairs.len(),
+        {
+            if i == 0 || pairs[i].a != pairs[i - 1].a {
+                out.push(pairs[i].a.clone());
+            }
+        }
+        out
     }
 
     #[summary("Whether d has no fix")]

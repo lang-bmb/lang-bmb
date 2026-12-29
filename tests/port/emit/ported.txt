@@ -489,6 +489,7 @@ tests/verify/fail/generic_mut_array.bmb
 tests/verify/fail/generic_mut_vec.bmb
 tests/verify/fail/generic_text.bmb
 tests/verify/fail/generics.bmb
+tests/verify/fail/hint_generic.bmb
 tests/verify/fail/inline_contracts.bmb
 tests/verify/fail/int_consts.bmb
 tests/verify/fail/invariants.bmb
@@ -500,6 +501,7 @@ tests/verify/fail/mut_match.bmb
 tests/verify/fail/nested_vecs.bmb
 tests/verify/fail/nonlinear.bmb
 tests/verify/fail/outside_params.bmb
+tests/verify/fail/outside_undecided.bmb
 tests/verify/fail/owned_fields.bmb
 tests/verify/fail/proofs.bmb
 tests/verify/fail/ranges.bmb

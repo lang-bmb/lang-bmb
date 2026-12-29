@@ -1189,6 +1189,10 @@
    "out": "9969daee165a0e9c",
    "src": "0e8305cb6b0026f5"
   },
+  "tests/verify/fail/hint_generic.bmb": {
+   "out": "64192a22a6c197c6",
+   "src": "1e881ad86ae71382"
+  },
   "tests/verify/fail/inline_contracts.bmb": {
    "out": "d193a94835470cb0",
    "src": "afd6fdad4f8e09e4"
@@ -1232,6 +1236,10 @@
   "tests/verify/fail/outside_params.bmb": {
    "out": "69020b3b3c33acd2",
    "src": "4ff86cce6553055c"
+  },
+  "tests/verify/fail/outside_undecided.bmb": {
+   "out": "3f40aa9ea7111ef3",
+   "src": "de16079930cc3c38"
   },
   "tests/verify/fail/owned_fields.bmb": {
    "out": "ffc834a7f7e0f6e8",
