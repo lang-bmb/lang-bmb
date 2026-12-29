@@ -9315,8 +9315,8 @@ pub fn results_determined(
     let spec_syms: Vec<(String, String)> = prog
         .defs
         .iter()
-        .filter(|(_, d)| d.f.kind == FnKind::Spec && !d.inst)
-        .map(|(p, _)| (p.clone(), sym(p)))
+        .filter(|(p, d)| d.f.kind == FnKind::Spec && t.fns[*p].trait_of.is_none())
+        .map(|(p, _)| (generic_of(p).to_string(), sym(p)))
         .collect();
     for (path, d) in &prog.defs {
         let f = d.f;
@@ -10363,12 +10363,13 @@ fn verify_pass(
         ));
     }
 
-    // Every spec fn by SMT symbol, for proof-context suggestions.
+    // Every spec fn by SMT symbol, an instance by its generic name, for
+    // proof-context suggestions; not a trait's own, which may have no body.
     let spec_syms: Vec<(String, String)> = prog
         .defs
         .iter()
-        .filter(|(_, d)| d.f.kind == FnKind::Spec && !d.inst)
-        .map(|(p, _)| (p.clone(), sym(p)))
+        .filter(|(p, d)| d.f.kind == FnKind::Spec && t.fns[*p].trait_of.is_none())
+        .map(|(p, _)| (generic_of(p).to_string(), sym(p)))
         .collect();
     let layouts = prog.spec_layouts();
     let result_syms: Vec<(String, String)> = {
@@ -10861,8 +10862,12 @@ fn verify_pass(
                     &d.mod_path,
                 )
             };
-            let hint_of =
-                |hidden: &[(String, String)]| hidden.iter().map(|(n, _)| n.clone()).collect();
+            // One name for the instances of a generic spec fn.
+            let hint_of = |hidden: &[(String, String)]| {
+                let mut names: Vec<String> = hidden.iter().map(|(n, _)| n.clone()).collect();
+                names.dedup();
+                names
+            };
             // The executable functions whose result symbol the query holds
             // (ADR-0177): unknown but for "equal arguments, equal results".
             let results: Vec<String> = result_syms

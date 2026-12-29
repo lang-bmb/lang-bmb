@@ -1,0 +1,34 @@
+#[summary("The hint names a generic spec fn the proof sees only by name, once for its instances, and leaves out a trait's own method, which has no body to reveal")]
+mod hint_generic {
+    trait Key {
+        spec fn code(self: &Self) -> u64;
+    }
+
+    spec fn within<T>(s: &[T], n: usize) -> bool {
+        n <= s.len()
+    }
+
+    spec fn fits(a: &[u8], b: &[u32], n: usize) -> bool {
+        within::<u8>(a, n) && within::<u32>(b, n)
+    }
+
+    spec fn coded<K: Key>(ks: &[K], k: &K, n: usize) -> bool {
+        within::<K>(ks, n) && k.code() > 0
+    }
+
+    // Two instances, one name.
+    #[effects(pure)]
+    fn both(a: &[u8], b: &[u32]) -> (r: usize)
+        ensures fits(a, b, r),
+    {
+        0
+    }
+
+    // The code of a key of any type is no definition the proof could see.
+    #[effects(pure)]
+    fn first<K: Key>(ks: &[K], k: &K) -> (r: usize)
+        ensures coded::<K>(ks, k, r),
+    {
+        0
+    }
+}
