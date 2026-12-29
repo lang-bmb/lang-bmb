@@ -1054,6 +1054,40 @@ mod w {
     }
 }
 
+/// Where a type is asked for, the sum of two integer types is no value of it: the conversion that makes them one stays, and
+/// where a value of the narrower type will do it goes.
+#[test]
+fn widening_conversions_that_make_the_operands_one_type_stay() {
+    let input = one(r#"#[summary("w")]
+mod w {
+    struct At { x: usize }
+
+    spec fn moved(n: u64, a: usize) -> At {
+        At { x: a + n as usize }
+    }
+
+    spec fn rounded(n: u64, a: usize) -> At {
+        At { x: a + (n as usize + 511) / 512 * 512 }
+    }
+
+    spec fn plain(n: u64) -> At {
+        At { x: n as usize }
+    }
+}
+"#);
+    let out = fix(&input);
+    assert!(out.ok, "{}", out.diagnostics);
+    let text = &out.files[0].1;
+    for want in [
+        "At { x: a + n as usize }",
+        "At { x: a + (n as usize + 511) / 512 * 512 }",
+        "At { x: n }",
+    ] {
+        assert!(text.contains(want), "{want}\n{text}");
+    }
+    assert!(checks(&out.files));
+}
+
 /// A program that passes a closure checks into generated functions with no
 /// source text (`closures`): `fix` leaves them alone (found with the conformance suite: it
 /// indexed the generated file and ended with a panic).

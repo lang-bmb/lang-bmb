@@ -9130,6 +9130,12 @@ impl<'a> Checker<'a> {
                         TypeKind::Bool
                     };
                 }
+                // The sum of two types is no value of a type that is asked for:
+                // a conversion in it can be what makes them one (no W0917).
+                if op.is_arith() && hint == Some(&lt) && !lit(l) && !lit(r) {
+                    self.width_counts(l);
+                    self.width_counts(r);
+                }
                 // A `Vec`'s array goes on past its length, so array equality
                 // is not `Vec` equality (ADR-0031 §3).
                 if matches!(op, BinOp::Eq | BinOp::Ne) && matches!(lt, TypeKind::Vec(_)) {

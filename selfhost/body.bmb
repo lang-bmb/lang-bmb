@@ -455,6 +455,10 @@ mod body {
                 let lh: Option<ast::TypeKind> = Some(lt.clone());
                 rt = self.text_operand(cx, r, &lh, mode, f - 1);
             }
+            match &hint {
+                None => {},
+                Some(h) => { if is_arith(op) && types::same(&lt, &rt) && types::same(h, &lt) && !untyped_literal(l, 1000000000) && !untyped_literal(r, 1000000000) { self.width_counts(l.span); self.width_counts(r.span); } },
+            }
             self.binary_types(op, l, r, &lt, &rt, mode, span)
         }
 

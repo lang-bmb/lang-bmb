@@ -23,6 +23,7 @@ The language surface carries its own version, apart from the compiler crate's.
 
 - The hint of a failed proof names generic specification functions too, and a counterexample under one says so. Both left them out: the hint named functions that did not help, and values that hold were shown as a counterexample.
 - A proof the solver could not decide says when its counterexample rests on a specification function applied outside the type of a parameter. Only a refuted one said so.
+- `bmb lint` and `bmb fix` leave a widening conversion in a specification alone when it gives a sum the type that is asked for (`P { x: a + n as usize }` with `n: u64`). W0917 called it needless, and without it the program did not pass the checker.
 - A trait implemented for `char`, or for a type that holds one, works: a call through it ended the compiler with an internal error, or ran the impl for `u32` (ADR-0201).
 - The proof gate, the checker, the normal form, the identity hash and LLVM IR generation are the compiler's own code; it runs Z3 and clang as external programs.
 - The front half of the compiler (lexer, parser, checker, normal form, identity hash, code generation) is ported to BMB in `selfhost/`, every definition proved, with output byte-identical to the Rust compiler; built by itself it reaches a fixed point.
