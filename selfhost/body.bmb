@@ -1384,7 +1384,9 @@ mod body {
                 invariant 0 <= i && i <= d.params.len(),
             {
                 let ty: ast::TypeKind = self.c.canon(&d.params[i].ty, mp, true, 1000000000);
-                self.check_param_type(&d.params[i].ty, d.kind, !ty_has_error(&ty, 1000000000));
+                if d.params[i].name.name != "self" || types::text(&ty).as_str() != "&String" {
+                    self.check_param_type(&d.params[i].ty, d.kind, !ty_has_error(&ty, 1000000000));
+                }
                 self.declare(&mut cx, &d.params[i].name, ty, false, true);
             }
             self.check_value_type(&d.ret.ty, "return type");

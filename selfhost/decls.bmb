@@ -1221,15 +1221,13 @@ mod decls {
             if types::is_error(&head) {
                 return;
             }
-            let info: types::TraitImplInfo = types::TraitImplInfo { trait_path: tr.clone(), generics: gens.clone(), head: head.clone(), unit: String::from(mp), span: i.span };
+            let info: types::TraitImplInfo = types::TraitImplInfo { trait_path: tr.clone(), generics: gens.clone(), head: head.clone(), name: types::text(&head), unit: String::from(mp), span: i.span };
             match types::param_name(&head) {
                 None => {},
                 Some(n) => { self.help("E0235", span, types::cat4(types::cat5("`impl<", n.as_str(), "> ", name.as_str(), " for ").as_str(), n.as_str(), types::cat3("` implements `", name.as_str(), "` for every type (a blanket impl)").as_str(), "").as_str(), types::cat5("implement it for each type: `impl ", name.as_str(), " for Point { .. }`, or bound a type parameter `T: ", name.as_str(), "` where it is used").as_str()); self.rejected_impls.push(info); return; },
             }
-            let mut cb: Vec<String> = Vec::new();
-            cb.push(String::from("Copy"));
-            let copy: types::TParam = types::TParam { name: String::from("Self"), bounds: cb };
-            if !self.targ_ok(&head, &copy, tr.as_str(), span, true) {
+            let own: types::TParam = types::TParam { name: String::from("Self"), bounds: Vec::new() };
+            if !self.targ_ok(&head, &own, tr.as_str(), span, true) {
                 return;
             }
             let ht: String = types::text_in(&head, mp);
@@ -1272,11 +1270,12 @@ mod decls {
                 self.rejected_impls.push(info);
                 return;
             }
+            let low: ast::TypeKind = lowered::lower(&head);
             let mut prev: Option<String> = None;
             for p in 0..self.trait_impls.len()
                 invariant 0 <= p && p <= self.trait_impls.len(),
             {
-                if !has_text(&prev) && self.trait_impls[p].trait_path.as_str() == tr.as_str() && types::overlaps(&self.trait_impls[p].head, &head, 100000) {
+                if !has_text(&prev) && self.trait_impls[p].trait_path.as_str() == tr.as_str() && lowers_onto(&self.trait_impls[p].head, &low) {
                     prev = Some(types::text_in(&self.trait_impls[p].head, mp));
                 }
             }
@@ -2458,6 +2457,13 @@ mod decls {
             ast::FnKind::Spec => ast::FnKind::Spec,
             ast::FnKind::Proof => ast::FnKind::Proof,
         }
+    }
+
+    #[summary("Whether the prover and code generation see a type of h that is one of low: char is u32 there, String is Vec<u8>")]
+    #[effects(alloc)]
+    fn lowers_onto(h: &ast::TypeKind, low: &ast::TypeKind) -> bool {
+        let seen: ast::TypeKind = lowered::lower(h);
+        types::overlaps(&seen, low, 100000)
     }
 
     #[summary("Positions of the names in gs that are in used, into out")]

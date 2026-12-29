@@ -1,0 +1,121 @@
+#[summary("Traits on types the prover and the code generator see as others: `char` is a `u32` there and `String` a `Vec<u8>` (ADR-0046 §2, ADR-0050 §3)")]
+mod it {
+    trait Key {
+        spec fn code(self: &Self) -> u64;
+
+        #[effects(pure)]
+        fn hash(self: &Self) -> (r: u64)
+            ensures r == self.code();
+
+        #[effects(pure)]
+        fn kind(self: &Self) -> u64 {
+            0
+        }
+    }
+
+    impl Key for String {
+        spec fn code(self: &String) -> u64 {
+            text(self.as_str())
+        }
+
+        #[effects(pure)]
+        #[uses(Key::code)]
+        fn hash(self: &String) -> (r: u64)
+            ensures r == self.code(),
+        {
+            text(self.as_str())
+        }
+
+        #[effects(pure)]
+        fn kind(self: &String) -> u64 {
+            44
+        }
+    }
+
+    impl Key for char {
+        spec fn code(self: &char) -> u64 {
+            2
+        }
+
+        #[effects(pure)]
+        #[uses(Key::code)]
+        fn hash(self: &char) -> (r: u64)
+            ensures r == self.code(),
+        {
+            2
+        }
+    }
+
+    impl Key for u64 {
+        spec fn code(self: &u64) -> u64 {
+            *self
+        }
+
+        #[effects(pure)]
+        #[uses(Key::code)]
+        fn hash(self: &u64) -> (r: u64)
+            ensures r == self.code(),
+        {
+            *self
+        }
+    }
+
+    struct Wrap<T: Copy> { v: T }
+
+    impl Key for Wrap<char> {
+        spec fn code(self: &Wrap<char>) -> u64 {
+            3
+        }
+
+        #[effects(pure)]
+        #[uses(Key::code)]
+        fn hash(self: &Wrap<char>) -> (r: u64)
+            ensures r == self.code(),
+        {
+            3
+        }
+
+        #[effects(pure)]
+        fn kind(self: &Wrap<char>) -> u64 {
+            33
+        }
+    }
+
+    #[summary("Equal keys have equal hashes")]
+    #[effects(pure)]
+    fn alike<K: Eq + Key>(a: &K, b: &K) -> (r: bool)
+        ensures *a == *b ==> r,
+    {
+        a.hash() == b.hash()
+    }
+
+    #[effects(pure)]
+    fn both<K: Key>(k: &K) -> u64 {
+        k.hash().wrapping_mul(100).wrapping_add(k.kind())
+    }
+
+    #[effects(alloc, io)]
+    fn main() -> () {
+        let c: char = 'x';
+        let w: Wrap<char> = Wrap { v: 'y' };
+        let s: String = String::from("ab");
+        let t: String = String::from("ab");
+        print_u64(c.hash());
+        print_u64(both::<char>(&c));
+        print_u64(w.hash());
+        print_u64(both::<Wrap<char>>(&w));
+        print_u64(s.hash());
+        print_u64(both::<String>(&s));
+        print_u64(both::<u64>(&9));
+        print_u64(if alike::<String>(&s, &t) { 1 } else { 0 });
+    }
+
+    #[effects(pure)]
+    fn text(s: &str) -> u64 {
+        let mut h: u64 = 7;
+        for i in 0..s.len() {
+            h = h.wrapping_mul(31).wrapping_add(s.as_bytes()[i] as u64);
+        }
+        h
+    }
+}

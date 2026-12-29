@@ -1071,6 +1071,9 @@ pub struct TraitImplInfo {
     pub trait_path: String,
     pub generics: Vec<TParam>,
     pub head: TypeKind,
+    /// The type as written, which the paths of its functions name: `head`
+    /// is lowered with the tables (`char` is `u32` there).
+    pub name: String,
     pub unit: String,
     /// The `impl` block's span.
     pub span: Span,
@@ -1087,7 +1090,7 @@ pub fn trait_decl(path: &str) -> Option<String> {
 impl TraitImplInfo {
     /// The path of the impl's function `name`: `<geo::Sq as geo::Shape>::area`.
     pub fn fn_path(&self, name: &str) -> String {
-        format!("<{} as {}>::{name}", ty_str(&self.head), self.trait_path)
+        format!("<{} as {}>::{name}", self.name, self.trait_path)
     }
 
     /// The substitution of the impl's parameters that makes `head` the type
@@ -2547,6 +2550,7 @@ impl<'a> Checker<'a> {
             let info = TraitImplInfo {
                 trait_path: tr.clone(),
                 generics: gens.clone(),
+                name: ty_str(&head),
                 head: head.clone(),
                 unit: mp.clone(),
                 span: i.span,
@@ -2568,11 +2572,11 @@ impl<'a> Checker<'a> {
                 self.rejected_impls.push(info);
                 continue;
             }
-            let copy = TParam {
+            let own = TParam {
                 name: "Self".into(),
-                bounds: vec!["Copy".into()],
+                bounds: Vec::new(),
             };
-            if !self.targ_ok(&head, &copy, &tr, span, true) {
+            if !self.targ_ok(&head, &own, &tr, span, true) {
                 continue;
             }
             if let Some((g, p)) = i
@@ -2652,7 +2656,7 @@ impl<'a> Checker<'a> {
             if let Some(prev) = self
                 .trait_impls
                 .iter()
-                .find(|p| p.trait_path == tr && overlaps(&p.head, &head))
+                .find(|p| p.trait_path == tr && overlaps(&lower(&p.head), &lower(&head)))
             {
                 let prev_ty = ty_str_in(&prev.head, &mp);
                 self.diags.push(
@@ -5098,7 +5102,11 @@ impl<'a> Checker<'a> {
 
         for p in &f.params {
             let ty = self.canon(&p.ty, mod_path, true);
-            self.check_param_type(&p.ty, f.kind, !ty_has_error(&ty));
+            // `self: &String`: the receiver of a trait's spec fn is the
+            // type the impl is for (ADR-0050 §3).
+            if p.name.name != "self" || ty_str(&ty) != "&String" {
+                self.check_param_type(&p.ty, f.kind, !ty_has_error(&ty));
+            }
             self.declare(&mut cx, &p.name, ty, false, true);
         }
         self.check_value_type(&f.ret.ty, "return type");

@@ -2620,8 +2620,7 @@ mod encode_spec {
             invariant 0 <= i && i <= pg.pr.t.trait_impls.len(),
         {
             if pg.pr.t.trait_impls[i].trait_path.as_str() == tr {
-                let mut p: String = types::cat5("<", types::text(&pg.pr.t.trait_impls[i].head).as_str(), " as ", pg.pr.t.trait_impls[i].trait_path.as_str(), ">::");
-                p.push_str(m.as_str());
+                let p: String = types::fn_path(&pg.pr.t.trait_impls[i], m.as_str());
                 if pg.pr.t.fns.has(p.as_str()) {
                     named.push(p.clone());
                 }

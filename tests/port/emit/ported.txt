@@ -397,6 +397,7 @@ tests/run/generic_vecs.bmb
 tests/run/generics.bmb
 tests/run/grid.bmb
 tests/run/impl_blocks.bmb
+tests/run/impl_text.bmb
 tests/run/int_consts.bmb
 tests/run/loop_exits.bmb
 tests/run/mandel.bmb

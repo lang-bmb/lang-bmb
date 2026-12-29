@@ -449,6 +449,10 @@
    "out": "048fab48be7759d8",
    "src": "edfe740dfbd8a48c"
   },
+  "tests/check/err/impl_lowered.bmb": {
+   "out": "59ea2012f523da70",
+   "src": "5122ddb1023adb5a"
+  },
   "tests/check/err/inclusive_ranges.bmb": {
    "out": "dc2890169f4b92aa",
    "src": "bf6830db542d985e"
@@ -824,6 +828,10 @@
   "tests/run/impl_blocks.bmb": {
    "out": "b7af170a2b6efb83",
    "src": "a3380fbc6ecbee8e"
+  },
+  "tests/run/impl_text.bmb": {
+   "out": "7f5a0ccde9d94836",
+   "src": "bca58285a82d1d85"
   },
   "tests/run/int_consts.bmb": {
    "out": "f4effbfed1b179b6",

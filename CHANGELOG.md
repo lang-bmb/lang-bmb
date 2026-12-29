@@ -11,6 +11,8 @@ The language surface carries its own version, apart from the compiler crate's.
 - The surface is frozen until the compiler builds itself. A change after the freeze is listed here with its reason.
 - Since the freeze: `clone` is accepted for values that own memory (the self-hosting port needs it).
 - Since the freeze: `Vec<T>` with `T: Copy` has `extend_from_slice`, `extend_from_within` and `resize`. A loop of `push`es tests the capacity for every element, and a proved decompressor spent most of its time there.
+- Since the freeze: a trait can be implemented for `String` and `Vec<T>`, and in an impl for `String` a specification function takes `self: &String`. A map keyed by text needs it: that equal keys have equal hashes is said by such a function.
+- Since the freeze: two impls of one trait for `char` and `u32`, or for `String` and `Vec<u8>`, are refused (E0311). A call on a `char` ran the impl for `u32` when both were there.
 
 ### Standard library
 
@@ -19,6 +21,7 @@ The language surface carries its own version, apart from the compiler crate's.
 
 ### Compiler
 
+- A trait implemented for `char`, or for a type that holds one, works: a call through it ended the compiler with an internal error, or ran the impl for `u32` (ADR-0201).
 - The proof gate, the checker, the normal form, the identity hash and LLVM IR generation are the compiler's own code; it runs Z3 and clang as external programs.
 - The front half of the compiler (lexer, parser, checker, normal form, identity hash, code generation) is ported to BMB in `selfhost/`, every definition proved, with output byte-identical to the Rust compiler; built by itself it reaches a fixed point.
 - The whole compiler built by itself reaches a fixed point through its own proof gate. The Rust compiler builds `selfhost/` with `bmb build` (stage 1), stage 1 builds it the same way (stage 2) and stage 2 again (stage 3): each build proves the program, drops the proved checks, lowers through the incremental cache and runs clang, and the three executables are the same bytes (4.4 MB from 34.7 MB of IR, 60 files, 4.6 MB of source). `scripts/bootstrap.py full` builds and compares them and is a job of the gate; a build of the port through the proof gate from a full proof cache takes 380 s with the Rust compiler in release mode and 422 s with stage 1 (peak memory 2.2 and 2.6 GB), and the executable is the same only when the module's file has the same name, which clang records.

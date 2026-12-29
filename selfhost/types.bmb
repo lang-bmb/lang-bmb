@@ -18,7 +18,7 @@ mod types {
     #[summary("Type parameter and its bounds (ADR-0046)")]
     struct TParam { name: String, bounds: Vec<String> }
 
-    struct TraitImplInfo { trait_path: String, generics: Vec<TParam>, head: ast::TypeKind, unit: String, span: source::Span }
+    struct TraitImplInfo { trait_path: String, generics: Vec<TParam>, head: ast::TypeKind, name: String, unit: String, span: source::Span }
 
     struct TraitInfo { path: String, unit: String, name: String, methods: Vec<String>, span: source::Span }
 
@@ -311,7 +311,7 @@ mod types {
     #[summary("Path of function name of an impl: <geo::Sq as geo::Shape>::area")]
     #[effects(alloc)]
     fn fn_path(i: &TraitImplInfo, name: &str) -> String {
-        cat7("<", text(&i.head).as_str(), " as ", i.trait_path.as_str(), ">::", name, "")
+        cat7("<", i.name.as_str(), " as ", i.trait_path.as_str(), ">::", name, "")
     }
 
     #[summary("Whether s is in xs")]

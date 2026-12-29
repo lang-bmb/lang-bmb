@@ -103,7 +103,7 @@ The specification states nothing about what `key` computes. What a proof knows o
 
 ## Trait contracts and impl refinement
 
-- The declaration of a trait method has `requires` and `ensures`. A trait can declare a bodiless `spec fn m(self: &Self) -> T;` and each impl writes its definition (ADR-0046 §4, `tests/verify/pass/trait_contracts.bmb`).
+- The declaration of a trait method has `requires` and `ensures`. A trait can declare a bodiless `spec fn m(self: &Self) -> T;` and each impl writes its definition (ADR-0046 §4, `tests/verify/pass/trait_contracts.bmb`). In an impl for `String` the receiver is `self: &String`, the one place a spec function takes a `String` (ADR-0201, `tests/run/impl_text.bmb`).
 - A call through a bound (`Self` is a type parameter) uses the contract of the trait. A call on a concrete type uses the contract of that impl function.
 - A function of an impl writes its own contract, and that contract must refine the contract of the trait: the preconditions of the trait imply each precondition of the impl, and the preconditions of the trait together with the postconditions of the impl imply each postcondition of the trait. The failure of this obligation is in chapter 07 (E0817, `tests/verify/fail/trait_contracts.bmb`).
 

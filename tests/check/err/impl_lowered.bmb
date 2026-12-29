@@ -1,0 +1,51 @@
+#[summary("Two impls of a trait for types that are one to the prover and the code generator: `char` is a `u32`, `String` a `Vec<u8>`")]
+mod il {
+    trait Tag {
+        #[effects(pure)]
+        fn tag(self: &Self) -> u64;
+    }
+
+    struct Wrap<T: Copy> { v: T }
+
+    impl Tag for u32 {
+        #[effects(pure)]
+        fn tag(self: &u32) -> u64 {
+            1
+        }
+    }
+
+    impl Tag for char {
+        #[effects(pure)]
+        fn tag(self: &char) -> u64 {
+            2
+        }
+    }
+
+    impl Tag for String {
+        #[effects(pure)]
+        fn tag(self: &String) -> u64 {
+            3
+        }
+    }
+
+    impl Tag for Vec<u8> {
+        #[effects(pure)]
+        fn tag(self: &Vec<u8>) -> u64 {
+            4
+        }
+    }
+
+    impl Tag for Wrap<char> {
+        #[effects(pure)]
+        fn tag(self: &Wrap<char>) -> u64 {
+            5
+        }
+    }
+
+    impl Tag for Wrap<u32> {
+        #[effects(pure)]
+        fn tag(self: &Wrap<u32>) -> u64 {
+            6
+        }
+    }
+}
