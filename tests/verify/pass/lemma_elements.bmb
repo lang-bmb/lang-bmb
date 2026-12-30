@@ -1,0 +1,105 @@
+#[summary("A lemma reads an element of a struct array and passes it on: the element is in its type, because every call passes a value of code, a lemma's own parameter, or an array whose ranges it proves (ADR-0204)")]
+mod lep {
+    struct P { n: u32, b: Vec<u8>, w: i64 }
+
+    struct Q { ps: Vec<P> }
+
+    struct R { n: u32, b: bool }
+
+    struct T { rs: [R; 1], z: bool }
+
+    proof fn built(x: u32)
+        requires x > 0,
+        ensures low(x - 1),
+    {
+        let a: [T; 1] = [T { rs: [R { n: x - 1, b: true }], z: true }];
+        deep(&a);
+    }
+
+    spec fn byte(x: i64) -> bool {
+        x < 256
+    }
+
+    proof fn deep(v: &[T])
+        requires v.len() > 0,
+        ensures low(v[0].rs[0].n),
+    {
+        natural(v[0].rs[0].n);
+    }
+
+    #[effects(pure)]
+    fn field(q: &Q) -> (r: u32)
+        requires q.ps.len() > 0,
+        ensures low(q.ps[0].n),
+    {
+        proof {
+            first(q.ps.as_slice(), 0);
+            in_struct(q);
+        }
+        1
+    }
+
+    proof fn first(v: &[P], k: usize)
+        requires k < v.len(),
+        ensures low(v[k].n),
+    {
+        natural(v[k].n);
+    }
+
+    proof fn handed_on(v: &[P])
+        requires v.len() > 0,
+        ensures low(v[0].n),
+    {
+        first(v, 0);
+    }
+
+    proof fn in_struct(q: &Q)
+        requires q.ps.len() > 0,
+        ensures low(q.ps[0].n),
+    {
+        first(q.ps.as_slice(), 0);
+    }
+
+    proof fn inner(v: &[P], k: usize, i: usize)
+        requires k < v.len() && i < v[k].b.len(),
+        ensures byte(v[k].b[i]),
+    {
+        small(v[k].b.as_slice(), i);
+    }
+
+    spec fn low(x: i64) -> bool {
+        x >= 0
+    }
+
+    proof fn natural(x: u32)
+        ensures low(x),
+    {}
+
+    #[effects(alloc)]
+    fn pushed(k: u32) -> (r: u32)
+        ensures low(k),
+    {
+        let mut v: Vec<P> = Vec::new();
+        v.push(P { n: k, b: Vec::new(), w: 1 });
+        proof {
+            first(v.as_slice(), 0);
+        }
+        1
+    }
+
+    #[effects(pure)]
+    fn slice(v: &[P]) -> (r: u32)
+        requires v.len() > 0,
+        ensures low(v[0].n),
+    {
+        proof {
+            first(v, 0);
+        }
+        1
+    }
+
+    proof fn small(b: &[u8], i: usize)
+        requires i < b.len(),
+        ensures byte(b[i]),
+    {}
+}

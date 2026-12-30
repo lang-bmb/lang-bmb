@@ -484,7 +484,7 @@ mod encode_spec {
             let n: usize = self.pc.len();
             let v: encode_terms::Val = self.fresh_val(name, &ty, pg, 100000);
             self.pc.truncate(n);
-            let facts: Vec<String> = type_facts(&v, &ty, pg, 100000);
+            let facts: Vec<String> = type_facts(&v, &ty, false, pg, 100000);
             for i in 0..facts.len()
                 invariant 0 <= i && i <= facts.len(),
             {
@@ -2939,7 +2939,7 @@ mod encode_spec {
 
     #[summary("What a proof fn assumes of a parameter value v of type t, and what a call proves of the argument (stage0 Enc::type_facts, E0819, ADR-0062 §2): the facts fresh_val states of a fresh value (the range of every integer leaf, the length bounds, every element's range in an integer array) except an enum value's payload ranges, which are one level deep")]
     #[effects(alloc)]
-    fn type_facts(v: &encode_terms::Val, t: &ast::TypeKind, pg: &Prog, f: usize) -> Vec<String>
+    fn type_facts(v: &encode_terms::Val, t: &ast::TypeKind, elems: bool, pg: &Prog, f: usize) -> Vec<String>
         decreases f,
     {
         let mut out: Vec<String> = Vec::new();
@@ -2948,22 +2948,22 @@ mod encode_spec {
         }
         match encode_decls::flat_fields(t, &pg.pr.t) {
             None => {},
-            Some(fs) => { match v { encode_terms::Val::S(tf_s0) => {}, encode_terms::Val::A(tf_a0, tf_a1) => {}, encode_terms::Val::Unit => {}, encode_terms::Val::Struct(vs) => { for i in 0..fs.len() invariant 0 <= i && i <= fs.len(), { if i < vs.len() { let inner: Vec<String> = type_facts(&vs[i], &fs[i].ty, pg, f - 1); for j in 0..inner.len() invariant 0 <= j && j <= inner.len(), { out.push(inner[j].clone()); } } } return out; }, encode_terms::Val::Arr(tf_arr0, tf_arr1) => {}, } },
+            Some(fs) => { match v { encode_terms::Val::S(tf_s0) => {}, encode_terms::Val::A(tf_a0, tf_a1) => {}, encode_terms::Val::Unit => {}, encode_terms::Val::Struct(vs) => { for i in 0..fs.len() invariant 0 <= i && i <= fs.len(), { if i < vs.len() { let inner: Vec<String> = type_facts(&vs[i], &fs[i].ty, elems, pg, f - 1); for j in 0..inner.len() invariant 0 <= j && j <= inner.len(), { out.push(inner[j].clone()); } } } return out; }, encode_terms::Val::Arr(tf_arr0, tf_arr1) => {}, } },
         }
         let arr: bool = encode_decls::is_array(t);
         if !arr {
             match body::ref_inner(t) {
                 None => {},
-                Some(pointee) => { return type_facts(v, &pointee, pg, f - 1); },
+                Some(pointee) => { return type_facts(v, &pointee, elems, pg, f - 1); },
             }
         }
         let e: ast::TypeKind = encode_decls::elem_ty(t);
         match v {
             encode_terms::Val::S(c) => { match encode_terms::range(t, c.as_str()) { None => {}, Some(sr) => out.push(sr), } },
-            encode_terms::Val::A(elems, al) => { if arr { match encode_terms::range(&e, types::cat3("(select ", elems.as_str(), " k)").as_str()) { None => {}, Some(r) => out.push(types::cat5("(forall ((k Int)) (! ", r.as_str(), " :pattern ((select ", elems.as_str(), " k))))")), } if !encode_terms::fixed_len(al.as_str()) { out.push(types::cat7("(and (<= 0 ", al.as_str(), ") (<= ", al.as_str(), " ", encode_terms::len_max(&e).as_str(), "))")); } } },
+            encode_terms::Val::A(aes, al) => { if arr { match encode_terms::range(&e, types::cat3("(select ", aes.as_str(), " k)").as_str()) { None => {}, Some(r) => out.push(types::cat5("(forall ((k Int)) (! ", r.as_str(), " :pattern ((select ", aes.as_str(), " k))))")), } if !encode_terms::fixed_len(al.as_str()) { out.push(types::cat7("(and (<= 0 ", al.as_str(), ") (<= ", al.as_str(), " ", encode_terms::len_max(&e).as_str(), "))")); } } },
             encode_terms::Val::Unit => {},
             encode_terms::Val::Struct(tv_struct0) => {},
-            encode_terms::Val::Arr(elem, tl) => { if arr { encode_terms::inner_len_facts(&**elem, &e, &pg.pr.t, &mut out, 100000); if !encode_terms::fixed_len(tl.as_str()) { out.push(types::cat7("(and (<= 0 ", tl.as_str(), ") (<= ", tl.as_str(), " ", encode_terms::len_max(&e).as_str(), "))")); } } },
+            encode_terms::Val::Arr(elem, tl) => { if arr { encode_terms::inner_len_facts(&**elem, &e, &pg.pr.t, &mut out, 100000); if elems { encode_terms::elem_facts(&**elem, &e, &pg.pr.t, 1, &mut out, 100000); } if !encode_terms::fixed_len(tl.as_str()) { out.push(types::cat7("(and (<= 0 ", tl.as_str(), ") (<= ", tl.as_str(), " ", encode_terms::len_max(&e).as_str(), "))")); } } },
         }
         out
     }

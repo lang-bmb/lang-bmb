@@ -1214,6 +1214,10 @@
    "out": "a0949a03734e7464",
    "src": "b833e1bba8eb029f"
   },
+  "tests/verify/fail/lemma_elements.bmb": {
+   "out": "19929615c5e0a9b8",
+   "src": "3bcd2206ade96ae6"
+  },
   "tests/verify/fail/loop_exits.bmb": {
    "out": "34aa6108555e3c73",
    "src": "cd3bce6d56d87b25"
@@ -1517,6 +1521,10 @@
   "tests/verify/pass/key_valid_elements.bmb": {
    "out": "6b27a3889f5fabb9",
    "src": "231cc8d6dbfaf406"
+  },
+  "tests/verify/pass/lemma_elements.bmb": {
+   "out": "e702be192aa08c8c",
+   "src": "f8651885dda5a0eb"
   },
   "tests/verify/pass/loop_exits.bmb": {
    "out": "104c6ce1fe2c4c48",

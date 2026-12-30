@@ -1,0 +1,174 @@
+#[summary("An array built in a proof can hold what its type cannot, at any depth: passing it to a lemma that reads its elements is refused, and so is a wider element in a narrower place (ADR-0204)")]
+mod lef {
+    enum O { A(u32), B }
+
+    struct P { n: u32, w: i64, o: O }
+
+    struct R { n: u32, c: [u8; 2] }
+
+    struct S { rs: [R; 1] }
+
+    struct S2 { b: Vec<u32> }
+
+    struct T { rs: [R; 1], z: bool }
+
+    proof fn bad_array(x: u32)
+        ensures low(x - 1),
+    {
+        let a: [R; 1] = [R { n: x - 1, c: [0; 2] }];
+        first(&a);
+    }
+
+    #[effects(pure)]
+    fn bad_block(x: u32) -> (r: u32)
+        ensures low(x - 1),
+    {
+        proof {
+            let a: [R; 1] = [R { n: x - 1, c: [0; 2] }];
+            first(&a);
+        }
+        1
+    }
+
+    proof fn bad_deep(x: u8)
+        ensures low(x - 1),
+    {
+        let a: [T; 1] = [T { rs: [R { n: 1, c: [x - 1; 2] }], z: true }];
+        deep(&a);
+    }
+
+    proof fn bad_element(x: u32)
+        ensures low(x - 1),
+    {
+        let a: [R; 1] = [R { n: x - 1, c: [0; 2] }];
+        one(&a[0]);
+    }
+
+    proof fn bad_handed_on(x: u32)
+        ensures low(x - 1),
+    {
+        let a: [R; 1] = [R { n: x - 1, c: [0; 2] }];
+        handed_on(&a);
+    }
+
+    proof fn bad_inner_subslice(v: &[S2], i: usize, j: usize)
+        requires v.len() > 0,
+        ensures low(j - i),
+    {
+        counted(&v[0].b[i..j]);
+    }
+
+    proof fn bad_nested(x: u32)
+        ensures low(x - 1),
+    {
+        let a: [[u32; 2]; 1] = [[x - 1; 2]];
+        nested(&a);
+    }
+
+    proof fn bad_payload(v: &[P])
+        requires v.len() > 0,
+        ensures match v[0].o { O::A(z) => low(z), O::B => true, },
+    {
+        match v[0].o {
+            O::A(z) => natural(z),
+            O::B => {},
+        }
+    }
+
+    proof fn bad_struct(x: u32)
+        ensures low(x - 1),
+    {
+        let s: S = S { rs: [R { n: x - 1, c: [0; 2] }] };
+        in_struct(&s);
+    }
+
+    proof fn bad_subslice(v: &[u32], i: usize, j: usize)
+        ensures low(j - i),
+    {
+        counted(&v[i..j]);
+    }
+
+    #[effects(pure)]
+    fn bad_subslice_code(v: &[u32], i: usize, j: usize) -> (r: u32)
+        ensures low(j - i),
+    {
+        proof {
+            counted(&v[i..j]);
+        }
+        1
+    }
+
+    proof fn bad_wide(v: &[P], k: usize)
+        requires k < v.len(),
+        ensures low(v[k].w),
+    {
+        natural(v[k].w);
+    }
+
+    #[effects(pure)]
+    fn bad_wide_code(v: &[P]) -> (r: u32)
+        requires v.len() > 0,
+        ensures low(v[0].w),
+    {
+        proof {
+            natural(v[0].w);
+        }
+        1
+    }
+
+    proof fn byte(x: u8)
+        ensures low(x),
+    {}
+
+    proof fn counted(v: &[u32])
+        ensures low(v.len()),
+    {}
+
+    proof fn deep(v: &[T])
+        requires v.len() > 0,
+        ensures low(v[0].rs[0].c[1]),
+    {
+        byte(v[0].rs[0].c[1]);
+    }
+
+    proof fn first(v: &[R])
+        requires v.len() > 0,
+        ensures low(v[0].n),
+    {
+        natural(v[0].n);
+    }
+
+    proof fn handed_on(v: &[R])
+        requires v.len() > 0,
+        ensures low(v[0].n),
+    {
+        first(v);
+    }
+
+    proof fn in_struct(s: &S)
+        ensures low(s.rs[0].n),
+    {
+        natural(s.rs[0].n);
+    }
+
+    spec fn low(x: i64) -> bool {
+        x >= 0
+    }
+
+    proof fn natural(x: u32)
+        ensures low(x),
+    {}
+
+    proof fn nested(v: &[[u32; 2]])
+        requires v.len() > 0,
+        ensures low(v[0][1]),
+    {
+        natural(v[0][1]);
+    }
+
+    proof fn one(r: &R)
+        ensures low(r.n),
+    {
+        natural(r.n);
+    }
+}

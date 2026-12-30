@@ -4,7 +4,7 @@ mod encode_exec {
     struct Branch { vars: table::Table<encode_terms::Val>, n: usize, c: String }
 
     #[summary("Symbolic state of one executable or proof definition (stage0 Enc, the fields code reads). enc is the state specifications read: the declarations, the path condition, the obligations. vars are the locals, var_rank the order in which each was first bound (ADR-0063 §2), was the values behind &mut parameters on entry (`old`), entry_measure the decreases measure on entry, inputs the entry values of the parameters in order. dead says the current path has returned or left a loop (ADR-0049 §3). loops are the loops around the code being encoded, innermost last. ghost says ghost code is being encoded (ADR-0062 §2): a proof fn body or a proof block, whose expressions are specifications and whose effects are the facts it proves. texts are the text values known valid UTF-8, bytes and length. valid_decl are the validity symbols declared, valid_depth the nesting depth of element quantifiers, valid_defs the definitions of the recursive types' validity functions, valid_memo whether a type has a validity, by its text (a RefCell of stage0 Prog: a memo, so each definition may fill its own). reaching and reach are stage0's thread-local REACH and the points it records; trust is its thread-local TRUST, None trusting everything")]
-    struct Exec { enc: encode_spec::Enc, vars: table::Table<encode_terms::Val>, var_rank: table::Table<usize>, was: table::Table<encode_terms::Val>, entry_measure: Option<encode_spec::Measure>, inputs: Vec<encode_spec::Shown>, dead: bool, ghost: bool, coded: table::Table<bool>, texts: Vec<encode_terms::Pair>, valid_decl: table::Table<bool>, valid_depth: u64, valid_defs: Vec<encode_spec::AxiomParts>, valid_memo: table::Table<bool>, reaching: bool, reach: Vec<Reach>, trust: Option<Trust>, loops: Vec<VLoop>, backs: Vec<MutArm>, sorts: String, site: Option<Site>, captured: Option<encode_terms::Val> }
+    struct Exec { enc: encode_spec::Enc, vars: table::Table<encode_terms::Val>, var_rank: table::Table<usize>, was: table::Table<encode_terms::Val>, entry_measure: Option<encode_spec::Measure>, inputs: Vec<encode_spec::Shown>, dead: bool, ghost: bool, coded: table::Table<bool>, typed: table::Table<bool>, texts: Vec<encode_terms::Pair>, valid_decl: table::Table<bool>, valid_depth: u64, valid_defs: Vec<encode_spec::AxiomParts>, valid_memo: table::Table<bool>, reaching: bool, reach: Vec<Reach>, trust: Option<Trust>, loops: Vec<VLoop>, backs: Vec<MutArm>, sorts: String, site: Option<Site>, captured: Option<encode_terms::Val> }
 
     impl Exec {
         #[summary("abstract_reads for block b (stage0 Enc::abstract_block): each `let` binds its name for what follows it")]
@@ -499,7 +499,16 @@ mod encode_exec {
                     invariant 0 <= i && i <= args.len(),
                 {
                     if i < argv.len() && i < param_tys.len() {
-                        let tf: Vec<String> = encode_spec::type_facts(&argv[i], &param_tys[i], pg, 100000);
+                        let mut own: bool = typed_place(&args[i], &self.coded, &self.typed, 100000);
+                        if own {
+                            let at: ast::TypeKind = self.place_ty(&args[i], pg, 100000);
+                            if encode_decls::is_array(&param_tys[i]) {
+                                own = types::same(&encode_decls::elem_ty(&at), &encode_decls::elem_ty(&param_tys[i]));
+                            } else {
+                                own = types::same(&lowered::value_ty(&at), &lowered::value_ty(&param_tys[i]));
+                            }
+                        }
+                        let tf: Vec<String> = encode_spec::type_facts(&argv[i], &param_tys[i], !own, pg, 100000);
                         let mut goals: Vec<String> = Vec::new();
                         for k in 0..tf.len()
                             invariant 0 <= k && k <= tf.len(),
@@ -508,7 +517,14 @@ mod encode_exec {
                                 goals.push(tf[k].clone());
                             }
                         }
-                        if goals.len() > 0 {
+                        if own {
+                            for k in 0..goals.len()
+                                invariant 0 <= k && k <= goals.len(),
+                            {
+                                self.enc.pc.push(goals[k].clone());
+                            }
+                        }
+                        if goals.len() > 0 && !own {
                             self.oblige("E0819", args[i].span, types::cat7("argument `", fmt::expr_text(&args[i]).as_str(), "` of `", target, "` may be outside `", types::text(&param_tys[i]).as_str(), "`").as_str(), encode_terms::and(goals.as_slice()).as_str());
                             let checking: bool = match &self.enc.term_check {
                                 None => false,
@@ -2281,6 +2297,7 @@ mod encode_exec {
                 invariant 0 <= i && i <= d.params.len(),
             {
                 let sh: encode_spec::Shown = self.enc.proof_param(d.params[i].name.name.as_str(), pg);
+                self.typed.insert(d.params[i].name.name.as_str(), true);
                 let v: encode_terms::Val = sh.v.clone();
                 self.inputs.push(sh);
                 self.bind_var(d.params[i].name.name.as_str(), v);
@@ -3719,6 +3736,15 @@ mod encode_exec {
         }
     }
 
+    #[summary("Whether name is in marks and marked there")]
+    #[effects(pure)]
+    fn marked(marks: &table::Table<bool>, name: &str) -> bool {
+        match marks.find(name) {
+            None => false,
+            Some(at) => marks.items[at],
+        }
+    }
+
     #[summary("Whether t is a &mut reference")]
     #[effects(pure)]
     fn mut_ref(t: &ast::TypeKind) -> bool {
@@ -3746,7 +3772,7 @@ mod encode_exec {
     #[summary("The state of executable definition path of unit before anything is encoded (stage0 Enc::new): no reach points are recorded and every fact is trusted, as in a pass without escapes")]
     #[effects(alloc)]
     fn new_exec(pg: &encode_spec::Prog, path: &str, unit: &str) -> Exec {
-        Exec { enc: encode_spec::new_enc(pg, path, unit), vars: table::new::<encode_terms::Val>(), var_rank: table::new::<usize>(), was: table::new::<encode_terms::Val>(), entry_measure: None, inputs: Vec::new(), dead: false, ghost: false, coded: table::new::<bool>(), texts: Vec::new(), valid_decl: table::new::<bool>(), valid_depth: 0, valid_defs: Vec::new(), valid_memo: table::new::<bool>(), reaching: false, reach: Vec::new(), trust: None, loops: Vec::new(), backs: Vec::new(), sorts: String::new(), site: None, captured: None }
+        Exec { enc: encode_spec::new_enc(pg, path, unit), vars: table::new::<encode_terms::Val>(), var_rank: table::new::<usize>(), was: table::new::<encode_terms::Val>(), entry_measure: None, inputs: Vec::new(), dead: false, ghost: false, coded: table::new::<bool>(), typed: table::new::<bool>(), texts: Vec::new(), valid_decl: table::new::<bool>(), valid_depth: 0, valid_defs: Vec::new(), valid_memo: table::new::<bool>(), reaching: false, reach: Vec::new(), trust: None, loops: Vec::new(), backs: Vec::new(), sorts: String::new(), site: None, captured: None }
     }
 
     #[summary("The name of a type parameter, if t is one")]
@@ -4025,6 +4051,53 @@ mod encode_exec {
         match pg.pr.text_sigs.find(path) {
             None => false,
             Some(at) => pg.pr.text_sigs.items[at].ret,
+        }
+    }
+
+    #[summary("Whether e is a value of code or a parameter of a lemma, or a part of one: an integer in it is in its type, as it is where code reads it (stage0 typed_place, ADR-0204)")]
+    #[effects(pure)]
+    fn typed_place(e: &ast::Expr, coded: &table::Table<bool>, typed: &table::Table<bool>, f: usize) -> bool
+        decreases f,
+    {
+        if f == 0 {
+            return false;
+        }
+        match &e.kind {
+            ast::ExprKind::Int(tpe_int0, tpe_int1) => false,
+            ast::ExprKind::Float(tpe_float0) => false,
+            ast::ExprKind::ByteLit(tpe_bytelit0) => false,
+            ast::ExprKind::ByteStr(tpe_bytestr0) => false,
+            ast::ExprKind::StrLit(tpe_strlit0) => false,
+            ast::ExprKind::CharLit(tpe_charlit0) => false,
+            ast::ExprKind::Bool(tpe_bool0) => false,
+            ast::ExprKind::Unit => false,
+            ast::ExprKind::Var(id) => marked(coded, id.name.as_str()) || marked(typed, id.name.as_str()),
+            ast::ExprKind::Call(tpe_call0) => false,
+            ast::ExprKind::Method(m) => m.name.name.as_str() == "as_slice" && typed_place(&*m.recv, coded, typed, f - 1),
+            ast::ExprKind::Index(ib, ii) => !body::is_range(&ii.kind) && typed_place(&**ib, coded, typed, f - 1),
+            ast::ExprKind::Unary(tpe_unary0, tpe_unary1) => false,
+            ast::ExprKind::Binary(tpe_binary0, tpe_binary1, tpe_binary2) => false,
+            ast::ExprKind::Ref(rm, rx) => typed_place(&**rx, coded, typed, f - 1),
+            ast::ExprKind::If(tpe_if0) => false,
+            ast::ExprKind::Block(tpe_block0) => false,
+            ast::ExprKind::Array(tpe_array0) => false,
+            ast::ExprKind::Repeat(tpe_repeat0) => false,
+            ast::ExprKind::Old(ox) => typed_place(&**ox, coded, typed, f - 1),
+            ast::ExprKind::Quant(tpe_quant0) => false,
+            ast::ExprKind::Trigger(tpe_trigger0) => false,
+            ast::ExprKind::Closure(tpe_closure0) => false,
+            ast::ExprKind::StructLit(tpe_structlit0) => false,
+            ast::ExprKind::Path(tpe_path0) => false,
+            ast::ExprKind::Deref(dx) => typed_place(&**dx, coded, typed, f - 1),
+            ast::ExprKind::Field(fb, fname) => typed_place(&**fb, coded, typed, f - 1),
+            ast::ExprKind::Match(tpe_match0) => false,
+            ast::ExprKind::Return(tpe_return0) => false,
+            ast::ExprKind::Try(tpe_try0) => false,
+            ast::ExprKind::Loop(tpe_loop0) => false,
+            ast::ExprKind::Break(tpe_break0) => false,
+            ast::ExprKind::Continue(tpe_continue0) => false,
+            ast::ExprKind::Range(tpe_range0) => false,
+            ast::ExprKind::Error => false,
         }
     }
 

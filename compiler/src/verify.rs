@@ -1540,6 +1540,28 @@ pub fn inner_len_facts(v: &Val, e: &TypeKind, tb: &Tables, out: &mut Vec<String>
     }
 }
 
+/// The range of every integer in element template `v` of type `e`, which is
+/// `depth` arrays deep, however deep it lies: what a lemma may read.
+fn elem_facts(v: &Val, e: &TypeKind, tb: &Tables, depth: usize, out: &mut Vec<String>) {
+    let (ty, a, n) = match (flat_fields(e, tb), v) {
+        (Some(fs), Val::Struct(xs)) => {
+            for ((_, ft), x) in fs.iter().zip(xs) {
+                elem_facts(x, ft, tb, depth, out);
+            }
+            return;
+        }
+        (_, Val::Arr { elem, .. }) => return elem_facts(elem, &elem_ty(e), tb, depth + 1, out),
+        (_, Val::A { elems, .. }) => (elem_ty(e), elems, depth + 1),
+        (_, Val::S(a)) => (e.clone(), a, depth),
+        _ => return,
+    };
+    let x = (0..n).fold(a.clone(), |x, i| format!("(select {x} k{i})"));
+    let vars: String = (0..n).map(|i| format!("(k{i} Int)")).collect();
+    if let Some(r) = range(&ty, &x) {
+        out.push(format!("(forall ({vars}) (! {r} :pattern ({x})))"));
+    }
+}
+
 /// Whether an element template's length is a fixed constant (a numeral),
 /// not the array of an inner `Vec`'s lengths.
 pub fn fixed_len(len: &str) -> bool {
@@ -2825,6 +2847,9 @@ pub struct Enc<'p, 'q> {
     /// in its type at every depth. A value built in a proof may hold what
     /// is outside its type, `O::A(x - 1)` (ADR-0202).
     coded: BTreeSet<String>,
+    /// The parameters of the `proof fn` proved: every call proves that what
+    /// they hold is in its type.
+    typed: BTreeSet<String>,
     /// The text values known valid UTF-8 here, bytes and length
     /// (`assume_text`).
     texts: Vec<(String, String)>,
@@ -4004,6 +4029,7 @@ impl<'p, 'q> Enc<'p, 'q> {
             backs: Vec::new(),
             ghost: false,
             coded: BTreeSet::new(),
+            typed: BTreeSet::new(),
             texts: Vec::new(),
             valid_decl: BTreeSet::new(),
             valid_depth: 0,
@@ -4378,18 +4404,18 @@ impl<'p, 'q> Enc<'p, 'q> {
     /// deep, so a lemma recursing into a payload (`&**t`) could not prove
     /// them of the payload's own payload; it states what it needs in
     /// `requires`.
-    fn type_facts(&mut self, v: &Val, t: &TypeKind) -> Vec<String> {
+    fn type_facts(&mut self, v: &Val, t: &TypeKind, elems: bool) -> Vec<String> {
         let mut out = Vec::new();
         if let (Some(fs), Val::Struct(vs)) = (flat_fields(t, self.prog.t), v) {
             for ((_, ft), fv) in fs.iter().zip(vs) {
-                out.extend(self.type_facts(fv, ft));
+                out.extend(self.type_facts(fv, ft, elems));
             }
             return out;
         }
         if let TypeKind::Ref { inner, .. } = t
             && !is_array(t)
         {
-            return self.type_facts(v, &inner.kind);
+            return self.type_facts(v, &inner.kind, elems);
         }
         let len_fact = |len: &str, e: &TypeKind| {
             (!fixed_len(len)).then(|| format!("(and (<= 0 {len}) (<= {len} {}))", len_max(e)))
@@ -4410,6 +4436,9 @@ impl<'p, 'q> Enc<'p, 'q> {
             Val::Arr { elem, len } if is_array(t) => {
                 let e = elem_ty(t);
                 inner_len_facts(elem, &e, self.prog.t, &mut out);
+                if elems {
+                    elem_facts(elem, &e, self.prog.t, 1, &mut out);
+                }
                 out.extend(len_fact(len, &e));
             }
             Val::S(c) => out.extend(range(t, c)),
@@ -5092,7 +5121,8 @@ impl<'p, 'q> Enc<'p, 'q> {
         let n = self.pc.len();
         let v = self.fresh_val(name, &ty);
         self.pc.truncate(n);
-        let facts = self.type_facts(&v, &ty);
+        let facts = self.type_facts(&v, &ty, false);
+        self.typed.insert(name.to_string());
         self.pc.extend(facts);
         (v, ty)
     }
@@ -7408,6 +7438,26 @@ impl<'p, 'q> Enc<'p, 'q> {
         }
     }
 
+    /// Whether `e` is a value of code or a lemma's parameter, or a part of
+    /// one: an integer in it is in its type, as it is where code reads it.
+    fn typed_place(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Var(id) => self.coded.contains(&id.name) || self.typed.contains(&id.name),
+            ExprKind::Ref { expr: x, .. }
+            | ExprKind::Deref(x)
+            | ExprKind::Old(x)
+            | ExprKind::Field { base: x, .. } => self.typed_place(x),
+            // A subslice computes its length: that is asked.
+            ExprKind::Index { base: x, index } => {
+                !matches!(index.kind, ExprKind::Range { .. }) && self.typed_place(x)
+            }
+            ExprKind::Method { recv, name, .. } => {
+                name.name == "as_slice" && self.typed_place(recv)
+            }
+            _ => false,
+        }
+    }
+
     /// The type of a place expression (the checker does not record them).
     fn place_ty(&self, e: &Expr) -> TypeKind {
         match &e.kind {
@@ -7747,11 +7797,23 @@ impl<'p, 'q> Enc<'p, 'q> {
             // are asked together (each alone sent the whole context again,
             // nine times for a struct of nine integers).
             for ((v, t), a) in argv.iter().zip(&tys).zip(args) {
+                // What a typed value holds is in its own type.
+                let own = self.typed_place(a) && {
+                    let at = self.place_ty(a);
+                    match is_array(t) {
+                        true => elem_ty(&at) == elem_ty(t),
+                        false => value_ty(&at) == value_ty(t),
+                    }
+                };
                 let mut goals: Vec<String> = Vec::new();
-                for g in self.type_facts(v, t) {
+                for g in self.type_facts(v, t, !own) {
                     if !self.pc.contains(&g) && !goals.contains(&g) {
                         goals.push(g);
                     }
+                }
+                if own {
+                    self.pc.extend(goals);
+                    continue;
                 }
                 if goals.is_empty() {
                     continue;
