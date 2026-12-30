@@ -1,0 +1,7 @@
+{"code":"E0802","severity":"error","message":"postcondition `one(x)[0].b` may not hold in `saf::always`; counterexample: x = 0","file":"fail/spec_array_results.bmb","line":7,"col":17,"end_line":7,"end_col":28}
+{"code":"E0819","severity":"error","message":"argument `pair(x)[1]` of `saf::natural` may be outside `u32` in `saf::past`; counterexample: x = 4294967295","file":"fail/spec_array_results.bmb","line":26,"col":17,"end_line":26,"end_col":27}
+{"code":"E0802","severity":"error","message":"postcondition `pair(x)[1] == x` may not hold in `saf::swapped`; counterexample: x = 0","file":"fail/spec_array_results.bmb","line":31,"col":17,"end_line":31,"end_col":32}
+{"def":"saf::always","status":"failed","obligations":1,"failed":1,"rlimit":397,"rlimit_max":397}
+{"def":"saf::natural","status":"verified","obligations":1,"failed":0,"rlimit":293,"rlimit_max":293}
+{"def":"saf::past","status":"failed","obligations":2,"failed":1,"rlimit":779,"rlimit_max":512}
+{"def":"saf::swapped","status":"failed","obligations":1,"failed":1,"rlimit":354,"rlimit_max":354}

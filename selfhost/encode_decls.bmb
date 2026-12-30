@@ -1570,13 +1570,13 @@ mod encode_decls {
         }
     }
 
-    #[summary("The SMT functions of spec fn path with their result sorts (stage0 spec_funs): one, or one per leaf of a struct result (|geo::mid.x|)")]
+    #[summary("The SMT functions of spec fn path with their result sorts (stage0 spec_funs): one, or one per leaf of a struct or array result (|geo::mid.x|)")]
     #[effects(alloc)]
     fn spec_funs(path: &str, tb: &lowered::Tables) -> Vec<Fun> {
         let mut out: Vec<Fun> = Vec::new();
         match tb.fns.find(path) {
             None => {},
-            Some(at) => { match flat_fields(&tb.fns.items[at].ret, tb) { None => out.push(Fun { name: sym(path), sort: sort_of(&tb.fns.items[at].ret) }), Some(fs) => { let mut ls: Vec<NamedLeaf> = Vec::new(); leaves(&tb.fns.items[at].ret, tb, path, &mut ls, 100000); for i in 0..ls.len() invariant 0 <= i && i <= ls.len(), { out.push(Fun { name: sym(ls[i].name.as_str()), sort: leaf_sort(&ls[i].leaf) }); } }, } },
+            Some(at) => { if split_result(&tb.fns.items[at].ret, tb) { let mut ls: Vec<NamedLeaf> = Vec::new(); leaves(&tb.fns.items[at].ret, tb, path, &mut ls, 100000); for i in 0..ls.len() invariant 0 <= i && i <= ls.len(), { out.push(Fun { name: sym(ls[i].name.as_str()), sort: leaf_sort(&ls[i].leaf) }); } } else { out.push(Fun { name: sym(path), sort: sort_of(&tb.fns.items[at].ret) }); } },
         }
         out
     }
@@ -1586,7 +1586,7 @@ mod encode_decls {
     fn spec_key(path: &str, tb: &lowered::Tables) -> String {
         match tb.fns.find(path) {
             None => sym(path),
-            Some(at) => { match flat_fields(&tb.fns.items[at].ret, tb) { None => sym(path), Some(fs) => types::cat3("|", path, "."), } },
+            Some(at) => if split_result(&tb.fns.items[at].ret, tb) { types::cat3("|", path, ".") } else { sym(path) },
         }
     }
 
@@ -1602,6 +1602,12 @@ mod encode_decls {
             }
         }
         out
+    }
+
+    #[summary("Whether a result of type t is several SMT functions, one per leaf: a struct or an array (stage0 split_result)")]
+    #[effects(alloc)]
+    fn split_result(t: &ast::TypeKind, tb: &lowered::Tables) -> bool {
+        is_array(t) || (match flat_fields(t, tb) { None => false, Some(fs) => true, })
     }
 
     #[summary("Whether pat stands at byte i of s")]

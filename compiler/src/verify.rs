@@ -2439,11 +2439,17 @@ fn datatypes_of(all: &[String], dts: &BTreeMap<String, Dt>) -> Vec<(String, Stri
     out
 }
 
+/// Whether a result of type `t` is several SMT functions, one per leaf: a
+/// struct or an array.
+fn split_result(t: &TypeKind, tb: &Tables) -> bool {
+    is_array(t) || flat_fields(t, tb).is_some()
+}
+
 /// The SMT functions of spec fn `path`: one, or one per leaf of a struct
-/// result (`|geo::mid.x|`), with their result sorts.
+/// or array result (`|geo::mid.x|`), with their result sorts.
 fn spec_funs(path: &str, tb: &Tables) -> Vec<(String, String)> {
     let ret = &tb.fns[path].ret;
-    if flat_fields(ret, tb).is_none() {
+    if !split_result(ret, tb) {
         return vec![(sym(path), sort_of(ret))];
     }
     let mut ls = Vec::new();
@@ -2454,7 +2460,7 @@ fn spec_funs(path: &str, tb: &Tables) -> Vec<(String, String)> {
 /// What marks spec fn `path` in a query text: its symbol, or the prefix of
 /// its leaf symbols.
 fn spec_key(path: &str, tb: &Tables) -> String {
-    if flat_fields(&tb.fns[path].ret, tb).is_some() {
+    if split_result(&tb.fns[path].ret, tb) {
         format!("|{path}.")
     } else {
         sym(path)

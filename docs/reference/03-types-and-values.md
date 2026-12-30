@@ -167,7 +167,7 @@ fn both<T: Area>(x: &T, q: Sq) -> i64 { larger::<i64>(x.area(), q.area()) }
 - The element type of `Vec::new()` comes from the expected type (without one, E0401).
 - Many elements at once, for `T: Copy` (ADR-0199): `v.extend_from_slice(s)` appends the elements of a `&[T]`, `v.extend_from_within(lo..hi)` a part of `v` itself (`lo <= hi <= v.len()`, E0805), and `v.resize(n, x)` makes the length `n`, cutting the end off or appending copies of `x`. Appending a slice of `v` to `v` is E0410. As after a `push`, the program ends when the new length does not fit, and there is no obligation for it.
 - A method not in the list (`is_empty`, `first`, `get`, `iter`) is E0404, and `clone` on a `Vec` whose element is a type parameter without a `Copy` bound is also an E0404 error (chapter 05, "Copy and move").
-- A `spec fn` does not take or return a `Vec` or a `String` (E0402). It takes slices and `&str`.
+- A `spec fn` does not take or return a `Vec` or a `String` (E0402). It takes slices and `&str`. It may return a fixed-size array (`tests/verify/pass/spec_array_results.bmb`).
 - There is no `Rc`, `RefCell`, `Cell` or `Arc` (E0238).
 - Corpus: `tests/run/vecs.bmb`, `tests/run/vec_many.bmb`, `tests/run/boxes.bmb`, `tests/check/err/vec.bmb`, `tests/check/err/vec_many.bmb`, `tests/check/err/boxes.bmb`, `tests/check/err/nested_vecs.bmb`.
 

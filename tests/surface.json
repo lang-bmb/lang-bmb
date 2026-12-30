@@ -1286,6 +1286,10 @@
    "out": "7a95ef61dcfac0db",
    "src": "002f5adf8bc47b36"
   },
+  "tests/verify/fail/spec_array_results.bmb": {
+   "out": "2e36a0033c3fb42e",
+   "src": "0787d81214cb99ab"
+  },
   "tests/verify/fail/spec_unfolding.bmb": {
    "out": "2641b377ffa5301f",
    "src": "cbedf8da120ba7e1"
@@ -1597,6 +1601,10 @@
   "tests/verify/pass/slices.bmb": {
    "out": "7e11adf8e0708364",
    "src": "84ce304e8f1fdfad"
+  },
+  "tests/verify/pass/spec_array_results.bmb": {
+   "out": "4a6f7d5d3abccf41",
+   "src": "aef18b088f71dd9c"
   },
   "tests/verify/pass/spec_cast.bmb": {
    "out": "8fc17466d6738435",

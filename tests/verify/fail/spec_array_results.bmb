@@ -1,0 +1,33 @@
+#[summary("What a spec fn returns in an array is no more than its definition says")]
+mod saf {
+    struct R { n: u32, b: bool }
+
+    #[uses(one)]
+    proof fn always(x: i64)
+        ensures one(x)[0].b,
+    {}
+
+    proof fn natural(x: u32)
+        ensures x + 1 > 0,
+    {}
+
+    spec fn one(x: i64) -> [R; 1] {
+        [R { n: 1, b: x > 0 }]
+    }
+
+    spec fn pair(x: u32) -> [u32; 2] {
+        [x, x + 1]
+    }
+
+    #[uses(pair)]
+    proof fn past(x: u32)
+        ensures 1 == 1,
+    {
+        natural(pair(x)[1]);
+    }
+
+    #[uses(pair)]
+    proof fn swapped(x: u32)
+        ensures pair(x)[1] == x,
+    {}
+}

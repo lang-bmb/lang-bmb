@@ -1,0 +1,50 @@
+#[summary("A spec fn may return an array of integers or of structs, by itself, in a struct, or as the type argument of a generic one")]
+mod sar {
+    struct R { n: u32, b: bool }
+
+    struct S { rs: [R; 1], k: u32 }
+
+    #[uses(same)]
+    proof fn generic(x: [u32; 2])
+        ensures same::<[u32; 2]>(x)[0] == x[0],
+    {}
+
+    spec fn held(x: u32) -> S {
+        S { rs: [R { n: x, b: true }], k: x }
+    }
+
+    #[uses(held)]
+    proof fn in_struct(x: u32)
+        ensures held(x).rs[0].n == held(x).k,
+    {}
+
+    #[uses(one)]
+    proof fn inside(x: u32)
+        ensures one(x)[0].n == x && one(x)[0].b,
+    {}
+
+    #[effects(pure)]
+    fn made(x: u32) -> (r: [u32; 2])
+        requires x < 10,
+        ensures r[0] == pair(x)[0], r[1] == pair(x)[1],
+    {
+        [x, x + 1]
+    }
+
+    spec fn one(x: u32) -> [R; 1] {
+        [R { n: x, b: true }]
+    }
+
+    spec fn pair(x: u32) -> [u32; 2] {
+        [x, x + 1]
+    }
+
+    spec fn same<T: Copy>(x: T) -> T {
+        x
+    }
+
+    #[uses(pair)]
+    proof fn second(x: u32)
+        ensures pair(x)[1] == x + 1 && pair(x).len() == 2,
+    {}
+}
