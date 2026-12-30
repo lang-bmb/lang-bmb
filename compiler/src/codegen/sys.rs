@@ -408,14 +408,14 @@ done:
 ";
 
 /// Directories (ADR-0091 §2, slice (c)): `rename`, `remove_file`,
-/// `create_dir_all` (Rust's algorithm: make the directory, on `ENOENT`
+/// `remove_dir` (one that is empty: `unlinkat` with `AT_REMOVEDIR`), `create_dir_all` (Rust's algorithm: make the directory, on `ENOENT`
 /// make its parent first; an existing directory is success) and `read_dir`
 /// (the names but `.` and `..`, sorted by their bytes for determinism, §6;
 /// a name that is not UTF-8 is the UTF-8 error). Whether a path is a
 /// directory is `open(O_PATH | O_DIRECTORY)`, which needs no read right.
 /// Linux x86-64: `struct dirent` keeps the name at byte 19.
 const DIRS: &str = "declare i32 @rename(ptr, ptr)
-declare i32 @unlink(ptr)
+declare i32 @unlinkat(i32, ptr, i32)
 declare i32 @mkdir(ptr, i32)
 declare ptr @opendir(ptr)
 declare ptr @readdir(ptr)
@@ -447,7 +447,7 @@ ok:
   call void @free(ptr %b)
   ret i64 0
 }
-define internal i64 @bmb_rt_fs_remove_file(ptr %p, i64 %n) {
+define internal i64 @bmb_remove(ptr %p, i64 %n, i32 %how) {
 entry:
   %c = call ptr @bmb_cpath(ptr %p, i64 %n)
   %nul = icmp eq ptr %c, null
@@ -455,16 +455,20 @@ entry:
 badpath:
   ret i64 -1001
 go:
-  %r = call i32 @unlink(ptr %c)
-  %fail = icmp ne i32 %r, 0
-  br i1 %fail, label %os, label %ok
-os:
+  %r = call i32 @unlinkat(i32 -100, ptr %c, i32 %how)
   %e = call i64 @bmb_errno()
   call void @free(ptr %c)
-  ret i64 %e
-ok:
-  call void @free(ptr %c)
-  ret i64 0
+  %ok = icmp eq i32 %r, 0
+  %v = select i1 %ok, i64 0, i64 %e
+  ret i64 %v
+}
+define internal i64 @bmb_rt_fs_remove_file(ptr %p, i64 %n) {
+  %v = call i64 @bmb_remove(ptr %p, i64 %n, i32 0)
+  ret i64 %v
+}
+define internal i64 @bmb_rt_fs_remove_dir(ptr %p, i64 %n) {
+  %v = call i64 @bmb_remove(ptr %p, i64 %n, i32 512)
+  ret i64 %v
 }
 define internal i1 @bmb_is_dir(ptr %c) {
 entry:
@@ -1550,7 +1554,7 @@ enum Payload {
 /// The built-ins whose result is `Result<T, std::io::Error>`: path, the
 /// runtime function, its flattened parameters (as the call passes the
 /// built-in's arguments) and what it gives on success.
-const IO_BUILTINS: [(&str, &str, &[&str], Payload); 17] = [
+const IO_BUILTINS: [(&str, &str, &[&str], Payload); 18] = [
     (
         "std::io::read_line",
         "bmb_stdin_line",
@@ -1590,6 +1594,12 @@ const IO_BUILTINS: [(&str, &str, &[&str], Payload); 17] = [
     (
         "std::fs::remove_file",
         "bmb_rt_fs_remove_file",
+        &["ptr", "i64"],
+        Payload::Unit,
+    ),
+    (
+        "std::fs::remove_dir",
+        "bmb_rt_fs_remove_dir",
         &["ptr", "i64"],
         Payload::Unit,
     ),
@@ -1788,6 +1798,7 @@ err:
     let dirs = [
         "std::fs::rename",
         "std::fs::remove_file",
+        "std::fs::remove_dir",
         "std::fs::create_dir_all",
         "std::fs::read_dir",
     ];

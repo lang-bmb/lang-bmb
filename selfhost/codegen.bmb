@@ -4921,6 +4921,7 @@ mod codegen {
         out.push(io_row("std::fs::write", "bmb_rt_fs_write", "pipi", 2));
         out.push(io_row("std::fs::rename", "bmb_rt_fs_rename", "pipi", 2));
         out.push(io_row("std::fs::remove_file", "bmb_rt_fs_remove_file", "pi", 2));
+        out.push(io_row("std::fs::remove_dir", "bmb_rt_fs_remove_dir", "pi", 2));
         out.push(io_row("std::fs::create_dir_all", "bmb_rt_fs_create_dir_all", "pi", 2));
         out.push(io_row("std::fs::read_dir", "bmb_rt_fs_read_dir", "pi", 1));
         out.push(io_row("std::fs::write_new", "bmb_rt_fs_write_new", "pipi", 2));
@@ -4988,7 +4989,7 @@ mod codegen {
         if types::has(used.as_slice(), "std::fs::metadata") || types::has(used.as_slice(), "std::fs::symlink_metadata") {
             out.push_str(codegen_text::sys_meta().as_str());
         }
-        if types::has(used.as_slice(), "std::fs::rename") || types::has(used.as_slice(), "std::fs::remove_file") || types::has(used.as_slice(), "std::fs::create_dir_all") || types::has(used.as_slice(), "std::fs::read_dir") {
+        if types::has(used.as_slice(), "std::fs::rename") || types::has(used.as_slice(), "std::fs::remove_file") || types::has(used.as_slice(), "std::fs::remove_dir") || types::has(used.as_slice(), "std::fs::create_dir_all") || types::has(used.as_slice(), "std::fs::read_dir") {
             out.push_str(codegen_text::sys_dirs().as_str());
         }
         out.push_str(codegen_text::sys_io_common().as_str());

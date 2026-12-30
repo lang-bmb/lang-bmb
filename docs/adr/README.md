@@ -256,3 +256,4 @@ appears as (a), (b), (c), or as (i), (ii), (iii) where the record already used L
 | [0203](0203-a-spec-fn-ends-by-what-is-asked-before-it-is-unfolded.md) | A `spec fn` is proved to end by what is asked before it is unfolded | Accepted |
 | [0204](0204-a-lemma-knows-the-range-of-an-array-element-where-it-reads-it.md) | A lemma knows the range of an array element where it reads it | Accepted |
 | [0205](0205-a-proof-knows-which-character-the-bytes-of-a-push-spell.md) | A proof knows which character the bytes of a push spell | Accepted |
+| [0206](0206-a-program-can-remove-an-empty-directory.md) | A program can remove an empty directory | Accepted |

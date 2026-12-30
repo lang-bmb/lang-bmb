@@ -1940,7 +1940,7 @@ mod body {
                 return target;
             }
             if !exec_mode(mode) {
-                self.c.fixed("E0513", span, "conversions are not used in specifications", "integer types mix in specifications (ADR-0022): write the value", x.as_str());
+                self.c.fixed("E0513", span, "conversions are not used in specifications", "integer types mix in specifications (ADR-0022): write the value, and where a type is fixed (a `let`, a field) pass it to a function whose parameter has that type", x.as_str());
                 return st;
             }
             if !types::is_int(&st) {

@@ -489,11 +489,16 @@ mod app {
             }
         }
         show(std::fs::create_dir_all(a[5].as_str()));
+        show(std::fs::remove_dir(a[3].as_str()));
         show(std::fs::remove_file(a[3].as_str()));
         show(std::fs::remove_file(a[3].as_str()));
         show(std::fs::rename(a[3].as_str(), a[4].as_str()));
         list(a[3].as_str());
         list(a[2].as_str());
+        show(std::fs::remove_dir(a[1].as_str()));
+        show(std::fs::remove_dir(a[2].as_str()));
+        show(std::fs::remove_dir(a[2].as_str()));
+        list(a[1].as_str());
     }
 }
 "#;
@@ -537,18 +542,24 @@ fn main() {
         Err(e) => print!("{e}"),
     }
     show(std::fs::create_dir_all(&a[5]));
+    show(std::fs::remove_dir(&a[3]));
     show(std::fs::remove_file(&a[3]));
     show(std::fs::remove_file(&a[3]));
     show(std::fs::rename(&a[3], &a[4]));
     list(&a[3]);
     list(&a[2]);
+    show(std::fs::remove_dir(&a[1]));
+    show(std::fs::remove_dir(&a[2]));
+    show(std::fs::remove_dir(&a[2]));
+    list(&a[1]);
 }
 "#;
 
 /// Directories and an atomic replace (ADR-0091 §2, slice (c)), byte for
 /// byte against the Rust program built by rustc: nested and repeated
 /// `create_dir_all`, a file in the way, sorted listings, `rename` over a
-/// file, removing a missing file, listing a missing directory.
+/// file, removing a missing file, removing a
+/// directory that is empty, is not, is missing or is a file, listing a missing directory.
 #[test]
 fn directories_behave_as_rust() {
     let dir = cli::fresh_dir();

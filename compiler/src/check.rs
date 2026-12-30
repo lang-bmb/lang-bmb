@@ -1829,7 +1829,7 @@ fn system_builtins() -> Vec<(&'static str, Vec<TypeKind>, TypeKind, Effects)> {
             Effects::ALLOC.union(Effects::IO),
         ),
         // Slice (c), directories: `rename(from, to)`, `remove_file(path)`,
-        // `create_dir_all(path)` and `read_dir(path)` (the entries' names,
+        // `remove_dir(path)`, `create_dir_all(path)` and `read_dir(path)` (the entries' names,
         // sorted by their bytes, not an iterator: ADR-0091 §2, §6).
         (
             "std::fs::rename",
@@ -1839,6 +1839,12 @@ fn system_builtins() -> Vec<(&'static str, Vec<TypeKind>, TypeKind, Effects)> {
         ),
         (
             "std::fs::remove_file",
+            vec![text::str_ref()],
+            io_result(TypeKind::Unit),
+            Effects::ALLOC.union(Effects::IO),
+        ),
+        (
+            "std::fs::remove_dir",
             vec![text::str_ref()],
             io_result(TypeKind::Unit),
             Effects::ALLOC.union(Effects::IO),
@@ -11431,7 +11437,7 @@ impl<'a> Checker<'a> {
         if mode != Mode::Exec {
             self.diags.push(
                 Diag::new("E0513", span, "conversions are not used in specifications").fix(
-                    "integer types mix in specifications (ADR-0022): write the value",
+                    "integer types mix in specifications (ADR-0022): write the value, and where a type is fixed (a `let`, a field) pass it to a function whose parameter has that type",
                     Some(x),
                 ),
             );

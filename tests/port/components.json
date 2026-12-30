@@ -190,8 +190,8 @@
         "selfhost/escape.bmb"
       ],
       "pin": {
-        "stage0": "6bcbd062e7bb85be528c1a75e1434bd69993735f35dd7796cbf9b37ec1cf33e9",
-        "port": "e7968c086c0db2e122af554a723e92d6666ab54e366b1d910880ec1eaf8ba627"
+        "stage0": "3687933007296602eaba656f60d49c30a8cf1b5c0e664565d1178ca1b8445d0b",
+        "port": "8d8c8d8fe670365be0d3d4937aeb25bc0474a08bd63adb81f516bd0c8512044f"
       },
       "ledger": {
         "session_tokens": null,
@@ -325,7 +325,7 @@
         "selfhost/examples.bmb"
       ],
       "pin": {
-        "stage0": "adb33b2bccbdf5b5b70c2285ff40947ab43169b5385aa972ffedf8fd5641f0e4",
+        "stage0": "601c89b8088daa37ec94357ae4ab1d9fac61b5644045d14428865bb25ef2131a",
         "port": "cd36ce2a99f820b4043d2346d49ee3ecddfe70fa9023b1a0ea745adfdc12fbcd"
       },
       "ledger": {
@@ -452,6 +452,13 @@
           "port_before": "b925317f295a3216bdd2b8fef84a99bac684e5afc15f40c4c708f748d04ac5af",
           "port_after": "b925317f295a3216bdd2b8fef84a99bac684e5afc15f40c4c708f748d04ac5af",
           "reason": "Only functions that nothing called are removed from stage0; no output of the compiler changes, so the port has nothing to follow"
+        },
+        {
+          "stage0_before": "adb33b2bccbdf5b5b70c2285ff40947ab43169b5385aa972ffedf8fd5641f0e4",
+          "stage0_after": "601c89b8088daa37ec94357ae4ab1d9fac61b5644045d14428865bb25ef2131a",
+          "port_before": "cd36ce2a99f820b4043d2346d49ee3ecddfe70fa9023b1a0ea745adfdc12fbcd",
+          "port_after": "cd36ce2a99f820b4043d2346d49ee3ecddfe70fa9023b1a0ea745adfdc12fbcd",
+          "reason": "verify.rs names the built-in functions without a contract; the port's encoder reads them from the table of signatures (builtins.bmb), which has the new one"
         }
       ]
     },
@@ -513,8 +520,8 @@
         "selfhost/codegen_text.bmb"
       ],
       "pin": {
-        "stage0": "8e3986624932b7061249b53dac21015a06a1a978f778123351dc65250a7aeb40",
-        "port": "bfe745bf3d563896f1b632e4293f141c7495146ba6d5ab871d1f7c4487a0a61b"
+        "stage0": "9fea0fad0bcc27293c3ac2619c010f1d6e28ea897f46e8a1ffe24c7d9b71aa14",
+        "port": "c622f6a99ae03cb3941a45a61942d61006acf158aaf1c265e9688de0ae4e5ef2"
       },
       "ledger": {
         "session_tokens": null,

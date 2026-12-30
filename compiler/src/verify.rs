@@ -7697,6 +7697,7 @@ impl<'p, 'q> Enc<'p, 'q> {
                         | "std::fs::write"
                         | "std::fs::rename"
                         | "std::fs::remove_file"
+                        | "std::fs::remove_dir"
                         | "std::fs::create_dir_all"
                         | "std::fs::read_dir"
                         | "std::fs::metadata"
