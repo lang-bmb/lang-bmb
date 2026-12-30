@@ -2852,7 +2852,7 @@ mod encode_exec {
             encode_terms::Val::Unit
         }
 
-        #[summary("The bytes of push(c) for a c that is not a constant (stage0 Enc::utf8_classes): an ASCII value is its own byte, and otherwise the bytes are fresh, a lead byte and continuation bytes. The exact encoding's div and mod of c made the solver give up on queries that also hold the quantified facts of text")]
+        #[summary("The bytes of push(c) for a c that is not a constant (stage0 Enc::utf8_classes): an ASCII value is its own byte, and otherwise the bytes are fresh, a lead byte and continuation bytes. Their sum is c, as a reader puts it (std::str::is_code, ADR-0205): the exact encoding's div and mod of c made the solver give up on queries that also hold the quantified facts of text")]
         #[effects(alloc)]
         fn utf8_classes(self: &mut Exec, c: &str) -> Vec<String> {
             let lead: String = encode_terms::fresh(&mut self.enc.fr, "utf8.lead", "Int");
@@ -2860,12 +2860,20 @@ mod encode_exec {
             let mut bs: Vec<String> = Vec::new();
             bs.push(types::cat7("(ite (< ", c, " 128) ", c, " ", lead.as_str(), ")"));
             for i in 0..3
-                invariant 0 <= i && i <= 3,
+                invariant 0 <= i && i <= 3, bs.len() == i + 1,
             {
                 let x: String = encode_terms::fresh(&mut self.enc.fr, "utf8.cont", "Int");
                 self.enc.pc.push(types::cat5("(and (<= 128 ", x.as_str(), ") (<= ", x.as_str(), " 191))"));
                 bs.push(x);
             }
+            let two: String = types::cat5("(+ (* 64 (- ", lead.as_str(), " 192)) (- ", bs[1].as_str(), " 128))");
+            let three: String = types::cat7("(+ (* 4096 (- ", lead.as_str(), " 224)) (* 64 (- ", bs[1].as_str(), " 128)) (- ", bs[2].as_str(), " 128))");
+            let high: String = types::cat5("(+ (* 262144 (- ", lead.as_str(), " 240)) (* 4096 (- ", bs[1].as_str(), " 128)) (* 64 (- ");
+            let four: String = types::cat5(high.as_str(), bs[2].as_str(), " 128)) (- ", bs[3].as_str(), " 128))");
+            let long: String = types::cat7("(ite (< ", c, " 65536) ", three.as_str(), " ", four.as_str(), ")");
+            let either: String = types::cat7("(ite (< ", c, " 2048) ", two.as_str(), " ", long.as_str(), ")");
+            let sum: String = types::cat7("(or (< ", c, " 128) (= ", c, " ", either.as_str(), "))");
+            self.enc.pc.push(sum);
             bs
         }
 

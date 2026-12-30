@@ -1759,6 +1759,11 @@ impl<'p> Model<'p> {
 
     /// Runs one ADR-0020 query. `Err` is a usage error message.
     pub fn query(&self, name: &str, args: &[String]) -> Result<String, String> {
+        // Several definitions: each one's answer, in the order given.
+        if matches!(name, "surface" | "slice") && args.len() > 1 {
+            let one = |p| self.query(name, std::slice::from_ref(p));
+            return args.iter().map(one).collect();
+        }
         let def = |i: usize| -> Result<Def, String> {
             let p = args.get(i).ok_or("missing definition path")?;
             self.def(p).ok_or(format!("unknown definition `{p}`"))

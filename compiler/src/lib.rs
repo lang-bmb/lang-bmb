@@ -1400,11 +1400,13 @@ fn map_answer(
             // A usage error: nothing is shown, so nothing is proved.
             Err(_) => ProofNeed::None,
         },
-        (Some("query"), Some("surface")) => match request.get(2) {
-            Some(d) if ix.defs.contains_key(d) => ProofNeed::Defs([d.to_string()].into()),
-            // A usage error: nothing is shown, so nothing is proved.
-            _ => ProofNeed::None,
-        },
+        (Some("query"), Some("surface")) => {
+            let shown = request[2..].iter().filter(|d| ix.defs.contains_key(*d));
+            match shown.cloned().collect::<std::collections::BTreeSet<_>>() {
+                only if only.is_empty() => ProofNeed::None,
+                only => ProofNeed::Defs(only),
+            }
+        }
         _ => ProofNeed::None,
     };
     let outcome = match need {

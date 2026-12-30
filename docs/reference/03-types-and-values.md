@@ -90,7 +90,7 @@ If the expected type and the type of the expression differ, it is an E0401 error
 - `String` is owned UTF-8 text, `&str` is borrowed text, and `char` is one character (ADR-0050).
 - The type of the literal `"..."` is `&str`, and it comes only as a call argument and as an operand of a comparison. Any other position (`let t: String = "x";`) is an E0409 error. To own the text, use `String::from("..")`.
 - An argument in a `&str` position is a literal, `s.as_str()`, `&s[a..b]`, or a `&str` parameter that was received. A `String` value or `&s` in that position is an E0218 error. `&mut str` is not a type (E0402).
-- Operations: `String::new()`, `with_capacity(n)`, `from(t)`, `from_utf8(v)`; `push_str`, `push`, `clone`; `len`, `is_char_boundary`; `as_str`, `as_bytes`; `c.len_utf8()`. Comparison is lexicographic by bytes.
+- Operations: `String::new()`, `with_capacity(n)`, `from(t)`, `from_utf8(v)`; `push_str`, `push`, `clone`; `len`, `is_char_boundary`; `as_str`, `as_bytes`; `c.len_utf8()`. Comparison is lexicographic by bytes. A proof knows the bytes that `push` and `push_str` add: read back, a pushed character is that character (ADR-0205).
 - Indexing text is E0407 (read a byte with `s.as_bytes()[i]`), a method outside the list such as `to_string` or `chars` is E0404, and arithmetic on `char` is an E0401 error.
 - Corpus: `tests/run/strings.bmb`, `tests/check/err/strings.bmb`, `tests/check/err/bytes.bmb`.
 

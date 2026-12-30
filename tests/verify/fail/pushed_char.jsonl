@@ -1,0 +1,67 @@
+{"code":"E0802","severity":"error","message":"postcondition `s.len() == 0` may not hold in `pushed::bad_any`; counterexample: s = [] (len 0), c = 579","file":"fail/pushed_char.bmb","line":7,"col":17,"end_line":7,"end_col":29}
+{"code":"E0802","severity":"error","message":"postcondition `s.len() == 0` may not hold in `pushed::bad_at_1114111`; counterexample: s = [] (len 0), c = 1114111","file":"fail/pushed_char.bmb","line":16,"col":17,"end_line":16,"end_col":29}
+{"code":"E0802","severity":"error","message":"postcondition `s.len() == 0` may not hold in `pushed::bad_at_127`; counterexample: s = [] (len 0), c = 127","file":"fail/pushed_char.bmb","line":25,"col":17,"end_line":25,"end_col":29}
+{"code":"E0802","severity":"error","message":"postcondition `s.len() == 0` may not hold in `pushed::bad_at_128`; counterexample: s = [] (len 0), c = 128","file":"fail/pushed_char.bmb","line":34,"col":17,"end_line":34,"end_col":29}
+{"code":"E0802","severity":"error","message":"postcondition `s.len() == 0` may not hold in `pushed::bad_at_2047`; counterexample: s = [] (len 0), c = 2047","file":"fail/pushed_char.bmb","line":43,"col":17,"end_line":43,"end_col":29}
+{"code":"E0802","severity":"error","message":"postcondition `s.len() == 0` may not hold in `pushed::bad_at_2048`; counterexample: s = [] (len 0), c = 2048","file":"fail/pushed_char.bmb","line":52,"col":17,"end_line":52,"end_col":29}
+{"code":"E0802","severity":"error","message":"postcondition `s.len() == 0` may not hold in `pushed::bad_at_255`; counterexample: s = [] (len 0), c = 255","file":"fail/pushed_char.bmb","line":61,"col":17,"end_line":61,"end_col":29}
+{"code":"E0802","severity":"error","message":"postcondition `s.len() == 0` may not hold in `pushed::bad_at_262143`; counterexample: s = [] (len 0), c = 262143","file":"fail/pushed_char.bmb","line":70,"col":17,"end_line":70,"end_col":29}
+{"code":"E0802","severity":"error","message":"postcondition `s.len() == 0` may not hold in `pushed::bad_at_4095`; counterexample: s = [] (len 0), c = 4095","file":"fail/pushed_char.bmb","line":79,"col":17,"end_line":79,"end_col":29}
+{"code":"E0802","severity":"error","message":"postcondition `s.len() == 0` may not hold in `pushed::bad_at_55295`; counterexample: s = [] (len 0), c = 55295","file":"fail/pushed_char.bmb","line":88,"col":17,"end_line":88,"end_col":29}
+{"code":"E0802","severity":"error","message":"postcondition `s.len() == 0` may not hold in `pushed::bad_at_57344`; counterexample: s = [] (len 0), c = 57344","file":"fail/pushed_char.bmb","line":97,"col":17,"end_line":97,"end_col":29}
+{"code":"E0802","severity":"error","message":"postcondition `s.len() == 0` may not hold in `pushed::bad_at_65535`; counterexample: s = [] (len 0), c = 65535","file":"fail/pushed_char.bmb","line":106,"col":17,"end_line":106,"end_col":29}
+{"code":"E0802","severity":"error","message":"postcondition `s.len() == 0` may not hold in `pushed::bad_at_65536`; counterexample: s = [] (len 0), c = 65536","file":"fail/pushed_char.bmb","line":115,"col":17,"end_line":115,"end_col":29}
+{"code":"E0802","severity":"error","message":"postcondition `s.as_bytes()[old(s).len() + 0] <= 222` may not hold in `pushed::bad_lead2`; counterexample: s = [] (len 0), c = 1989","file":"fail/pushed_char.bmb","line":124,"col":17,"end_line":124,"end_col":54}
+{"code":"E0802","severity":"error","message":"postcondition `s.as_bytes()[old(s).len() + 0] >= 195` may not hold in `pushed::bad_lead2_low`; counterexample: s = [] (len 0), c = 154","file":"fail/pushed_char.bmb","line":133,"col":17,"end_line":133,"end_col":54}
+{"code":"E0802","severity":"error","message":"postcondition `s.as_bytes()[old(s).len() + 0] >= 225` may not hold in `pushed::bad_lead3`; counterexample: s = [] (len 0), c = 4039","file":"fail/pushed_char.bmb","line":142,"col":17,"end_line":142,"end_col":54}
+{"code":"E0802","severity":"error","message":"postcondition `s.as_bytes()[old(s).len() + 0] <= 243` may not hold in `pushed::bad_lead4`; counterexample: s = [] (len 0), c = 1052671","file":"fail/pushed_char.bmb","line":151,"col":17,"end_line":151,"end_col":54}
+{"code":"E0802","severity":"error","message":"postcondition `s.as_bytes()[old(s).len() + 1] >= 161 || s.as_bytes()[old(s).len() + 0] != 224` may not hold in `pushed::bad_second3`; counterexample: s = [] (len 0), c = 2048","file":"fail/pushed_char.bmb","line":160,"col":17,"end_line":160,"end_col":95}
+{"code":"E0802","severity":"error","message":"postcondition `s.as_bytes()[old(s).len() + 1] >= 145` may not hold in `pushed::bad_second4`; counterexample: s = [] (len 0), c = 1076031","file":"fail/pushed_char.bmb","line":169,"col":17,"end_line":169,"end_col":54}
+{"def":"pushed::bad_any","status":"failed","obligations":1,"failed":1,"rlimit":2695,"rlimit_max":2695}
+{"def":"pushed::bad_at_1114111","status":"failed","obligations":1,"failed":1,"rlimit":1604,"rlimit_max":1604}
+{"def":"pushed::bad_at_127","status":"failed","obligations":1,"failed":1,"rlimit":1436,"rlimit_max":1436}
+{"def":"pushed::bad_at_128","status":"failed","obligations":1,"failed":1,"rlimit":1351,"rlimit_max":1351}
+{"def":"pushed::bad_at_2047","status":"failed","obligations":1,"failed":1,"rlimit":1351,"rlimit_max":1351}
+{"def":"pushed::bad_at_2048","status":"failed","obligations":1,"failed":1,"rlimit":1550,"rlimit_max":1550}
+{"def":"pushed::bad_at_255","status":"failed","obligations":1,"failed":1,"rlimit":1351,"rlimit_max":1351}
+{"def":"pushed::bad_at_262143","status":"failed","obligations":1,"failed":1,"rlimit":1633,"rlimit_max":1633}
+{"def":"pushed::bad_at_4095","status":"failed","obligations":1,"failed":1,"rlimit":1550,"rlimit_max":1550}
+{"def":"pushed::bad_at_55295","status":"failed","obligations":1,"failed":1,"rlimit":1550,"rlimit_max":1550}
+{"def":"pushed::bad_at_57344","status":"failed","obligations":1,"failed":1,"rlimit":1548,"rlimit_max":1548}
+{"def":"pushed::bad_at_65535","status":"failed","obligations":1,"failed":1,"rlimit":1550,"rlimit_max":1550}
+{"def":"pushed::bad_at_65536","status":"failed","obligations":1,"failed":1,"rlimit":1602,"rlimit_max":1602}
+{"def":"pushed::bad_lead2","status":"failed","obligations":1,"failed":1,"rlimit":37870,"rlimit_max":37870}
+{"def":"pushed::bad_lead2_low","status":"failed","obligations":1,"failed":1,"rlimit":33222,"rlimit_max":33222}
+{"def":"pushed::bad_lead3","status":"failed","obligations":1,"failed":1,"rlimit":125612,"rlimit_max":125612}
+{"def":"pushed::bad_lead4","status":"failed","obligations":1,"failed":1,"rlimit":44574,"rlimit_max":44574}
+{"def":"pushed::bad_second3","status":"failed","obligations":1,"failed":1,"rlimit":165848,"rlimit_max":165848}
+{"def":"pushed::bad_second4","status":"failed","obligations":1,"failed":1,"rlimit":130021,"rlimit_max":130021}
+{"def":"std::bytes::dec","status":"verified","obligations":1,"failed":0,"rlimit":146,"rlimit_max":146}
+{"def":"std::bytes::dec_grows","status":"verified","obligations":7,"failed":0,"rlimit":15282,"rlimit_max":11185}
+{"def":"std::bytes::eq","status":"verified","obligations":11,"failed":0,"rlimit":40841,"rlimit_max":10650}
+{"def":"std::bytes::extend","status":"verified","obligations":1,"failed":0,"rlimit":7551,"rlimit_max":7551}
+{"def":"std::bytes::find","status":"verified","obligations":28,"failed":0,"rlimit":132005,"rlimit_max":11315}
+{"def":"std::bytes::parse_u64","status":"verified","obligations":13,"failed":0,"rlimit":100263,"rlimit_max":19038}
+{"def":"std::bytes::push_i64","status":"verified","obligations":7,"failed":0,"rlimit":39359,"rlimit_max":18157}
+{"def":"std::bytes::push_u64","status":"verified","obligations":36,"failed":0,"rlimit":813736,"rlimit_max":59483}
+{"def":"std::bytes::rest","status":"verified","obligations":1,"failed":0,"rlimit":146,"rlimit_max":146}
+{"def":"std::bytes::starts_with","status":"verified","obligations":11,"failed":0,"rlimit":46013,"rlimit_max":10508}
+{"def":"std::str::ascii_space","status":"verified","obligations":1,"failed":0,"rlimit":1700,"rlimit_max":1700}
+{"def":"std::str::char_start","status":"verified","obligations":2,"failed":0,"rlimit":292,"rlimit_max":146}
+{"def":"std::str::char_vec","status":"verified","obligations":7,"failed":0,"rlimit":59375,"rlimit_max":12661}
+{"def":"std::str::decode_utf8","status":"verified","obligations":39,"failed":0,"rlimit":459946,"rlimit_max":37436}
+{"def":"std::str::ends_with","status":"verified","obligations":13,"failed":0,"rlimit":39901,"rlimit_max":7165}
+{"def":"std::str::find","status":"verified","obligations":1,"failed":0,"rlimit":3495,"rlimit_max":3495}
+{"def":"std::str::starts_with","status":"verified","obligations":9,"failed":0,"rlimit":31225,"rlimit_max":6312}
+{"def":"std::str::strip_prefix","status":"verified","obligations":2,"failed":0,"rlimit":15747,"rlimit_max":7898}
+{"def":"std::str::strip_suffix","status":"verified","obligations":3,"failed":0,"rlimit":21710,"rlimit_max":8583}
+{"def":"std::str::trim_ascii_end","status":"verified","obligations":7,"failed":0,"rlimit":30693,"rlimit_max":8081}
+{"def":"std::str::trim_ascii_start","status":"verified","obligations":6,"failed":0,"rlimit":32207,"rlimit_max":7675}
+{"def":"std::utf8::is_valid","status":"verified","obligations":4,"failed":0,"rlimit":14881,"rlimit_max":6672}
+{"def":"std::utf8::low32","status":"verified","obligations":12,"failed":0,"rlimit":65570,"rlimit_max":24184}
+{"def":"std::utf8::low_run","status":"verified","obligations":8,"failed":0,"rlimit":46207,"rlimit_max":11389}
+{"def":"std::utf8::parse_goes_on","status":"verified","obligations":4,"failed":0,"rlimit":28829,"rlimit_max":7646}
+{"def":"std::utf8::parses","status":"verified","obligations":1,"failed":0,"rlimit":778,"rlimit_max":778}
+{"def":"std::utf8::parses_extend","status":"verified","obligations":4,"failed":0,"rlimit":31830,"rlimit_max":11195}
+{"def":"std::utf8::valid_up_to","status":"verified","obligations":16,"failed":0,"rlimit":93814,"rlimit_max":17278}
+{"def":"std::utf8::width","status":"verified","obligations":25,"failed":0,"rlimit":60999,"rlimit_max":29457}

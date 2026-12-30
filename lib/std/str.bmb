@@ -1,4 +1,4 @@
-#[summary("Text operations (names and meaning of Rust `str`): prefix and suffix, finding, stripping, ASCII whitespace trimming, char decoding. Results are exactly the same as the byte specification and return positions instead of slices (ADR-0092 §2)")]
+#[summary("Text operations (names and meaning of Rust `str`): prefix and suffix, finding, stripping, ASCII whitespace trimming, char decoding, the characters of a text. Results are exactly the same as the byte specification and return positions instead of slices (ADR-0092 §2)")]
 mod str {
     #[summary("A character of `s` and the position after it")]
     struct Decoded { ch: char, next: usize }
@@ -28,6 +28,46 @@ mod str {
 
     spec fn below(i: usize, s: &str) -> bool {
         i < s.len()
+    }
+
+    #[summary("`c` is the character that begins at byte `i` of `s`")]
+    spec fn char_at(c: char, s: &str, i: usize) -> bool {
+        decoded(Some(Decoded { ch: c, next: i + std::utf8::seq_len(s.as_bytes(), i) }), s, i)
+    }
+
+    #[summary("The byte of `s` at which its character `k` begins, counted from 0")]
+    spec fn char_start(s: &str, k: usize) -> usize
+        decreases k,
+    {
+        if k == 0 {
+            0
+        } else {
+            char_start(s, k - 1) + std::utf8::seq_len(s.as_bytes(), char_start(s, k - 1))
+        }
+    }
+
+    #[summary("The characters of `s` in order, as Rust's `s.chars().collect::<Vec<char>>()`")]
+    #[effects(alloc)]
+    #[uses(char_at, std::utf8::seq_len)]
+    fn char_vec(s: &str) -> (r: Vec<char>)
+        ensures chars_are(r.as_slice(), s),
+    {
+        let mut v: Vec<char> = Vec::with_capacity(if s.len() < 65536 { s.len() } else { 65536 });
+        let mut i: usize = 0;
+        loop
+            invariant i == char_start(s, v.len()), first_chars(v.as_slice(), s),
+            decreases s.len() - i,
+        {
+            match decode_utf8(s, i) {
+                None => { return v; },
+                Some(d) => { v.push(d.ch); i = d.next; },
+            }
+        }
+    }
+
+    #[summary("`v` is the characters of `s` in order, up to where none begins")]
+    spec fn chars_are(v: &[char], s: &str) -> bool {
+        first_chars(v, s) && std::utf8::seq_len(s.as_bytes(), char_start(s, v.len())) == 0
     }
 
     #[summary("The character at byte `i` of `s` and the position after it (Rust's `s[i..].chars().next()` at a boundary; ADR-0050 open question 2)")]
@@ -110,6 +150,11 @@ mod str {
         ensures found(r, s, p),
     {
         std::bytes::find(s.as_bytes(), p.as_bytes())
+    }
+
+    #[summary("`v` is the first characters of `s` in order")]
+    spec fn first_chars(v: &[char], s: &str) -> bool {
+        forall|k: usize| k < v.len() ==> char_at(#[trigger] v[k], s, char_start(s, k))
     }
 
     #[summary("`r` is the first byte position of `p` in `s`, or none (Rust's `find` of a `&str`: the position is a character boundary)")]

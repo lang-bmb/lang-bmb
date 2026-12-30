@@ -335,12 +335,17 @@
    "kind": "result changed",
    "name": "tests/check/err/spec_widening.bmb",
    "reason": "The advice on two integer types that differ in a specification names a spec fn parameter: the conversion it named before is refused in a specification."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_str.bmb",
+   "reason": "The standard library has `str::char_vec`, the characters of a text as a vector, and the specification functions of its contract. Nothing that was there changes; `bmb hash` lists the new definitions."
   }
  ],
  "programs": {
   "lib/std": {
-   "out": "f0a25a789478bfc6",
-   "src": "d99a2a1624ce3ef6"
+   "out": "96715c71b8c01038",
+   "src": "0a1d69d9baaa8a51"
   },
   "tests/check/err/arith_methods.bmb": {
    "out": "0316b2e9f7cbdc81",
@@ -999,7 +1004,7 @@
    "src": "2b82eb5ba9bb733f"
   },
   "tests/run/std_str.bmb": {
-   "out": "2f536ee094346655",
+   "out": "f979bab8b21147a9",
    "src": "f685a34c5a94f9b4"
   },
   "tests/run/std_text_keys.bmb": {
@@ -1261,6 +1266,10 @@
   "tests/verify/fail/proofs.bmb": {
    "out": "66f96b831b0a689e",
    "src": "393b54eb925d4a53"
+  },
+  "tests/verify/fail/pushed_char.bmb": {
+   "out": "3e1eed94aace841f",
+   "src": "f272c6b30b02f725"
   },
   "tests/verify/fail/ranges.bmb": {
    "out": "6857b99625fcd886",
@@ -1565,6 +1574,10 @@
   "tests/verify/pass/proofs.bmb": {
    "out": "f04e1cb8770ad575",
    "src": "8d07cb3394d0ab17"
+  },
+  "tests/verify/pass/pushed_char.bmb": {
+   "out": "49e5d14daa81370d",
+   "src": "613fd8165e315d6b"
   },
   "tests/verify/pass/range_instances.bmb": {
    "out": "3f776222c69972b2",

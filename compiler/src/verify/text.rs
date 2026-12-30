@@ -262,7 +262,7 @@ impl Enc<'_, '_> {
 
     /// The bytes of `push(c)` for a `c` that is not a constant: an ASCII
     /// value is its own byte, and otherwise the bytes are fresh, a lead
-    /// byte and continuation bytes. The exact encoding's `div` and `mod`
+    /// byte and continuation bytes that spell `c`. The exact encoding's `div` and `mod`
     /// of `c` made Z3 give up on queries that also hold the quantified
     /// facts of text ("incomplete (theory array)", `tests/run/escape.bmb`).
     fn utf8_classes(&mut self, c: &str) -> [String; 4] {
@@ -276,6 +276,14 @@ impl Enc<'_, '_> {
             self.pc.push(format!("(and (<= 128 {x}) (<= {x} 191))"));
             *b = x;
         }
+        // Their sum is `c`, as a reader puts it (`std::str::is_code`): no `div` or `mod` (ADR-0205).
+        let [_, x, y, z] = &bs;
+        let two = format!("(* 64 (- {lead} 192)) (- {x} 128)");
+        let three = format!("(* 4096 (- {lead} 224)) (* 64 (- {x} 128)) (- {y} 128)");
+        let four = format!("(* 262144 (- {lead} 240)) (* 4096 (- {x} 128)) (* 64 (- {y} 128))");
+        let long = format!("(ite (< {c} 65536) (+ {three}) (+ {four} (- {z} 128)))");
+        let sum = format!("(ite (< {c} 2048) (+ {two}) {long})");
+        self.pc.push(format!("(or (< {c} 128) (= {c} {sum}))"));
         bs
     }
 

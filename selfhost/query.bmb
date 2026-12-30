@@ -93,6 +93,21 @@ mod query {
         Err(types::cat3("unknown query `", name, "`"))
     }
 
+    #[summary("Runs one query (stage0 Model::query); of surface and slice with several definitions, each one's answer in the order given")]
+    #[effects(alloc)]
+    fn answers(cx: &Ctx, ck: &body::Checked, idn: &mut map::Idents, pr: &mut fmt::Printer, qp: &mut fmt::Printer, name: &str, args: &[String]) -> Result<String, String> {
+        if args.len() < 2 || name != "surface" && name != "slice" {
+            return answer(cx, ck, idn, pr, qp, name, args);
+        }
+        let mut rows: String = String::new();
+        for i in 0..args.len() {
+            let mut one: Vec<String> = Vec::new();
+            one.push(args[i].clone());
+            rows.push_str(answer(cx, ck, idn, pr, qp, name, one.as_slice())?.as_str());
+        }
+        Ok(rows)
+    }
+
     #[summary("What `query text` shows of a line that holds the pattern at byte at, len bytes long (stage0 around, ADR-0146): the line without the blanks around it when that is at most 200 bytes, else from 60 bytes before the occurrence to 200 bytes in all (cut at character boundaries, and at least to the end of the occurrence), with `..` where the line goes on. A row's size does not grow with the line")]
     #[effects(alloc)]
     fn around(line: &str, at: usize, len: usize) -> String {
@@ -247,11 +262,12 @@ mod query {
                 Err(why) => {},
             }
         }
-        if req.len() > 1 && req[0] == "surface" && ix.defs.has(req[1].as_str()) {
-            proving = true;
-            let mut one: Vec<String> = Vec::new();
-            one.push(req[1].clone());
-            only = Some(one);
+        if req.len() > 1 && req[0] == "surface" {
+            let shown: Vec<String> = defs_of(&ix, args.as_slice());
+            if shown.len() > 0 {
+                proving = true;
+                only = Some(shown.clone());
+            }
         }
         let mut cache_error: Option<String> = None;
         let mut incr_error: Option<String> = None;
@@ -289,7 +305,7 @@ mod query {
             return Answer { kind: 2, text: String::from("missing query name"), cache_error: cache_error, incr_error: incr_error };
         }
         let mut qp: fmt::Printer = fmt::qualifying(ck.b.c.fns.clone(), ck.b.const_uses.clone(), "");
-        match answer(&cx, ck, idn, pr, &mut qp, req[0].as_str(), args.as_slice()) {
+        match answers(&cx, ck, idn, pr, &mut qp, req[0].as_str(), args.as_slice()) {
             Ok(rows) => Answer { kind: 0, text: types::cat2(map::header().as_str(), rows.as_str()), cache_error: cache_error, incr_error: incr_error },
             Err(usage) => Answer { kind: 2, text: usage, cache_error: cache_error, incr_error: incr_error },
         }
@@ -437,6 +453,18 @@ mod query {
         let mut pr: fmt::Printer = fmt::plain();
         pr.function(d, 0, "", with_body, 1000000000);
         pr.out.clone()
+    }
+
+    #[summary("Those of args that are definitions")]
+    #[effects(alloc)]
+    fn defs_of(ix: &map::Index, args: &[String]) -> Vec<String> {
+        let mut v: Vec<String> = Vec::new();
+        for i in 0..args.len() {
+            if ix.defs.has(args[i].as_str()) {
+                v.push(args[i].clone());
+            }
+        }
+        v
     }
 
     #[summary("One dependency of a slice (the loop of stage0 Model::slice), of edge e: a type gives its declaration, and the predicate of its invariant its definition (ADR-0060 §1); a definition gives its text when the edge reveals it (`uses`) and its surface otherwise, the longer of what the edges to it give")]

@@ -506,6 +506,7 @@ tests/verify/fail/outside_params.bmb
 tests/verify/fail/outside_undecided.bmb
 tests/verify/fail/owned_fields.bmb
 tests/verify/fail/proofs.bmb
+tests/verify/fail/pushed_char.bmb
 tests/verify/fail/ranges.bmb
 tests/verify/fail/rec_structs.bmb
 tests/verify/fail/recursive.bmb
@@ -582,6 +583,7 @@ tests/verify/pass/nested_vecs.bmb
 tests/verify/pass/owned_fields.bmb
 tests/verify/pass/proof_text_vecs.bmb
 tests/verify/pass/proofs.bmb
+tests/verify/pass/pushed_char.bmb
 tests/verify/pass/range_instances.bmb
 tests/verify/pass/ranges.bmb
 tests/verify/pass/reads_text.bmb

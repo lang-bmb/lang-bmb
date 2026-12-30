@@ -1,0 +1,173 @@
+#[summary("What does not follow of the bytes a pushed character adds, at each border of the number of bytes")]
+mod pushed {
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn bad_any(s: &mut String, c: char) -> ()
+        requires true,
+        ensures s.len() == 0,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn bad_at_1114111(s: &mut String, c: char) -> ()
+        requires u32::from(c) == 1114111,
+        ensures s.len() == 0,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn bad_at_127(s: &mut String, c: char) -> ()
+        requires u32::from(c) == 127,
+        ensures s.len() == 0,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn bad_at_128(s: &mut String, c: char) -> ()
+        requires u32::from(c) == 128,
+        ensures s.len() == 0,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn bad_at_2047(s: &mut String, c: char) -> ()
+        requires u32::from(c) == 2047,
+        ensures s.len() == 0,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn bad_at_2048(s: &mut String, c: char) -> ()
+        requires u32::from(c) == 2048,
+        ensures s.len() == 0,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn bad_at_255(s: &mut String, c: char) -> ()
+        requires u32::from(c) == 255,
+        ensures s.len() == 0,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn bad_at_262143(s: &mut String, c: char) -> ()
+        requires u32::from(c) == 262143,
+        ensures s.len() == 0,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn bad_at_4095(s: &mut String, c: char) -> ()
+        requires u32::from(c) == 4095,
+        ensures s.len() == 0,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn bad_at_55295(s: &mut String, c: char) -> ()
+        requires u32::from(c) == 55295,
+        ensures s.len() == 0,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn bad_at_57344(s: &mut String, c: char) -> ()
+        requires u32::from(c) == 57344,
+        ensures s.len() == 0,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn bad_at_65535(s: &mut String, c: char) -> ()
+        requires u32::from(c) == 65535,
+        ensures s.len() == 0,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn bad_at_65536(s: &mut String, c: char) -> ()
+        requires u32::from(c) == 65536,
+        ensures s.len() == 0,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn bad_lead2(s: &mut String, c: char) -> ()
+        requires 128 <= u32::from(c) && u32::from(c) <= 2047,
+        ensures s.as_bytes()[old(s).len() + 0] <= 222,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn bad_lead2_low(s: &mut String, c: char) -> ()
+        requires 128 <= u32::from(c) && u32::from(c) <= 2047,
+        ensures s.as_bytes()[old(s).len() + 0] >= 195,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn bad_lead3(s: &mut String, c: char) -> ()
+        requires 2048 <= u32::from(c) && u32::from(c) <= 65535,
+        ensures s.as_bytes()[old(s).len() + 0] >= 225,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn bad_lead4(s: &mut String, c: char) -> ()
+        requires 65536 <= u32::from(c) && u32::from(c) <= 1114111,
+        ensures s.as_bytes()[old(s).len() + 0] <= 243,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn bad_second3(s: &mut String, c: char) -> ()
+        requires 2048 <= u32::from(c) && u32::from(c) <= 65535,
+        ensures s.as_bytes()[old(s).len() + 1] >= 161 || s.as_bytes()[old(s).len() + 0] != 224,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn bad_second4(s: &mut String, c: char) -> ()
+        requires 65536 <= u32::from(c) && u32::from(c) <= 1114111,
+        ensures s.as_bytes()[old(s).len() + 1] >= 145,
+    {
+        s.push(c);
+    }
+}

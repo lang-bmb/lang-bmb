@@ -1,0 +1,84 @@
+#[summary("The bytes a pushed character adds: read back they are that character, and what was there stays")]
+mod pushed {
+    #[summary("Each character of a stands in b, and ends where it did")]
+    spec fn keeps(a: &str, b: &str) -> bool {
+        forall|i: usize| 0 < std::utf8::seq_len(a.as_bytes(), i) ==> #[trigger] std::utf8::seq_len(b.as_bytes(), i) == std::utf8::seq_len(a.as_bytes(), i) && i + std::utf8::seq_len(a.as_bytes(), i) <= a.len()
+    }
+
+    #[summary("b begins with a")]
+    spec fn longer(a: &str, b: &str) -> bool {
+        a.len() <= b.len() && (forall|j: usize| j < a.len() ==> a.as_bytes()[j] == #[trigger] b.as_bytes()[j])
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn ok_crab(s: &mut String, c: char) -> ()
+        requires u32::from(c) == 129408,
+        ensures s.as_bytes()[old(s).len() + 0] == 240 && s.as_bytes()[old(s).len() + 1] == 159 && s.as_bytes()[old(s).len() + 2] == 166 && s.as_bytes()[old(s).len() + 3] == 128,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn ok_e9(s: &mut String, c: char) -> ()
+        requires u32::from(c) == 233,
+        ensures s.as_bytes()[old(s).len() + 0] == 195 && s.as_bytes()[old(s).len() + 1] == 169,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn ok_hangul(s: &mut String, c: char) -> ()
+        requires u32::from(c) == 44032,
+        ensures s.as_bytes()[old(s).len() + 0] == 234 && s.as_bytes()[old(s).len() + 1] == 176 && s.as_bytes()[old(s).len() + 2] == 128,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn ok_lead2(s: &mut String, c: char) -> ()
+        requires 128 <= u32::from(c) && u32::from(c) <= 2047,
+        ensures s.as_bytes()[old(s).len() + 0] >= 194 && s.as_bytes()[old(s).len() + 0] <= 223,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn ok_no_surrogate(s: &mut String, c: char) -> ()
+        requires 2048 <= u32::from(c) && u32::from(c) <= 65535,
+        ensures s.as_bytes()[old(s).len() + 0] != 237 || s.as_bytes()[old(s).len() + 1] <= 159,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn ok_second3(s: &mut String, c: char) -> ()
+        requires 2048 <= u32::from(c) && u32::from(c) <= 65535,
+        ensures s.as_bytes()[old(s).len() + 0] != 224 || s.as_bytes()[old(s).len() + 1] >= 160,
+    {
+        s.push(c);
+    }
+
+    #[effects(alloc)]
+    #[uses(std::str::is_code, std::utf8::seq_len)]
+    fn ok_second4(s: &mut String, c: char) -> ()
+        requires 65536 <= u32::from(c) && u32::from(c) <= 1114111,
+        ensures (s.as_bytes()[old(s).len() + 0] != 240 || s.as_bytes()[old(s).len() + 1] >= 144) && (s.as_bytes()[old(s).len() + 0] != 244 || s.as_bytes()[old(s).len() + 1] <= 143),
+    {
+        s.push(c);
+    }
+
+    #[summary("Adds a character")]
+    #[effects(alloc)]
+    #[uses(keeps, longer, std::str::char_at, std::str::decoded, std::str::is_code, std::utf8::cont, std::utf8::second3, std::utf8::second4, std::utf8::seq_len)]
+    fn put(s: &mut String, c: char) -> ()
+        ensures longer(old(s).as_str(), s.as_str()), keeps(old(s).as_str(), s.as_str()), s.len() == old(s).len() + c.len_utf8(), std::utf8::seq_len(s.as_bytes(), old(s).len()) == c.len_utf8(), std::str::char_at(c, s.as_str(), old(s).len()),
+    {
+        s.push(c);
+    }
+}

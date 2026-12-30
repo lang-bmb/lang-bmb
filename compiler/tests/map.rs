@@ -162,6 +162,22 @@ fn queries_answer_from_the_maps() {
     let surface = run(&f, &["query", "surface", "lib::zero"]);
     assert!(surface.contains("\"signature\":\"fn zero(a: &mut [i64]) -> ()\""));
 
+    // Several definitions: the answer of each, in the order given, both proved.
+    let row = |d: &str| {
+        run(&f, &["query", "surface", d])
+            .lines()
+            .nth(1)
+            .unwrap()
+            .to_string()
+    };
+    let two = run(&f, &["query", "surface", "lib::zero", "lib::dec"]);
+    assert_eq!(
+        two.lines().skip(1).collect::<Vec<_>>(),
+        [row("lib::zero"), row("lib::dec")]
+    );
+    let slices = run(&f, &["query", "slice", "lib::dec", "lib::zero"]);
+    assert_eq!(slices.lines().count(), 3, "{slices}");
+
     let units = run(&f, &["query", "units"]);
     assert_eq!(
         units
@@ -177,6 +193,7 @@ fn bad_queries_are_errors() {
     let f = files(&[("a.bmb", A), ("b.bmb", B)]);
     let req = |r: &[&str]| request(&f, r);
     assert!(req(&["query", "surface", "nope::nope"]).is_err());
+    assert!(req(&["query", "slice", "lib::dec", "nope::nope"]).is_err());
     assert!(req(&["query", "edges", "lib::dec", "sideways"]).is_err());
     assert!(req(&["query", "teleport"]).is_err());
 }

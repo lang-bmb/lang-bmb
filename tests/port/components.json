@@ -270,8 +270,8 @@
         "selfhost/view.bmb"
       ],
       "pin": {
-        "stage0": "ec9dd2706c1b5317e2aad4d6394ca8fec51cfa66891d2a2408b590c88f1eb503",
-        "port": "3654952cd0b99a264f522198d7a65a1450d65b0f60e2652ac9f46b3910a4a27c"
+        "stage0": "d05e7ee8fd55cb742378c8bea8726a54708bacd0283a79c226fb366c1d84550a",
+        "port": "797280d1dbd34f945a639e725af5a5c4688b35ea79e60bd782d1b32be92b1587"
       },
       "ledger": {
         "session_tokens": null,
@@ -325,8 +325,8 @@
         "selfhost/examples.bmb"
       ],
       "pin": {
-        "stage0": "fbdf928f1ef5572829d3970fa98089340ad1b3e834c27bf02bad35409c04a702",
-        "port": "1e8a18fd192ae93631b2bffb3c2290230812dfc1f0eb5430e81d62c577bccbe0"
+        "stage0": "adb33b2bccbdf5b5b70c2285ff40947ab43169b5385aa972ffedf8fd5641f0e4",
+        "port": "cd36ce2a99f820b4043d2346d49ee3ecddfe70fa9023b1a0ea745adfdc12fbcd"
       },
       "ledger": {
         "session_tokens": null,
@@ -632,7 +632,7 @@
         "selfhost/lib.bmb"
       ],
       "pin": {
-        "stage0": "748dc6aaf26c4a8fc34da1dfb9d0d29fd074792e0c5fa2df94ff3a8ebb4f9326",
+        "stage0": "0213392f6e9357eab00e0f230ff168515943238cd460228d87d6a1598403dd9a",
         "port": "11646c2b7af48083fc4f673a46100b41487a67ee4475c1514ab78d1462178ac1"
       },
       "ledger": {
@@ -687,6 +687,13 @@
           "port_before": "68ed815fcdba378fa9f0f25d6603b8a518691423b2bbb47585d1c649e72d80f9",
           "port_after": "68ed815fcdba378fa9f0f25d6603b8a518691423b2bbb47585d1c649e72d80f9",
           "reason": "Only functions that nothing called are removed from stage0; no output of the compiler changes, so the port has nothing to follow"
+        },
+        {
+          "stage0_before": "748dc6aaf26c4a8fc34da1dfb9d0d29fd074792e0c5fa2df94ff3a8ebb4f9326",
+          "stage0_after": "0213392f6e9357eab00e0f230ff168515943238cd460228d87d6a1598403dd9a",
+          "port_before": "11646c2b7af48083fc4f673a46100b41487a67ee4475c1514ab78d1462178ac1",
+          "port_after": "11646c2b7af48083fc4f673a46100b41487a67ee4475c1514ab78d1462178ac1",
+          "reason": "lib.rs: which definitions a surface query proves; the port of that is in query.bmb (C5)"
         }
       ]
     },

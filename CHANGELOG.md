@@ -18,9 +18,12 @@ The language surface carries its own version, apart from the compiler crate's.
 
 - `std::slice::sort_indices` is a merge sort. It inserted one position at a time, so its time grew with the square of the length: 100,000 random keys took 1.8 s and take 0.01 s. Keys already in order are found by one scan. The contract is the same.
 - `std::base64` reads and writes characters through tables whose every entry is proved, and `std::utf8` passes 32 ASCII bytes at a time. Against the same work in Rust, decoding went from 9.2 times the time to 1.6, encoding from 3.6 to 1.3, and checking ASCII text from 42 to 1.4.
+- `std::str::char_vec` gives the characters of a text in order, as Rust's `s.chars().collect::<Vec<char>>()`, with a contract that says which.
 
 ### Compiler
 
+- A proof knows which bytes `s.push(c)` adds for a `c` that is not a constant, so that a text built from characters reads back as them can be proved (ADR-0205). It knew how many.
+- `bmb query surface` and `bmb query slice` answer every definition they are given, in that order. They answered the first and left out the others without a word.
 - A false contract could be proved through a `match` in a proof. The arm took the payload to be in its type, but a proof can build a value that is not (`O::A(x - 1)` at 0). The ranges are now known only for a value of code (ADR-0202), and a lemma that needs one of a parameter's payload states it in `requires`.
 - A false contract could be proved through a recursive `spec fn`. The proof that it ends took array elements and enum payloads to be in their types, and unfolding it did not ask for that; the same came through a parameter that only `decreases` reads. The proof now assumes what unfolding asks and nothing more (ADR-0203). A definition that ended only by such a range is refused (E0813): write the range as the condition of the branch.
 - A `spec fn` that returns an array (`-> [u32; 2]`, `-> [R; 1]`, or a generic one at an array type) can be used in proofs. The compiler stopped, or the solver refused the query, where only a struct result was split into its parts.
