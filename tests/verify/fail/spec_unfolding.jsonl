@@ -1,0 +1,16 @@
+{"code":"E0813","severity":"error","message":"recursive call to `suf::element` may not decrease its `decreases` measure in `suf::element`","file":"fail/spec_unfolding.bmb","line":23,"col":17,"end_line":23,"end_col":27,"fix":{"message":"the recursive call's `decreases` value must be below this call's and not below 0; with the same arguments it is the same"}}
+{"code":"E0813","severity":"error","message":"recursive call to `suf::field` may not decrease its `decreases` measure in `suf::field`","file":"fail/spec_unfolding.bmb","line":33,"col":17,"end_line":33,"end_col":25,"fix":{"message":"the recursive call's `decreases` value must be below this call's and not below 0; with the same arguments it is the same"}}
+{"code":"E0811","severity":"error","message":"assertion may not hold in `suf::joined`: solver could not decide (a model exists for the instantiated definitions only)","file":"fail/spec_unfolding.bmb","line":43,"col":9,"end_line":43,"end_col":52,"obligation":"E0810"}
+{"code":"E0811","severity":"error","message":"assertion may not hold in `suf::joined_of`: solver could not decide (a model exists for the instantiated definitions only)","file":"fail/spec_unfolding.bmb","line":50,"col":9,"end_line":50,"end_col":72,"obligation":"E0810"}
+{"code":"E0813","severity":"error","message":"recursive call to `suf::option` may not decrease its `decreases` measure in `suf::option`","file":"fail/spec_unfolding.bmb","line":58,"col":39,"end_line":58,"end_col":48,"fix":{"message":"the recursive call's `decreases` value must be below this call's and not below 0; with the same arguments it is the same"}}
+{"code":"E0813","severity":"error","message":"recursive call to `suf::payload` may not decrease its `decreases` measure in `suf::payload`","file":"fail/spec_unfolding.bmb","line":66,"col":39,"end_line":66,"end_col":49,"fix":{"message":"the recursive call's `decreases` value must be below this call's and not below 0; with the same arguments it is the same"}}
+{"code":"E0813","severity":"error","message":"recursive call to `suf::typed<T>` may not decrease its `decreases` measure in `suf::typed`","file":"fail/spec_unfolding.bmb","line":75,"col":39,"end_line":75,"end_col":55,"fix":{"message":"the recursive call's `decreases` value must be below this call's and not below 0; with the same arguments it is the same"}}
+{"def":"suf::counted","status":"verified","obligations":1,"failed":0,"rlimit":365,"rlimit_max":365}
+{"def":"suf::counted_of","status":"verified","obligations":1,"failed":0,"rlimit":365,"rlimit_max":365}
+{"def":"suf::element","status":"failed","obligations":1,"failed":1,"rlimit":225,"rlimit_max":225}
+{"def":"suf::field","status":"failed","obligations":1,"failed":1,"rlimit":225,"rlimit_max":225}
+{"def":"suf::joined","status":"failed","obligations":2,"failed":1,"rlimit":5501436,"rlimit_max":5000121}
+{"def":"suf::joined_of","status":"failed","obligations":2,"failed":1,"rlimit":5501436,"rlimit_max":5000121}
+{"def":"suf::option","status":"failed","obligations":1,"failed":1,"rlimit":306,"rlimit_max":306}
+{"def":"suf::payload","status":"failed","obligations":1,"failed":1,"rlimit":306,"rlimit_max":306}
+{"def":"suf::typed","status":"failed","obligations":1,"failed":1,"rlimit":306,"rlimit_max":306}

@@ -512,6 +512,7 @@ tests/verify/fail/result_symbols.bmb
 tests/verify/fail/returns.bmb
 tests/verify/fail/scalar_refs.bmb
 tests/verify/fail/slices.bmb
+tests/verify/fail/spec_unfolding.bmb
 tests/verify/fail/string_lengths.bmb
 tests/verify/fail/strings.bmb
 tests/verify/fail/structs.bmb
@@ -590,6 +591,7 @@ tests/verify/pass/returns.bmb
 tests/verify/pass/search.bmb
 tests/verify/pass/slices.bmb
 tests/verify/pass/spec_cast.bmb
+tests/verify/pass/spec_unfolding.bmb
 tests/verify/pass/spec_widening.bmb
 tests/verify/pass/strings.bmb
 tests/verify/pass/structs.bmb

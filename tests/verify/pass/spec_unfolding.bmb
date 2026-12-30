@@ -1,0 +1,43 @@
+#[summary("Recursive spec fns over elements, payloads and counters end by what is asked before they are unfolded: the ranges of integers and lengths (ADR-0203)")]
+mod sup {
+    enum L { Nil, Cons(u32, Box<L>) }
+
+    spec fn counted(a: u32, d: u32) -> i64
+        decreases 4294967296 - d,
+    {
+        1 + counted(a, d + 1)
+    }
+
+    spec fn down(o: Option<u32>) -> i64
+        decreases match o { None => 0, Some(z) => if z > 0 { z } else { 0 }, },
+    {
+        match o {
+            None => 0,
+            Some(z) => if z > 0 { 1 + down(Some(z - 1)) } else { 0 },
+        }
+    }
+
+    #[uses(counted)]
+    proof fn one_step(x: u32)
+        ensures counted(x, 0) == 1 + counted(x, 1),
+    {}
+
+    spec fn size(l: &L) -> i64
+        decreases *l,
+    {
+        match *l {
+            L::Nil => 0,
+            L::Cons(h, t) => 1 + size(&*t),
+        }
+    }
+
+    spec fn total(a: &[u32], n: usize) -> i64
+        decreases n,
+    {
+        if n == 0 {
+            0
+        } else {
+            total(a, n - 1) + a[n - 1]
+        }
+    }
+}

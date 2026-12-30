@@ -22,7 +22,7 @@ This chapter covers the verdicts the proof gate (`bmb verify`) gives on a progra
 | Loop decrease | At the end of the loop body: the `decreases` value decreases and is not negative | E0808 |
 | Decrease of a recursive call | At a place that calls an executable function or a `proof fn` of the same recursive component: the measure decreases | E0809 |
 | Assertion | `assert(e);` | E0810 |
-| Termination of a `spec fn` | At a recursive call inside the body of a recursive `spec fn`: the measure decreases | E0813 |
+| Termination of a `spec fn` | At a recursive call inside the body of a recursive `spec fn`: the measure decreases. The proof knows the ranges of integers and lengths that are parameters or their fields, and nothing of the elements of an array or the payload of an enum (ADR-0203, `tests/verify/fail/spec_unfolding.bmb`) | E0813 |
 | Range of a conversion | At `x as T` in executable code: the value is within `T`. To `f64`: the 64-bit integer is at most 2^53, so the conversion is exact | E0815 |
 | Capacity of a `Vec` | The `n` of `Vec::with_capacity(n)` is within the maximum length. `push` and `push_str` have no obligation: if the length exceeds the maximum the program ends (the same level as an allocation failure), and the proof gains as a fact that the length is within the maximum after `push` (ADR-0124, `tests/verify/pass/unbounded_push.bmb`) | E0816 |
 | Refinement of a trait contract | For each function of a trait impl: the trait's precondition implies the impl's precondition, and the trait's precondition and the impl's result imply the trait's result | E0817 |

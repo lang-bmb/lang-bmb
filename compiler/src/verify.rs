@@ -5094,13 +5094,26 @@ impl<'p, 'q> Enc<'p, 'q> {
     /// The termination obligations of recursive spec fn `f` of component
     /// `comp` with measure `dec`: on fresh values of its parameters, every
     /// call of its body into the component decreases the measure.
+    /// It assumes of them what the definition's axiom asks before it unfolds
+    /// (the guard in `axiom`) and nothing more: a branch that only a value
+    /// outside its type reaches is unfolded too (ADR-0203).
     fn termination(&mut self, f: &FnDef, comp: usize, dec: &Expr) {
         let mut env = BTreeMap::new();
+        let mut facts = Vec::new();
+        let n = self.pc.len();
         for prm in &f.params {
             let ty = self.local_ty(&prm.name.name);
             let v = self.fresh_val(&prm.name.name, &ty);
+            let (mut ls, mut terms) = (Vec::new(), Vec::new());
+            leaves(&ty, self.prog.t, "", &mut ls);
+            flatten(&v, &mut terms);
+            assert_eq!(ls.len(), terms.len(), "leaves of `{}`", prm.name.name);
+            facts.extend(ls.iter().zip(&terms).map(|((_, l), x)| l.fact(x)));
             env.insert(prm.name.name.clone(), v);
         }
+        self.pc.truncate(n);
+        let facts = self.prog.project(&self.path, facts);
+        self.pc.extend(facts.into_iter().flatten());
         let (m, data) = self.measure(dec, &env, &BTreeMap::new());
         self.term_check = Some((comp, m, data));
         self.spec_block(&f.body, &env, &BTreeMap::new());
@@ -8475,7 +8488,8 @@ impl<'p> Prog<'p> {
         out
     }
 
-    /// The parameter leaves every spec fn reads: the ones its value names,
+    /// The parameter leaves every spec fn reads: the ones its value or its
+    /// measure names,
     /// and the ones read by the spec fns it passes them to (the least such
     /// sets).
     fn project_specs(&self) {
@@ -8530,6 +8544,11 @@ impl<'p> Prog<'p> {
                 let value = enc.spec_block(&d.f.body, &env, &BTreeMap::new());
                 let mut bodies = Vec::new();
                 flatten(&value, &mut bodies);
+                // Its termination rests on the ranges the measure reads, so
+                // the guard must ask them (ADR-0203).
+                if let Some(dec) = &d.f.decreases {
+                    bodies.push(enc.measure(dec, &env, &BTreeMap::new()).0);
+                }
                 let reads: Vec<bool> = all
                     .iter()
                     .map(|s| bodies.iter().any(|b| b.contains(s.as_str())))

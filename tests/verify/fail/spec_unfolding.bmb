@@ -1,0 +1,79 @@
+#[summary("A recursive spec fn ends only if it ends for every argument its definition is unfolded at: each f here with 1 + f in a branch no value of its type reaches gave 1 == 2 (ADR-0203)")]
+mod suf {
+    enum O { A(u32), B }
+
+    struct Q { v: Vec<u32> }
+
+    spec fn counted(a: u32, d: u32) -> i64
+        decreases 4294967296 - d,
+    {
+        1 + counted(a, d + 1)
+    }
+
+    spec fn counted_of<T: Copy>(a: T, d: u32) -> i64
+        decreases 4294967296 - d,
+    {
+        1 + counted_of::<T>(a, d + 1)
+    }
+
+    spec fn element(a: &[u32]) -> i64
+        decreases 0,
+    {
+        if a[0] < 0 {
+            1 + element(a)
+        } else {
+            0
+        }
+    }
+
+    spec fn field(q: &Q) -> i64
+        decreases 0,
+    {
+        if q.v[0] < 0 {
+            1 + field(q)
+        } else {
+            0
+        }
+    }
+
+    #[uses(counted)]
+    proof fn joined(x: u32)
+        ensures 1 == 2,
+    {
+        assert(counted(x, 0) == 1 + counted(x, 0));
+    }
+
+    #[uses(counted_of)]
+    proof fn joined_of(x: u32)
+        ensures 1 == 2,
+    {
+        assert(counted_of::<u32>(x, 0) == 1 + counted_of::<u32>(x, 0));
+    }
+
+    spec fn option(o: Option<u32>) -> i64
+        decreases 0,
+    {
+        match o {
+            None => 0,
+            Some(z) => if z < 0 { 1 + option(o) } else { 0 },
+        }
+    }
+
+    spec fn payload(o: O) -> i64
+        decreases 0,
+    {
+        match o {
+            O::A(z) => if z < 0 { 1 + payload(o) } else { 0 },
+            O::B => 0,
+        }
+    }
+
+    spec fn typed<T: Copy>(x: T, o: O) -> i64
+        decreases 0,
+    {
+        match o {
+            O::A(z) => if z < 0 { 1 + typed::<T>(x, o) } else { 0 },
+            O::B => 0,
+        }
+    }
+}

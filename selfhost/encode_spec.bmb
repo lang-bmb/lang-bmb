@@ -1179,16 +1179,38 @@ mod encode_spec {
             }
         }
 
-        #[summary("The termination obligations of recursive spec fn d of component comp with measure dec (stage0 Enc::termination): on fresh values of its parameters, every call of its body into the component decreases the measure")]
+        #[summary("The termination obligations of recursive spec fn d of component comp with measure dec (stage0 Enc::termination): on fresh values of its parameters, every call of its body into the component decreases the measure. It assumes of them what the axiom asks before it unfolds, and nothing more (ADR-0203)")]
         #[effects(alloc)]
         fn termination(self: &mut Enc, d: &ast::FnDef, comp: usize, dec: &ast::Expr, pg: &Prog) -> () {
+            let mut facts: Vec<String> = Vec::new();
+            let depth: usize = self.pc.len();
             let mut env: table::Table<encode_terms::Val> = table::new::<encode_terms::Val>();
             for i in 0..d.params.len()
                 invariant 0 <= i && i <= d.params.len(),
             {
                 let ty: ast::TypeKind = self.local_ty(d.params[i].name.name.as_str(), pg);
                 let v: encode_terms::Val = self.fresh_val(d.params[i].name.name.as_str(), &ty, pg, 100000);
+                let mut ls: Vec<encode_decls::NamedLeaf> = Vec::new();
+                encode_decls::leaves(&ty, &pg.pr.t, "", &mut ls, 100000);
+                let mut terms: Vec<String> = Vec::new();
+                encode_terms::flatten(&v, &mut terms, 100000);
+                for j in 0..ls.len()
+                    invariant 0 <= j && j <= ls.len(),
+                {
+                    if j < terms.len() {
+                        facts.push(match encode_terms::leaf_fact(&ls[j].leaf, terms[j].as_str()) { None => String::new(), Some(fact) => fact, });
+                    }
+                }
                 env.insert(d.params[i].name.name.as_str(), v);
+            }
+            self.pc.truncate(depth);
+            let asked: Vec<String> = project(pg, self.path.as_str(), facts.as_slice());
+            for i in 0..asked.len()
+                invariant 0 <= i && i <= asked.len(),
+            {
+                if asked[i].len() > 0 {
+                    self.pc.push(asked[i].clone());
+                }
             }
             let none: table::Table<encode_terms::Val> = table::new::<encode_terms::Val>();
             let m: Measure = self.measure(dec, &env, &none, pg, 100000);
@@ -2506,7 +2528,7 @@ mod encode_spec {
         }
     }
 
-    #[summary("Which parameter leaves the value of spec fn path names, under the rows so far (one round of stage0 Prog::project_specs for one spec fn): the body is translated over the leaves' symbols as in axiom, and a leaf is read when a text of the value holds its symbol")]
+    #[summary("Which parameter leaves the value of spec fn path names, under the rows so far (one round of stage0 Prog::project_specs for one spec fn): the body is translated over the leaves' symbols as in axiom, and a leaf is read when a text of the value or of the measure holds its symbol")]
     #[effects(alloc)]
     fn reads_of(pg: &Prog, path: &str) -> Vec<bool> {
         let mut out: Vec<bool> = Vec::new();
@@ -2544,6 +2566,10 @@ mod encode_spec {
         let value: encode_terms::Val = enc.spec_block(&pg.defs.items[at].d.body, &env, &none, pg, 100000);
         let mut bodies: Vec<String> = Vec::new();
         encode_terms::flatten(&value, &mut bodies, 100000);
+        match &pg.defs.items[at].d.measure {
+            None => {},
+            Some(dec) => { let m: Measure = enc.measure(dec, &env, &none, pg, 100000); bodies.push(m.term); },
+        }
         for i in 0..all.len()
             invariant 0 <= i && i <= all.len(),
         {

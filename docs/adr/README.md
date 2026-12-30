@@ -253,3 +253,4 @@ appears as (a), (b), (c), or as (i), (ii), (iii) where the record already used L
 | [0200](0200-a-contract-proved-to-fix-the-result-is-said-to.md) | A contract proved to fix the result is said to | Accepted |
 | [0201](0201-an-impl-is-found-by-the-type-as-written-and-a-string-may-have-one.md) | An impl is found by the type as written, and a `String` may have one with a specification function | Accepted |
 | [0202](0202-a-match-in-a-proof-knows-the-ranges-of-a-value-of-code-only.md) | A `match` in a proof knows the ranges of a payload only for a value of code | Accepted |
+| [0203](0203-a-spec-fn-ends-by-what-is-asked-before-it-is-unfolded.md) | A `spec fn` is proved to end by what is asked before it is unfolded | Accepted |
