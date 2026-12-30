@@ -11,7 +11,7 @@ use super::*;
 
 /// The text functions of the standard library, which are methods of text
 /// (ADR-0092 §2, `lib/std/str.bmb`).
-const STD_STR_METHODS: &str = "the text methods are the built-in `len`, `as_bytes`, `as_str`, `is_char_boundary`, `push`, `push_str`, `clone`, and `std::str`'s `starts_with`, `ends_with`, `find`, `strip_prefix`, `strip_suffix`, `trim_ascii_start`, `trim_ascii_end`, `decode_utf8`";
+const STD_STR_METHODS: &str = "the text methods are the built-in `len`, `as_bytes`, `as_str`, `is_char_boundary`, `push`, `push_str`, `clone`, and `std::str`'s `starts_with`, `ends_with`, `find`, `strip_prefix`, `strip_suffix`, `trim_ascii_start`, `trim_ascii_end`, `decode_utf8`, `char_vec`";
 
 /// Whether `t` is text: `String`, `str`, or a reference to one.
 pub fn is_text(t: &TypeKind) -> bool {

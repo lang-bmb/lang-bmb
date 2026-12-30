@@ -10916,7 +10916,7 @@ mod body {
     #[summary("Fix text for unknown text method m")]
     #[effects(alloc)]
     fn text_missing(m: &str) -> String {
-        let std: String = String::from("the text methods are the built-in `len`, `as_bytes`, `as_str`, `is_char_boundary`, `push`, `push_str`, `clone`, and `std::str`'s `starts_with`, `ends_with`, `find`, `strip_prefix`, `strip_suffix`, `trim_ascii_start`, `trim_ascii_end`, `decode_utf8`");
+        let std: String = String::from("the text methods are the built-in `len`, `as_bytes`, `as_str`, `is_char_boundary`, `push`, `push_str`, `clone`, and `std::str`'s `starts_with`, `ends_with`, `find`, `strip_prefix`, `strip_suffix`, `trim_ascii_start`, `trim_ascii_end`, `decode_utf8`, `char_vec`");
         if m == "push_str" || m == "push" || m == "clone" {
             return String::from("a `&str` is read-only: build a `String` (`String::from(t)`)");
         }
