@@ -34,6 +34,16 @@ diagnostics() {
   "$bmb" codes --md | diff -q docs/diagnostics.md - > /dev/null \
     || { echo "docs/diagnostics.md is stale: run scripts/regen.sh"; return 1; }
 }
+# An expected output that prints the proof rows of lib/std changes with a definition there.
+std_rows() {
+  local want file bad=0
+  while read -r want; do
+    file=${want#tests/verify/}
+    (cd tests/verify && diff -q "$file" <("../../$bmb" verify "${file%.jsonl}.bmb") > /dev/null) \
+      || { echo "$want is stale: BMB_BLESS=1 cargo test --test verify, and read what changed"; bad=1; }
+  done < <(grep -l '"def":"std::' tests/verify/fail/*.jsonl)
+  return $bad
+}
 
 # The two slowest (about 12 s) run beside the others.
 side=$(mktemp -d)
@@ -48,6 +58,7 @@ check "conformance table" python3 scripts/conformance.py check
 check "the repository reads on its own" python3 scripts/standalone.py check
 check "documents agree with their sources" python3 scripts/docs_state.py check
 check "the port's copy of lib/std" python3 scripts/std_units.py check
+check "proof rows of lib/std in the corpus" std_rows
 check "components and port ledger" python3 scripts/components.py quick
 # A gate-power run applies one mutant, so its mutants do not all apply.
 if [ -z "${BMB_GATE_POWER_RUN:-}" ]; then

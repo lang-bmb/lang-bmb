@@ -37,7 +37,8 @@ len:
 /// `src` after the bytes of the `String` at `h`; a length above the maximum
 /// ends the program, as a failed allocation does (ADR-0124). `bmb_str_push_char(h, c)`: the
 /// UTF-8 bytes of scalar value `c`; one byte is stored in place while the
-/// capacity has room for it.
+/// capacity has room for it. The rest is `bmb_str_push_wide`, apart, so that
+/// the store in place is small enough to be inlined into the caller's loop.
 pub(super) const TEXT_GROW: &str =
     "define internal void @bmb_str_append(ptr %h, ptr %src, i64 %n) {
 entry:
@@ -90,7 +91,6 @@ done:
 }
 define internal void @bmb_str_push_char(ptr %h, i64 %c) {
 entry:
-  %e = alloca [4 x i8]
   %lp = getelementptr inbounds %bmb.vec, ptr %h, i32 0, i32 1
   %cp = getelementptr inbounds %bmb.vec, ptr %h, i32 0, i32 2
   %len = load i64, ptr %lp
@@ -108,6 +108,12 @@ byte:
   store i64 %len1, ptr %lp
   ret void
 slow:
+  call void @bmb_str_push_wide(ptr %h, i64 %c)
+  ret void
+}
+define internal void @bmb_str_push_wide(ptr %h, i64 %c) cold noinline {
+entry:
+  %e = alloca [4 x i8]
   %e1 = getelementptr inbounds [4 x i8], ptr %e, i64 0, i64 1
   %e2 = getelementptr inbounds [4 x i8], ptr %e, i64 0, i64 2
   %e3 = getelementptr inbounds [4 x i8], ptr %e, i64 0, i64 3

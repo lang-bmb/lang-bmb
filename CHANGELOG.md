@@ -24,6 +24,7 @@ The language surface carries its own version, apart from the compiler crate's.
 
 ### Compiler
 
+- `s.push(c)` for a character that takes one byte is inlined into the loop that calls it. The code for the longer characters was in the same function, which made it too large to inline, so a text built one character at a time paid a call for each: writing a UUID took 100 ns and takes 44 ns.
 - The hint for a conversion in a specification (E0513) says what to do where a type is fixed, as in a `let`: pass the value to a function whose parameter has that type.
 - A proof knows which bytes `s.push(c)` adds for a `c` that is not a constant, so that a text built from characters reads back as them can be proved (ADR-0205). It knew how many.
 - `bmb query surface` and `bmb query slice` answer every definition they are given, in that order. They answered the first and left out the others without a word.
