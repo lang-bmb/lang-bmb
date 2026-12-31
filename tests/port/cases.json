@@ -1478,13 +1478,13 @@
       "component": "C7",
       "a": [
         "env",
-        "BMB_Z3_BACKSTOP_MS=1000",
+        "BMB_Z3_BACKSTOP_MS=300",
         "{build:smt_answers_ref}",
         "{inputs}"
       ],
       "b": [
         "env",
-        "BMB_Z3_BACKSTOP_MS=1000",
+        "BMB_Z3_BACKSTOP_MS=300",
         "{build:smt_answers}",
         "{inputs}"
       ],
