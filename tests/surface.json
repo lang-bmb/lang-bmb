@@ -553,6 +553,10 @@
    "out": "f49d3bde527908be",
    "src": "069b5fcd3f361910"
   },
+  "tests/check/err/mut_args.bmb": {
+   "out": "c2cca4922e8ad514",
+   "src": "be3b5e8159548654"
+  },
   "tests/check/err/mut_match.bmb": {
    "out": "4276d7d65c25fe2e",
    "src": "fd4a2ca0239f2598"
@@ -928,6 +932,10 @@
   "tests/run/move_traits.bmb": {
    "out": "c6c2cb31741a355f",
    "src": "322d46224e56d934"
+  },
+  "tests/run/mut_args.bmb": {
+   "out": "7accc2c43c738a66",
+   "src": "e91ef3a89b28f28b"
   },
   "tests/run/mut_match.bmb": {
    "out": "bface9b4c1ab819e",

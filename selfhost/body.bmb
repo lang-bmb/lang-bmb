@@ -6307,6 +6307,24 @@ mod body {
         m == "wrapping_add" || m == "wrapping_sub" || m == "wrapping_mul" || m == "saturating_add" || m == "saturating_sub" || m == "saturating_mul" || checked_arith(m)
     }
 
+    #[summary("Whether one of the arms mentions name")]
+    #[effects(pure)]
+    fn arms_mention(xs: &[ast::Arm], name: &str, f: usize) -> bool
+        decreases f,
+    {
+        if f == 0 {
+            return true;
+        }
+        for i in 0..xs.len()
+            invariant 0 <= i && i <= xs.len(),
+        {
+            if mentions_strict(&xs[i].body, name, f - 1) {
+                return true;
+            }
+        }
+        false
+    }
+
     #[summary("The element type if it is an array type")]
     #[effects(alloc)]
     fn array_elem(t: &ast::TypeKind) -> Option<ast::TypeKind> {
@@ -7299,7 +7317,7 @@ mod body {
 
     #[summary("Whether one of the field values mentions name")]
     #[effects(pure)]
-    fn fields_mention(xs: &[ast::FieldInit], name: &str, f: usize) -> bool
+    fn fields_mention(xs: &[ast::FieldInit], name: &str, strict: bool, f: usize) -> bool
         decreases f,
     {
         if f == 0 {
@@ -7308,7 +7326,7 @@ mod body {
         for i in 0..xs.len()
             invariant 0 <= i && i <= xs.len(),
         {
-            if mentions(&xs[i].value, name, f - 1) {
+            if if strict { mentions_strict(&xs[i].value, name, f - 1) } else { mentions(&xs[i].value, name, f - 1) } {
                 return true;
             }
         }
@@ -9313,7 +9331,7 @@ mod body {
             ast::ExprKind::Quant(q4_ek_quant0) => true,
             ast::ExprKind::Trigger(x) => mentions(&**x, name, f - 1),
             ast::ExprKind::Closure(q4_ek_closure0) => false,
-            ast::ExprKind::StructLit(sl) => fields_mention(sl.fields.as_slice(), name, f - 1),
+            ast::ExprKind::StructLit(sl) => fields_mention(sl.fields.as_slice(), name, false, f - 1),
             ast::ExprKind::Path(q4_ek_path0) => false,
             ast::ExprKind::Deref(x) => mentions(&**x, name, f - 1),
             ast::ExprKind::Field(x, q4_id) => mentions(&**x, name, f - 1),
@@ -9328,7 +9346,7 @@ mod body {
         }
     }
 
-    #[summary("Same as mentions, but looks inside if·block·quantifier (stage0 mentions_strict)")]
+    #[summary("Same as mentions, but looks inside if·match·block·quantifier (stage0 mentions_strict)")]
     #[effects(pure)]
     fn mentions_strict(e: &ast::Expr, name: &str, f: usize) -> bool
         decreases f,
@@ -9360,17 +9378,17 @@ mod body {
             ast::ExprKind::Quant(q) => mentions_strict(&*q.body, name, f - 1),
             ast::ExprKind::Trigger(x) => mentions_strict(&**x, name, f - 1),
             ast::ExprKind::Closure(q4_ek_closure0) => mentions(e, name, f - 1),
-            ast::ExprKind::StructLit(q4_ek_structlit0) => mentions(e, name, f - 1),
+            ast::ExprKind::StructLit(sl) => fields_mention(sl.fields.as_slice(), name, true, f - 1),
             ast::ExprKind::Path(q4_ek_path0) => mentions(e, name, f - 1),
-            ast::ExprKind::Deref(q4_ek_deref0) => mentions(e, name, f - 1),
-            ast::ExprKind::Field(q4_ek_field0, q4_ek_field1) => mentions(e, name, f - 1),
-            ast::ExprKind::Match(q4_ek_match0) => mentions(e, name, f - 1),
+            ast::ExprKind::Deref(x) => mentions_strict(&**x, name, f - 1),
+            ast::ExprKind::Field(x, q4_id) => mentions_strict(&**x, name, f - 1),
+            ast::ExprKind::Match(mt) => mentions_strict(&*mt.scrut, name, f - 1) || arms_mention(mt.arms.as_slice(), name, f - 1),
             ast::ExprKind::Return(q4_ek_return0) => mentions(e, name, f - 1),
-            ast::ExprKind::Try(q4_ek_try0) => mentions(e, name, f - 1),
+            ast::ExprKind::Try(x) => mentions_strict(&**x, name, f - 1),
             ast::ExprKind::Loop(q4_ek_loop0) => mentions(e, name, f - 1),
             ast::ExprKind::Break(q4_ek_break0) => mentions(e, name, f - 1),
             ast::ExprKind::Continue(q4_ek_continue0) => mentions(e, name, f - 1),
-            ast::ExprKind::Range(q4_ek_range0) => mentions(e, name, f - 1),
+            ast::ExprKind::Range(r) => mentions_strict(&*r.lo, name, f - 1) || mentions_strict(&*r.hi, name, f - 1),
             ast::ExprKind::Error => mentions(e, name, f - 1),
         }
     }

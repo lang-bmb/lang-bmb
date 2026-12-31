@@ -1,0 +1,22 @@
+#[summary("E0410 inside a match, an if in a range and a struct literal")]
+mod app {
+    struct Span { lo: usize, hi: usize }
+
+    #[effects(alloc)]
+    fn put(out: &mut Vec<u8>, s: &[u8]) -> () {
+        out.extend_from_slice(s);
+    }
+
+    #[effects(alloc)]
+    fn cut(out: &mut Vec<u8>, s: Span) -> () {
+        out.push((s.hi - s.lo) as u8);
+    }
+
+    #[effects(alloc)]
+    fn f(out: &mut Vec<u8>, t: &[u8], o: Option<usize>, b: bool) -> () {
+        put(out, &t[0..(match o { None => out.len(), Some(n) => n })]);
+        put(out, &t[(if b { out.len() } else { 0 })..t.len()]);
+        put(out, &t[0..t.len()]);
+        cut(out, Span { lo: 0, hi: if b { out.len() } else { 1 } });
+    }
+}

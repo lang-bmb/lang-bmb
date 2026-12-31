@@ -1,6 +1,6 @@
 # ADR-0207: The memory limit of the solver is 256 MB
 
-- Status: Proposed
+- Status: Accepted (approved by the maintainer, 2026-12-31)
 - Date: 2026-12-31
 - Related: ADR-0123 (the limit, and its value of 1,024 MB, which this record changes), ADR-0126 (the advisory limit), ADR-0129 (a query at the limit is asked again in a process of its own), `scripts/toolchain.env`
 

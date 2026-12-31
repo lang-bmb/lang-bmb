@@ -12279,6 +12279,14 @@ fn mentions_strict(e: &Expr, name: &str) -> bool {
         | ExprKind::Trigger(x) => mentions_strict(x, name),
         ExprKind::Repeat { value, .. } => mentions_strict(value, name),
         ExprKind::Binary(_, l, r) => mentions_strict(l, name) || mentions_strict(r, name),
+        ExprKind::Range { lo, hi, .. } => mentions_strict(lo, name) || mentions_strict(hi, name),
+        ExprKind::StructLit { fields, .. } => fields.iter().any(|(_, x)| mentions_strict(x, name)),
+        ExprKind::Match { scrut, arms } => {
+            mentions_strict(scrut, name) || arms.iter().any(|a| mentions_strict(&a.body, name))
+        }
+        ExprKind::Field { base: x, .. } | ExprKind::Deref(x) | ExprKind::Try(x) => {
+            mentions_strict(x, name)
+        }
         _ => mentions(e, name),
     }
 }

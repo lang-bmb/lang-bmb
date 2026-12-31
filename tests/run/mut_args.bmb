@@ -1,0 +1,35 @@
+#[summary("Run: an argument beside a `&mut` one is looked into: a match, an if inside a range, a struct literal and a field that do not use the variable are accepted")]
+mod app {
+    struct Span { lo: usize, hi: usize }
+
+    enum Side { Left, Right }
+
+    #[effects(alloc)]
+    fn put(out: &mut Vec<u8>, s: &[u8]) -> () {
+        out.extend_from_slice(s);
+    }
+
+    #[effects(alloc)]
+    fn cut(out: &mut Vec<u8>, t: &[u8], s: Span) -> () {
+        if s.lo <= s.hi && s.hi <= t.len() {
+            put(out, &t[s.lo..s.hi]);
+        }
+    }
+
+    #[effects(alloc)]
+    fn half(out: &mut Vec<u8>, t: &[u8], side: Side) -> () {
+        let mid: usize = t.len() / 2;
+        put(out, &t[(match side { Side::Left => 0, Side::Right => mid })..(if mid > 0 { t.len() } else { mid })]);
+        cut(out, t, Span { lo: if mid > 1 { 1 } else { 0 }, hi: mid });
+    }
+
+    #[effects(alloc, io)]
+    fn main() -> () {
+        let mut out: Vec<u8> = Vec::new();
+        let t: [u8; 5] = [97, 98, 99, 100, 101];
+        half(&mut out, &t, Side::Left);
+        half(&mut out, &t, Side::Right);
+        out.push(10);
+        print_bytes(out.as_slice());
+    }
+}

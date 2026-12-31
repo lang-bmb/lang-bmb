@@ -407,6 +407,7 @@ tests/run/mem_moves.bmb
 tests/run/method_order.bmb
 tests/run/methods.bmb
 tests/run/move_traits.bmb
+tests/run/mut_args.bmb
 tests/run/mut_match.bmb
 tests/run/mut_match_leaves.bmb
 tests/run/nested_vecs.bmb
