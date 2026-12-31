@@ -16,6 +16,7 @@ The language surface carries its own version, apart from the compiler crate's.
 
 ### Standard library
 
+- `std::bytes::prefix` (`s` begins with `p`) is defined in one step, so a contract of another module can name it and the proof sees what it says without `#[uses]`. Five packages had each written the same predicate again.
 - `std::slice::sort_indices` is a merge sort. It inserted one position at a time, so its time grew with the square of the length: 100,000 random keys took 1.8 s and take 0.01 s. Keys already in order are found by one scan. The contract is the same.
 - `std::base64` reads and writes characters through tables whose every entry is proved, and `std::utf8` passes 32 ASCII bytes at a time. Against the same work in Rust, decoding went from 9.2 times the time to 1.6, encoding from 3.6 to 1.3, and checking ASCII text from 42 to 1.4.
 - `std::str::char_vec` gives the characters of a text in order, as Rust's `s.chars().collect::<Vec<char>>()`, with a contract that says which.

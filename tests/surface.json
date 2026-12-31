@@ -355,12 +355,27 @@
    "kind": "result changed",
    "name": "tests/check/err/spec_widening.bmb",
    "reason": "The advice on a conversion in a specification also says what to do where a type is fixed: pass the value to a function whose parameter has that type."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_str.bmb",
+   "reason": "The definition std::bytes::prefix is written in one step instead of through same_upto, so its hash and those of what stands on it differ; what it says, what checks and what is proved are the same."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/verify/fail/pushed_char.bmb",
+   "reason": "The definition std::bytes::prefix is written in one step instead of through same_upto, so its hash and those of what stands on it differ; what it says, what checks and what is proved are the same."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/verify/pass/pushed_char.bmb",
+   "reason": "The definition std::bytes::prefix is written in one step instead of through same_upto, so its hash and those of what stands on it differ; what it says, what checks and what is proved are the same."
   }
  ],
  "programs": {
   "lib/std": {
-   "out": "96715c71b8c01038",
-   "src": "0a1d69d9baaa8a51"
+   "out": "61e69a42f12657ad",
+   "src": "6995e80712aeb65d"
   },
   "tests/check/err/arith_methods.bmb": {
    "out": "0316b2e9f7cbdc81",
@@ -1019,7 +1034,7 @@
    "src": "2b82eb5ba9bb733f"
   },
   "tests/run/std_str.bmb": {
-   "out": "f979bab8b21147a9",
+   "out": "2c1db83e9b501a09",
    "src": "f685a34c5a94f9b4"
   },
   "tests/run/std_text_keys.bmb": {
@@ -1283,7 +1298,7 @@
    "src": "393b54eb925d4a53"
   },
   "tests/verify/fail/pushed_char.bmb": {
-   "out": "3e1eed94aace841f",
+   "out": "2727946f9e0e708e",
    "src": "f272c6b30b02f725"
   },
   "tests/verify/fail/ranges.bmb": {
@@ -1591,7 +1606,7 @@
    "src": "8d07cb3394d0ab17"
   },
   "tests/verify/pass/pushed_char.bmb": {
-   "out": "49e5d14daa81370d",
+   "out": "68e570aed6387460",
    "src": "613fd8165e315d6b"
   },
   "tests/verify/pass/range_instances.bmb": {

@@ -213,8 +213,9 @@ mod bytes {
         }
     }
 
+    #[summary("`s` begins with `p`")]
     spec fn prefix(p: &[u8], s: &[u8]) -> bool {
-        p.len() <= s.len() && same_upto(s, p, p.len())
+        p.len() <= s.len() && (forall|k: usize| k < p.len() ==> #[trigger] s[k] == p[k])
     }
 
     spec fn prefix_result(r: bool, s: &[u8], p: &[u8]) -> bool {
@@ -285,6 +286,7 @@ mod bytes {
         a.len() == b.len() && same_upto(a, b, a.len())
     }
 
+    #[summary("The first `n` bytes of `a` and of `b` are the same")]
     spec fn same_upto(a: &[u8], b: &[u8], n: usize) -> bool {
         n <= a.len() && n <= b.len() && (forall|k: usize| k < n ==> #[trigger] a[k] == b[k])
     }
