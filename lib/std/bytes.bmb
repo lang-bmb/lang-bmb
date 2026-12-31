@@ -1,5 +1,8 @@
 #[summary("Byte string library: comparison, prefix, search, appending, decimal formatting and parsing (ADR-0044 §4). A program that uses it passes this file along")]
 mod bytes {
+    #[summary("How many positions `find` looks at at once")]
+    const STEP: usize = 32;
+
     spec fn appended(v: &[u8], w: &[u8], s: &[u8]) -> bool {
         v.len() == w.len() + s.len() && kept(v, w) && copied(v, w.len(), s, s.len())
     }
@@ -50,6 +53,34 @@ mod bytes {
         n <= s.len() && (forall|k: usize| k < n ==> digit(#[trigger] s[k]))
     }
 
+    #[summary("At how many of the 32 positions from `i` on the first and the last byte of `p` stand as in `p`. The loop has no way out in the middle, so that the compiler can look at 16 bytes with one instruction")]
+    #[effects(pure)]
+    #[uses(at)]
+    fn ends_in(s: &[u8], p: &[u8], i: usize) -> (r: u8)
+        requires 0 < p.len(), i + 31 + p.len() <= s.len(), none_before(s, p, i),
+        ensures r == 0 ==> none_before(s, p, i + 32),
+    {
+        let c: u8 = p[0];
+        let d: u8 = p[p.len() - 1];
+        let g: usize = i + (p.len() - 1);
+        let mut n: u8 = 0;
+        for k in 0..STEP
+            invariant g == i + (p.len() - 1), 0 < p.len(), g + 32 <= s.len(), c == p[0], d == p[p.len() - 1], n <= k, n == 0 ==> none_before(s, p, i + k),
+        {
+            let x: u8 = s[i + k];
+            let y: u8 = s[g + k];
+            let m: u8 = if x == c {
+                1
+            } else {
+                0
+            };
+            if y == d {
+                n = n + m;
+            }
+        }
+        n
+    }
+
     #[summary("`a == b` byte for byte")]
     #[effects(pure)]
     #[uses(same, same_upto)]
@@ -95,36 +126,30 @@ mod bytes {
         ensures found(r, s, p),
     {
         if p.len() > s.len() {
-            None
+            return None;
+        }
+        if p.len() == 0 {
+            return Some(0);
+        }
+        let n: usize = s.len() - p.len() + 1;
+        let mut i: usize = 0;
+        while n - i >= 32
+            invariant i <= n, n + p.len() == s.len() + 1, 0 < p.len(), none_before(s, p, i),
+            decreases n - i,
+        {
+            if ends_in(s, p, i) > 0 {
+                let w: usize = walk(s, p, i, i + 32);
+                if w < i + 32 {
+                    return Some(w);
+                }
+            }
+            i = i + 32;
+        }
+        let w: usize = walk(s, p, i, n);
+        if w < n {
+            Some(w)
         } else {
-            let last: usize = s.len() - p.len();
-            let mut i: usize = 0;
-            let mut hit: bool = false;
-            while i <= last && !hit
-                invariant i <= last + 1, last + p.len() == s.len(), hit ==> 0 < i && at(s, p, i - 1, p.len()) && none_before(s, p, i - 1), !hit ==> none_before(s, p, i),
-                decreases last + 1 - i,
-            {
-                let mut j: usize = 0;
-                let mut ok: bool = true;
-                while j < p.len() && ok
-                    invariant j <= p.len(), i <= last, last + p.len() == s.len(), ok ==> at(s, p, i, j), !ok ==> !at(s, p, i, p.len()),
-                    decreases p.len() - j,
-                {
-                    if s[i + j] != p[j] {
-                        ok = false;
-                    }
-                    j = j + 1;
-                }
-                if ok {
-                    hit = true;
-                }
-                i = i + 1;
-            }
-            if hit {
-                Some(i - 1)
-            } else {
-                None
-            }
+            None
         }
     }
 
@@ -300,6 +325,22 @@ mod bytes {
         0 < i && i <= s.len() && (!digit(s[i - 1]) || digits(s, i) && dec(s, i) > 18446744073709551615)
     }
 
+    #[summary("`p` stands at `i`")]
+    #[effects(pure)]
+    fn starts_at(s: &[u8], p: &[u8], i: usize) -> (r: bool)
+        requires i + p.len() <= s.len(),
+        ensures r == at(s, p, i, p.len()),
+    {
+        for j in 0..p.len()
+            invariant i + p.len() <= s.len(), at(s, p, i, j),
+        {
+            if s[i + j] != p[j] {
+                return false;
+            }
+        }
+        true
+    }
+
     #[summary("Whether `s` starts with `p`")]
     #[effects(pure)]
     #[uses(prefix, same_upto)]
@@ -322,6 +363,22 @@ mod bytes {
             }
             ok
         }
+    }
+
+    #[summary("The first position of `p` from `i` on and before `n`, or `n`")]
+    #[effects(pure)]
+    fn walk(s: &[u8], p: &[u8], i: usize, n: usize) -> (r: usize)
+        requires i <= n, n + p.len() <= s.len() + 1, none_before(s, p, i),
+        ensures none_before(s, p, r), r < n ==> at(s, p, r, p.len()),
+    {
+        for k in i..n
+            invariant i <= n, n + p.len() <= s.len() + 1, none_before(s, p, k),
+        {
+            if starts_at(s, p, k) {
+                return k;
+            }
+        }
+        n
     }
 
     #[summary("The number of decimal digits of `x`")]

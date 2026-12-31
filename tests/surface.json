@@ -390,12 +390,27 @@
    "kind": "result changed",
    "name": "tests/verify/pass/pushed_char.bmb",
    "reason": "std::str::decode_utf8 takes the character from std::utf8::code, the decoder that from_utf8_lossy uses too, and std::utf8 has more functions, so the hashes and the proof costs of what stands on them differ; what it says, what checks and what is proved are the same."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_str.bmb",
+   "reason": "std::bytes::find looks at 32 positions at once by the first and the last byte of the text and has three helper functions, so the hashes and the proof costs of what stands on it differ; its contract, what checks and what is proved are the same."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/verify/fail/pushed_char.bmb",
+   "reason": "std::bytes::find looks at 32 positions at once by the first and the last byte of the text and has three helper functions, so the hashes and the proof costs of what stands on it differ; its contract, what checks and what is proved are the same."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/verify/pass/pushed_char.bmb",
+   "reason": "std::bytes::find looks at 32 positions at once by the first and the last byte of the text and has three helper functions, so the hashes and the proof costs of what stands on it differ; its contract, what checks and what is proved are the same."
   }
  ],
  "programs": {
   "lib/std": {
-   "out": "24ff355b2b0fd760",
-   "src": "ae86de5bdbb29233"
+   "out": "779cdaa18a5db35e",
+   "src": "0166bb7586dffa0d"
   },
   "tests/check/err/arith_methods.bmb": {
    "out": "0316b2e9f7cbdc81",
@@ -1062,7 +1077,7 @@
    "src": "2b82eb5ba9bb733f"
   },
   "tests/run/std_str.bmb": {
-   "out": "cfee8927e79a0ded",
+   "out": "bbfa89dbc3569093",
    "src": "f685a34c5a94f9b4"
   },
   "tests/run/std_text_keys.bmb": {
@@ -1342,7 +1357,7 @@
    "src": "393b54eb925d4a53"
   },
   "tests/verify/fail/pushed_char.bmb": {
-   "out": "818b7e1d8bc59611",
+   "out": "0c6482b32dabc79f",
    "src": "f272c6b30b02f725"
   },
   "tests/verify/fail/ranges.bmb": {
@@ -1654,7 +1669,7 @@
    "src": "8d07cb3394d0ab17"
   },
   "tests/verify/pass/pushed_char.bmb": {
-   "out": "ac893ae950e63839",
+   "out": "292562c419b57c7d",
    "src": "613fd8165e315d6b"
   },
   "tests/verify/pass/range_instances.bmb": {
