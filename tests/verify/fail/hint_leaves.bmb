@@ -1,0 +1,35 @@
+#[summary("The hint names a spec fn whose value is a struct, which has one symbol per field, and says that the proof sees it only by name")]
+mod hint_leaves {
+    struct D { s: u8, n: u64 }
+
+    spec fn fin() -> D {
+        D { s: 1, n: 0 }
+    }
+
+    spec fn step(d: D) -> D {
+        if d.s == 1 { fin() } else { d }
+    }
+
+    #[effects(pure)]
+    fn unseen(d: D) -> (r: D)
+        ensures r == step(d),
+    {
+        if d.s == 1 { D { s: 1, n: 0 } } else { d }
+    }
+
+    #[effects(pure)]
+    #[uses(fin)]
+    fn seen(d: D) -> (r: D)
+        ensures r == step(d),
+    {
+        if d.s == 1 { D { s: 1, n: 0 } } else { d }
+    }
+
+    #[effects(pure)]
+    #[uses(fin)]
+    fn wrong(d: D) -> (r: D)
+        ensures r == step(d),
+    {
+        if d.s == 1 { D { s: 1, n: 1 } } else { d }
+    }
+}

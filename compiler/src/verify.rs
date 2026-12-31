@@ -9436,7 +9436,7 @@ pub fn results_determined(
         .defs
         .iter()
         .filter(|(p, d)| d.f.kind == FnKind::Spec && t.fns[*p].trait_of.is_none())
-        .map(|(p, _)| (generic_of(p).to_string(), sym(p)))
+        .map(|(p, _)| (generic_of(p).to_string(), spec_key(p, t)))
         .collect();
     for (path, d) in &prog.defs {
         let f = d.f;
@@ -10489,7 +10489,7 @@ fn verify_pass(
         .defs
         .iter()
         .filter(|(p, d)| d.f.kind == FnKind::Spec && t.fns[*p].trait_of.is_none())
-        .map(|(p, _)| (generic_of(p).to_string(), sym(p)))
+        .map(|(p, _)| (generic_of(p).to_string(), spec_key(p, t)))
         .collect();
     let layouts = prog.spec_layouts();
     let result_syms: Vec<(String, String)> = {
@@ -12284,7 +12284,9 @@ fn hidden_predicates(
 ) -> Vec<(String, String)> {
     spec_syms
         .iter()
-        .filter(|(_, s)| text.contains(s.as_str()) && !revealed.iter().any(|(r, _)| r == s))
+        .filter(|(_, s)| {
+            text.contains(s.as_str()) && !revealed.iter().any(|(r, _)| r.starts_with(s.as_str()))
+        })
         .map(|(p, s)| match p.strip_prefix(&format!("{unit}::")) {
             Some(local) if !local.contains("::") => (local.to_string(), s.clone()),
             _ => (p.clone(), s.clone()),
