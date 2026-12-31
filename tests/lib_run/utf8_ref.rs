@@ -47,4 +47,17 @@ fn main() {
         }
     }
     println!("4 {} {}", t.0, t.1);
+    let kinds = [0u8, 97, 127, 128, 143, 144, 159, 160, 191, 194, 224, 225, 237, 240, 241, 244];
+    for len in 0..6 {
+        let mut t = (0u64, 0u64);
+        for x in 0..16usize.pow(len) {
+            let s: Vec<u8> = (0..len).map(|j| kinds[(x >> (4 * j)) % 16]).collect();
+            let r = String::from_utf8_lossy(&s);
+            t.0 += r.len() as u64;
+            for b in r.bytes() {
+                t.1 = t.1.wrapping_mul(31).wrapping_add(b as u64);
+            }
+        }
+        println!("{len} {} {}", t.0, t.1);
+    }
 }

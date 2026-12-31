@@ -4,12 +4,98 @@ mod utf8 {
         i < s.len()
     }
 
+    #[summary("How many bytes from `i` on one U+FFFD stands for when no sequence starts there: the longest beginning of a sequence, or one byte (Unicode's substitution of maximal subparts, as Rust's `from_utf8_lossy`)")]
+    spec fn bad_len(s: &[u8], i: usize) -> usize {
+        if i + 1 >= s.len() {
+            1
+        } else if 224 <= s[i] && s[i] <= 239 && second3(s[i], s[i + 1]) {
+            2
+        } else if 240 <= s[i] && s[i] <= 244 && second4(s[i], s[i + 1]) {
+            if i + 2 < s.len() && cont(s[i + 2]) {
+                3
+            } else {
+                2
+            }
+        } else {
+            1
+        }
+    }
+
+    #[summary("How many bytes `mend` reads at `i`")]
+    #[effects(pure)]
+    #[uses(bad_len, cont, second3, second4)]
+    fn bad_width(s: &[u8], i: usize) -> (n: usize)
+        requires at(s, i),
+        ensures n == bad_len(s, i), 1 <= n && i + n <= s.len(),
+    {
+        let b: u8 = s[i];
+        if i + 1 >= s.len() || b < 224 || b > 244 {
+            return 1;
+        }
+        let c: u8 = s[i + 1];
+        if c < 128 || c > 191 || b == 224 && c < 160 || b == 237 && c > 159 || b == 240 && c < 144 || b == 244 && c > 143 {
+            1
+        } else if b < 240 || i + 2 >= s.len() || s[i + 2] < 128 || s[i + 2] > 191 {
+            2
+        } else {
+            3
+        }
+    }
+
+    #[summary("The character of the well-formed sequence of `w` bytes at `i`")]
+    #[effects(pure)]
+    #[uses(cont, scalar, second3, second4, seq_len)]
+    fn code(s: &[u8], i: usize, w: usize) -> (c: char)
+        requires 0 < w, w == seq_len(s, i),
+        ensures u32::from(c) == scalar(s, i, w),
+    {
+        let b: u32 = s[i] as u32;
+        let v: u32 = if w == 1 {
+            b
+        } else if w == 2 {
+            (b - 192) * 64 + (s[i + 1] as u32 - 128)
+        } else if w == 3 {
+            (b - 224) * 4096 + (s[i + 1] as u32 - 128) * 64 + (s[i + 2] as u32 - 128)
+        } else {
+            (b - 240) * 262144 + (s[i + 1] as u32 - 128) * 4096 + (s[i + 2] as u32 - 128) * 64 + (s[i + 3] as u32 - 128)
+        };
+        match char::from_u32(v) {
+            None => { assert(false); '?' },
+            Some(x) => x,
+        }
+    }
+
     spec fn cont(b: u8) -> bool {
         128 <= b && b <= 191
     }
 
     spec fn extended(s: &[u8], a: usize, i: usize) -> bool {
         parses(s, a, i + seq_len(s, i))
+    }
+
+    #[summary("The text of the bytes `s`: each well-formed sequence is kept, and each longest beginning of one that does not go on is U+FFFD (Rust: `String::from_utf8_lossy(s).into_owned()`)")]
+    #[effects(alloc)]
+    #[uses(mended, valid, valid_result, valid_upto)]
+    fn from_utf8_lossy(s: &[u8]) -> (r: String)
+        ensures mended(s, r.as_bytes()),
+    {
+        if is_valid(s) {
+            let mut v: Vec<u8> = Vec::with_capacity(s.len());
+            v.extend_from_slice(s);
+            match String::from_utf8(v) {
+                Ok(t) => { proof { mends_same(s, t.as_bytes(), 0); } return t; },
+                Err(w) => {},
+            }
+        }
+        let mut t: String = String::with_capacity(s.len());
+        let mut i: usize = 0;
+        while i < s.len()
+            invariant i <= s.len(), mends(s, 0, i, t.as_bytes(), 0, t.len()),
+            decreases s.len() - i,
+        {
+            i = i + mend(s, i, &mut t);
+        }
+        t
     }
 
     spec fn goes_on(s: &[u8], r: usize) -> bool {
@@ -28,6 +114,11 @@ mod utf8 {
             }
         }
         n == s.len()
+    }
+
+    #[summary("The text `u` goes on from `t`")]
+    spec fn kept(u: &[u8], t: &[u8]) -> bool {
+        t.len() <= u.len() && (forall|k: usize| k < t.len() ==> #[trigger] u[k] == t[k])
     }
 
     #[summary("The `n` bytes of `s` from `i` on are ASCII")]
@@ -70,6 +161,81 @@ mod utf8 {
         }
     }
 
+    #[summary("Appends what stands for the bytes at `i`, and gives how many they are")]
+    #[effects(alloc)]
+    #[uses(put, seq_len, take, width_result)]
+    fn mend(s: &[u8], i: usize, t: &mut String) -> (n: usize)
+        requires at(s, i), mends(s, 0, i, t.as_bytes(), 0, t.len()),
+        ensures n == take(s, i), 1 <= n && i + n <= s.len(), mends(s, 0, i + n, t.as_bytes(), 0, t.len()),
+    {
+        let w: usize = width(s, i);
+        let used: usize = if w == 0 {
+            bad_width(s, i)
+        } else {
+            w
+        };
+        put_piece(s, i, w, t);
+        proof {
+            mends_longer(s, 0, i, old(t).as_bytes(), t.as_bytes(), 0, old(t).len());
+            mends_extend(s, 0, i, t.as_bytes(), 0, old(t).len());
+        }
+        used
+    }
+
+    #[summary("`t` is what `from_utf8_lossy` makes of `s`")]
+    spec fn mended(s: &[u8], t: &[u8]) -> bool {
+        mends(s, 0, s.len(), t, 0, t.len())
+    }
+
+    #[summary("`s[i..n]` read piece by piece gives `t[o..m]`")]
+    spec fn mends(s: &[u8], i: usize, n: usize, t: &[u8], o: usize, m: usize) -> bool
+        decreases n - i,
+    {
+        if i >= n {
+            i == n && o == m
+        } else {
+            0 < take(s, i) && i + take(s, i) <= n && piece(s, i, t, o) && mends(s, i + take(s, i), n, t, o + put(s, i), m)
+        }
+    }
+
+    #[summary("One more piece")]
+    #[uses(mends, piece)]
+    proof fn mends_extend(s: &[u8], a: usize, i: usize, t: &[u8], o: usize, m: usize)
+        requires mends(s, a, i, t, o, m), a <= i, i + take(s, i) <= s.len(), 0 < take(s, i), piece(s, i, t, m),
+        ensures mends(s, a, i + take(s, i), t, o, m + put(s, i)),
+        decreases i - a,
+    {
+        if a < i {
+            mends_extend(s, a + take(s, a), i, t, o + put(s, a), m);
+        } else {
+            assert(mends(s, i + take(s, i), i + take(s, i), t, m + put(s, i), m + put(s, i)));
+        }
+    }
+
+    #[summary("What was read stays read when the text grows")]
+    #[uses(kept, mends, piece, put, seq_len)]
+    proof fn mends_longer(s: &[u8], a: usize, i: usize, t: &[u8], u: &[u8], o: usize, m: usize)
+        requires mends(s, a, i, t, o, m), m <= t.len(), kept(u, t),
+        ensures mends(s, a, i, u, o, m),
+        decreases i - a,
+    {
+        if a < i {
+            mends_longer(s, a + take(s, a), i, t, u, o + put(s, a), m);
+        }
+    }
+
+    #[summary("Well-formed bytes stand for themselves")]
+    #[uses(mends, parses, piece, put, same, take)]
+    proof fn mends_same(s: &[u8], t: &[u8], i: usize)
+        requires parses(s, i, s.len()), same(s, t), i <= s.len(),
+        ensures mends(s, i, s.len(), t, i, t.len()),
+        decreases s.len() - i,
+    {
+        if i < s.len() {
+            mends_same(s, t, i + seq_len(s, i));
+        }
+    }
+
     #[summary("The scan is deterministic: a concatenation that reaches `r` and one that reaches past it agree up to `r`, so a sequence starts at `r`")]
     #[uses(parses)]
     proof fn parse_goes_on(s: &[u8], a: usize, r: usize, n: usize)
@@ -102,6 +268,51 @@ mod utf8 {
     {
         if a < i {
             parses_extend(s, a + seq_len(s, a), i);
+        }
+    }
+
+    #[summary("`t[o..]` begins with what stands for the bytes of `s` at `i`: the sequence itself, or U+FFFD")]
+    spec fn piece(s: &[u8], i: usize, t: &[u8], o: usize) -> bool {
+        o + put(s, i) <= t.len() && (if seq_len(s, i) == 0 { t[o] == 239 && t[o + 1] == 191 && t[o + 2] == 189 } else { t[o] == s[i] && (seq_len(s, i) > 1 ==> t[o + 1] == s[i + 1]) && (seq_len(s, i) > 2 ==> t[o + 2] == s[i + 2]) && (seq_len(s, i) > 3 ==> t[o + 3] == s[i + 3]) })
+    }
+
+    #[summary("How many bytes stand for the bytes at `i`")]
+    spec fn put(s: &[u8], i: usize) -> usize {
+        if seq_len(s, i) == 0 {
+            3
+        } else {
+            seq_len(s, i)
+        }
+    }
+
+    #[summary("Appends the sequence of `w` bytes at `i`, or U+FFFD where `w` is 0")]
+    #[effects(alloc)]
+    #[uses(cont, kept, piece, put, scalar, second3, second4, seq_len)]
+    fn put_piece(s: &[u8], i: usize, w: usize, t: &mut String) -> ()
+        requires at(s, i), w == seq_len(s, i),
+        ensures kept(t.as_bytes(), old(t).as_bytes()), t.len() == old(t).len() + put(s, i), piece(s, i, t.as_bytes(), old(t).len()),
+    {
+        if w == 0 {
+            t.push('�');
+        } else {
+            t.push(code(s, i, w));
+        }
+    }
+
+    spec fn same(s: &[u8], t: &[u8]) -> bool {
+        s.len() == t.len() && (forall|k: usize| k < s.len() ==> #[trigger] t[k] == s[k])
+    }
+
+    #[summary("The scalar value of the well-formed sequence of `w` bytes at `i`")]
+    spec fn scalar(s: &[u8], i: usize, w: usize) -> u32 {
+        if w == 1 {
+            s[i]
+        } else if w == 2 {
+            (s[i] - 192) * 64 + (s[i + 1] - 128)
+        } else if w == 3 {
+            (s[i] - 224) * 4096 + (s[i + 1] - 128) * 64 + (s[i + 2] - 128)
+        } else {
+            (s[i] - 240) * 262144 + (s[i + 1] - 128) * 4096 + (s[i + 2] - 128) * 64 + (s[i + 3] - 128)
         }
     }
 
@@ -155,6 +366,15 @@ mod utf8 {
         r == s.len() || seq_len(s, r) == 0
     }
 
+    #[summary("How many bytes are read at `i`: a sequence, or what one U+FFFD stands for")]
+    spec fn take(s: &[u8], i: usize) -> usize {
+        if seq_len(s, i) == 0 {
+            bad_len(s, i)
+        } else {
+            seq_len(s, i)
+        }
+    }
+
     spec fn two_ends(s: &[u8], a: usize, r: usize, n: usize) -> bool {
         a <= r && r < n && parses(s, a, r) && parses(s, a, n)
     }
@@ -167,18 +387,19 @@ mod utf8 {
         r && valid(s) || !r && !valid(s)
     }
 
-    #[summary("The length of the longest prefix of `s` that is well-formed UTF-8 (Rust: `Utf8Error::valid_up_to`, or `s.len()` when `str::from_utf8(s)` succeeds)")]
+    #[summary("The length of the longest prefix of `s` that is well-formed UTF-8 (Rust: `Utf8Error::valid_up_to`, or `s.len()` when `str::from_utf8(s)` succeeds). 32 ASCII bytes at a time are looked for where a run of them may start, not again within one that was too short")]
     #[effects(pure)]
     #[uses(parses, seq_len)]
     fn valid_up_to(s: &[u8]) -> (r: usize)
         ensures valid_upto(s, r), stops(s, r),
     {
+        let mut look: bool = true;
         let mut i: usize = 0;
         while i < s.len()
             invariant valid_upto(s, i),
             decreases s.len() - i,
         {
-            if s[i] < 128 && s.len() - i >= 32 && low32(s, i) {
+            if look && s[i] < 128 && s.len() - i >= 32 && low32(s, i) {
                 proof {
                     low_run(s, i, 32);
                 }
@@ -191,6 +412,7 @@ mod utf8 {
                 proof {
                     parses_extend(s, 0, i);
                 }
+                look = w > 1;
                 i = i + w;
             }
         }

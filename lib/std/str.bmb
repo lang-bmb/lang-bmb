@@ -72,7 +72,7 @@ mod str {
 
     #[summary("The character at byte `i` of `s` and the position after it (Rust's `s[i..].chars().next()` at a boundary; ADR-0050 open question 2)")]
     #[effects(pure)]
-    #[uses(below, is_code, std::utf8::cont, std::utf8::second3, std::utf8::second4, std::utf8::seq_len)]
+    #[uses(below, is_code, std::utf8::scalar, std::utf8::seq_len)]
     fn decode_utf8(s: &str, i: usize) -> (r: Option<Decoded>)
         ensures decoded(r, s, i),
     {
@@ -83,20 +83,7 @@ mod str {
         if w == 0 {
             return None;
         }
-        let b0: u32 = s.as_bytes()[i] as u32;
-        let v: u32 = if w == 1 {
-            b0
-        } else if w == 2 {
-            (b0 - 192) * 64 + (s.as_bytes()[i + 1] as u32 - 128)
-        } else if w == 3 {
-            (b0 - 224) * 4096 + (s.as_bytes()[i + 1] as u32 - 128) * 64 + (s.as_bytes()[i + 2] as u32 - 128)
-        } else {
-            (b0 - 240) * 262144 + (s.as_bytes()[i + 1] as u32 - 128) * 4096 + (s.as_bytes()[i + 2] as u32 - 128) * 64 + (s.as_bytes()[i + 3] as u32 - 128)
-        };
-        match char::from_u32(v) {
-            None => None,
-            Some(c) => Some(Decoded { ch: c, next: i + w }),
-        }
+        Some(Decoded { ch: std::utf8::code(s.as_bytes(), i, w), next: i + w })
     }
 
     #[summary("`r` is the character at byte `i` of `s` and the position after it, or none where no character begins there (the end, or inside one): the well-formed sequence of Unicode table 3-7 (`std::utf8::seq_len`)")]
