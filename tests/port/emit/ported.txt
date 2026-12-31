@@ -492,6 +492,7 @@ tests/verify/fail/generic_text.bmb
 tests/verify/fail/generics.bmb
 tests/verify/fail/ghost_payloads.bmb
 tests/verify/fail/hint_generic.bmb
+tests/verify/fail/hint_leaves.bmb
 tests/verify/fail/inline_contracts.bmb
 tests/verify/fail/int_consts.bmb
 tests/verify/fail/invariants.bmb

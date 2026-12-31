@@ -1265,6 +1265,10 @@
    "out": "64192a22a6c197c6",
    "src": "1e881ad86ae71382"
   },
+  "tests/verify/fail/hint_leaves.bmb": {
+   "out": "a70c9bfa34592fd4",
+   "src": "34f0cf424538a58a"
+  },
   "tests/verify/fail/inline_contracts.bmb": {
    "out": "d193a94835470cb0",
    "src": "afd6fdad4f8e09e4"
