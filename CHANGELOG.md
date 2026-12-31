@@ -25,6 +25,7 @@ The language surface carries its own version, apart from the compiler crate's.
 
 ### Compiler
 
+- A proof that does not go through is refused sooner. The solver's memory limit is 256 MB instead of 1,024 (ADR-0207): an undecided query ran until it filled the limit, so a wrong function took 20 to 45 seconds and takes 3 to 7.
 - `bmb build --cache` no longer refuses a proved program after a compound assignment was written out, as `bmb fmt` does. `i += 1` and `i = i + 1` share a stored proof, but what was proved of the sum was found again at the statement, so the code kept a check. An error about the value of `i += 1` now points at it without the `;`.
 - `s.push(c)` for a character that takes one byte is inlined into the loop that calls it. The code for the longer characters was in the same function, which made it too large to inline, so a text built one character at a time paid a call for each: writing a UUID took 100 ns and takes 44 ns.
 - The hint for a conversion in a specification (E0513) says what to do where a type is fixed, as in a `let`: pass the value to a function whose parameter has that type.

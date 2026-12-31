@@ -1188,7 +1188,9 @@ fn advisory_queries_end_at_their_own_memory_limit() {
     // again alone under the limit itself (ADR-0129).
     let limit = |k: &str| pinned(k).parse::<u64>().unwrap();
     let (gate, advisory) = (limit("Z3_MEMORY_MB"), limit("Z3_ADVISORY_MEMORY_MB"));
-    assert!(advisory < gate / 2);
+    // Half the gate's limit may be the advisory one (ADR-0207): the first
+    // advisory process starts at half of that, which ends the gate's.
+    assert!(advisory <= gate / 2);
     let of = |l: &str, mb: u64| {
         l.contains(&format!("-memory:{mb} ")) || l.ends_with(&format!("-memory:{mb}"))
     };
@@ -1383,7 +1385,7 @@ fn sent_limits(tmp: &Path, args: &[&str]) -> (String, Limits) {
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     let limit = |k: &str| pinned(k).parse::<u64>().unwrap();
     let (gate_mb, advisory_mb) = (limit("Z3_MEMORY_MB"), limit("Z3_ADVISORY_MEMORY_MB"));
-    assert!(advisory_mb < gate_mb / 2);
+    assert!(advisory_mb <= gate_mb / 2);
     let mut limits: Limits = Default::default();
     for e in std::fs::read_dir(&sent).unwrap() {
         let args = e.unwrap().path();
@@ -1392,11 +1394,15 @@ fn sent_limits(tmp: &Path, args: &[&str]) -> (String, Limits) {
         }
         let started = std::fs::read_to_string(&args).unwrap();
         let of = |mb: u64| format!("{} ", started.trim()).contains(&format!("-memory:{mb} "));
-        let which = if of(advisory_mb) || of(advisory_mb / 2) {
-            1
-        } else {
-            assert!(of(gate_mb) || of(gate_mb / 2), "{started}");
+        // Half the gate's limit is the advisory one (ADR-0207), which an
+        // advisory process has only when it asks a query again alone. The
+        // programs of these tests have no such query; one would be counted
+        // with the gate's, whose limits the callers check.
+        let which = if of(gate_mb) || of(gate_mb / 2) {
             0
+        } else {
+            assert!(of(advisory_mb) || of(advisory_mb / 2), "{started}");
+            1
         };
         let input = std::fs::read_to_string(args.with_extension("in")).unwrap();
         let lines: Vec<&str> = input.lines().collect();
