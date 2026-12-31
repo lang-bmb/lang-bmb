@@ -11575,7 +11575,7 @@ fn verify_pass(
                                 ));
                             }
                             let d = with_hint(Diag::new(o.code, o.span, msg), &hint, false);
-                            let d = with_results(d, &results);
+                            let d = with_range(with_results(d, &results), o.code);
                             // A slice off the boundaries (ADR-0050 §2): the guard that proves it.
                             diags.push(if d.fix.is_none() && o.code == "E0820" {
                                 d.fix(
@@ -11612,11 +11612,8 @@ fn verify_pass(
                         d.bounded = Some((BOUND, BOUND_LEN));
                     }
                     let hint: Vec<String> = hint_of(&hidden_of());
-                    diags.push(with_hint(
-                        d,
-                        &hint,
-                        has_nonlinear_product(&format!("{q}{relevant_text}")),
-                    ));
+                    let nonlinear = has_nonlinear_product(&format!("{q}{relevant_text}"));
+                    diags.push(with_range(with_hint(d, &hint, nonlinear), o.code));
                 }
                 // The resource limit can also stop a command before `check-sat`.
                 Err(e) if smt::limit_reason(&e).is_some() => {
@@ -12605,6 +12602,17 @@ fn with_results(d: Diag, results: &[String]) -> Diag {
         None => part,
     };
     d.fix(msg, None)
+}
+
+/// The hint for an argument of a lemma outside its type (E0819), after the
+/// fix `d` has.
+fn with_range(d: Diag, code: &str) -> Diag {
+    if code != "E0819" {
+        return d;
+    }
+    let before = d.fix.as_ref().map(|f| format!("{}; also, ", f.message));
+    let before = before.unwrap_or_default();
+    d.fix(format!("{before}a proof computes without limits, so a value built in it (by arithmetic or a `spec fn`) is in a machine type only once that is proved: state its range before this call, for a `spec fn` by a lemma whose `ensures` bounds the result"), None)
 }
 
 fn with_hint(d: Diag, hidden: &[String], nonlinear: bool) -> Diag {

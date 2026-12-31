@@ -1,0 +1,41 @@
+#[summary("The range of a value of a spec fn is proved by a lemma, then the value goes to another lemma (E0819)")]
+mod spec_range {
+    #[summary("How many zeros `s` has from `i` on")]
+    spec fn zeros(s: &[u8], i: usize) -> u64
+        decreases s.len() - i,
+    {
+        if i < 0 || i >= s.len() {
+            0
+        } else if s[i] == 0 {
+            1 + zeros(s, i + 1)
+        } else {
+            zeros(s, i + 1)
+        }
+    }
+
+    #[summary("Adding zero")]
+    proof fn same(x: u64)
+        ensures x + 0 == x,
+    {
+    }
+
+    #[summary("The count is small")]
+    #[uses(zeros)]
+    proof fn few(s: &[u8], i: usize)
+        requires i <= s.len(),
+        ensures 0 <= zeros(s, i) && zeros(s, i) <= s.len() - i,
+        decreases s.len() - i,
+    {
+        if i < s.len() {
+            few(s, i + 1);
+        }
+    }
+
+    #[summary("Calls it with the count")]
+    proof fn use_it(s: &[u8])
+        ensures 0 <= 0,
+    {
+        few(s, 0);
+        same(zeros(s, 0));
+    }
+}
