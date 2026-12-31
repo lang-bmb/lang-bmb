@@ -1,13 +1,7 @@
 #[summary("Code generation (port of stage0 compiler/src/codegen.rs). The runtime check of an obligation whose proof is usable is dropped (`; proved Exxxx`), every other one is kept; with no proofs (all-checks mode) every check is kept. With the per-definition cache, the IR of an unchanged definition is taken from it. Type layout and LLVM type definitions, scalar programs, arrays and slices of scalar elements, structs and memory values, enums·match·?, heap values and their drop·clone. For constructs not ported, the reason is left in Gen.todo. Types are lowered ones (lowered). The f of functions that walk types is the remaining depth (ADR-0140)")]
 mod codegen {
-    #[summary("Place of any type (result of stage0 any_place): address, type, its register type if a scalar place (otherwise empty text: memory form), and if ok is false a place not ported")]
-    struct AnyPlace { ptr: String, ty: ast::TypeKind, reg: String, ok: bool }
-
     #[summary("Place of a local name that is an array or slice (stage0 Slot::Arr): address of the first element, text of the length, element kind, element type")]
     struct ArrSlot { ptr: String, len: String, elem: String, ety: ast::TypeKind }
-
-    #[summary("Where the temporary slot of a scalar reference argument is written back to the element after the call (stage0 Back): temporary slot, element kind, address of the element or place, register type, whether it is a memory-form place (fields and the like), its type")]
-    struct Back { tmp: String, elem: String, ptr: String, lt: String, mem: bool, ty: ast::TypeKind }
 
     #[summary("Value of an expression (stage0 CVal): text of a register value or constant, an array or slice (address of the first element and text of the length), a struct or enum value living in memory (address and type: the side that keeps it moves it), the unit value, the value of an expression that does not terminate")]
     enum CVal { Imm(String), Arr(String, String), Ptr(String, ast::TypeKind), Unit, Never }
@@ -18,7 +12,7 @@ mod codegen {
     #[summary("Target type and argument of the integer conversion T::try_from(x)")]
     struct Conv { target: ast::IntTy, arg: ast::Expr }
 
-    #[summary("Place of a local name that is a struct or enum (stage0 Slot::Data): address and type")]
+    #[summary("Place of a local name that is not an array or a slice (stage0 Slot::Data), in the memory form of a field or an element: address and type")]
     struct DataSlot { ptr: String, ty: ast::TypeKind }
 
     #[summary("One definition to lower: path, unit, syntax")]
@@ -31,10 +25,10 @@ mod codegen {
     struct FieldAt { k: usize, ty: ast::TypeKind }
 
     #[summary("Loop that break or continue can leave (stage0 GLoop): label (empty text if none), where continue goes, where break goes, the slot where break e of a loop puts its value and its type, the length of pending when the loop starts (temporaries after that belong to the region inside the loop)")]
-    struct GLoop { label: String, head: String, end: String, slot: Option<String>, ty: ast::TypeKind, mark: usize, backs: usize }
+    struct GLoop { label: String, head: String, end: String, slot: Option<String>, ty: ast::TypeKind, mark: usize }
 
     #[summary("State of lowering one function (stage0 Gen). out is the text of the body, allocas are the slots of entry, tmp and label are the numbers of %tN and labels, slots are the places of local names, todo holds the reasons for constructs met that are not yet ported (if not empty, no module is emitted), print_f64 is whether print_f64 was called (that runtime fragment is attached to the module), loops are the loops enclosing the code being lowered (innermost last), globals are this function's constants and consts is their line count, pending are the temporaries that own heap memory (released when the region ends), clones are the texts of the types whose clone code was called, proven holds the obligations whose runtime checks are dropped (proof_key of each), held the same obligations as Proofs, where a dropped check has its witness (ADR-0153, P2)")]
-    struct Gen { path: String, base: String, unit: String, out: String, allocas: String, tmp: u32, label: u32, slots: table::Table<Slot>, checks: u32, globals: String, consts: u32, ret: ast::TypeKind, todo: Vec<String>, loops: Vec<GLoop>, pending: Vec<Pend>, clones: Vec<String>, tsub: types::Subst, wants: Vec<Want>, used: table::Table<ast::TypeKind>, proven: table::Table<bool>, held: Proofs, mbacks: Vec<Back> }
+    struct Gen { path: String, base: String, unit: String, out: String, allocas: String, tmp: u32, label: u32, slots: table::Table<Slot>, checks: u32, globals: String, consts: u32, ret: ast::TypeKind, todo: Vec<String>, loops: Vec<GLoop>, pending: Vec<Pend>, clones: Vec<String>, tsub: types::Subst, wants: Vec<Want>, used: table::Table<ast::TypeKind>, proven: table::Table<bool>, held: Proofs }
 
     impl Gen {
         #[summary("Puts one slot of ty in entry and gives its name")]
@@ -47,92 +41,6 @@ mod codegen {
             self.allocas.push_str(ty);
             self.allocas.push_str("\n");
             p
-        }
-
-        #[summary("The non-variable arm of any_place: the place of place (memory form)")]
-        #[effects(alloc)]
-        fn any_other(self: &mut Gen, e: &ast::Expr, ck: &body::Checked, tb: &lowered::Tables, f: usize) -> AnyPlace
-            decreases f,
-        {
-            if f == 0 {
-                self.todo_at("nesting too deep", e.span);
-                return AnyPlace { ptr: String::from("undef"), ty: ast::TypeKind::Error, reg: String::new(), ok: false };
-            }
-            let pl: Place = self.place(e, ck, tb, f - 1);
-            AnyPlace { ptr: pl.ptr, ty: pl.ty, reg: String::new(), ok: pl.ok }
-        }
-
-        #[summary("Place of a value of any type (stage0 any_place): a variable, and *x through a scalar reference, are their own place (register form if scalar), the rest go to place. & is stripped")]
-        #[effects(alloc)]
-        fn any_place(self: &mut Gen, e: &ast::Expr, ck: &body::Checked, tb: &lowered::Tables, f: usize) -> AnyPlace
-            decreases f,
-        {
-            if f == 0 {
-                self.todo_at("nesting too deep", e.span);
-                return AnyPlace { ptr: String::from("undef"), ty: ast::TypeKind::Error, reg: String::new(), ok: false };
-            }
-            match &e.kind {
-                ast::ExprKind::Int(ap_int0, ap_int1) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Float(ap_float0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::ByteLit(ap_bytelit0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::ByteStr(ap_bytestr0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::StrLit(ap_strlit0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::CharLit(ap_charlit0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Bool(ap_bool0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Unit => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Var(id) => self.any_var(e, id.name.as_str(), ck, tb, f - 1),
-                ast::ExprKind::Call(ap_call0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Method(ap_method0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Index(ap_index0, ap_index1) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Unary(ap_unary0, ap_unary1) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Binary(ap_binary0, ap_binary1, ap_binary2) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Ref(ap_m, rx) => self.any_place(&**rx, ck, tb, f - 1),
-                ast::ExprKind::If(ap_if0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Block(ap_block0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Array(ap_array0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Repeat(ap_repeat0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Old(ap_old0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Quant(ap_quant0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Trigger(ap_trigger0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Closure(ap_closure0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::StructLit(ap_structlit0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Path(ap_path0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Deref(dx) => { let through: bool = match var_name(&**dx) { None => false, Some(dn) => { match self.scalar_slot(dn.as_str()) { None => false, Some(ds) => true, } }, }; if through { match var_name(&**dx) { None => self.any_other(e, ck, tb, f - 1), Some(dn2) => self.any_var(e, dn2.as_str(), ck, tb, f - 1), } } else { self.any_other(e, ck, tb, f - 1) } },
-                ast::ExprKind::Field(ap_field0, ap_field1) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Match(ap_match0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Return(ap_return0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Try(ap_try0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Loop(ap_loop0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Break(ap_break0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Continue(ap_continue0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Range(ap_range0) => self.any_other(e, ck, tb, f - 1),
-                ast::ExprKind::Error => self.any_other(e, ck, tb, f - 1),
-            }
-        }
-
-        #[summary("Variable arm of any_place: a scalar place is in register form, arrays and memory values are their own place")]
-        #[effects(alloc)]
-        fn any_var(self: &mut Gen, e: &ast::Expr, name: &str, ck: &body::Checked, tb: &lowered::Tables, f: usize) -> AnyPlace
-            decreases f,
-        {
-            let t: ast::TypeKind = match self.local_ty(name, tb) {
-                None => ast::TypeKind::Error,
-                Some(lt) => lowered::value_ty(&lt),
-            };
-            match self.scalar_slot(name) {
-                None => {},
-                Some(ss) => { return AnyPlace { ptr: ss.ptr, ty: t, reg: ss.ty, ok: true }; },
-            }
-            match self.arr_slot(name) {
-                None => {},
-                Some(asl) => { return AnyPlace { ptr: asl.ptr, ty: t, reg: String::new(), ok: true }; },
-            }
-            match self.data_slot(name) {
-                None => {},
-                Some(dsl) => { return AnyPlace { ptr: dsl.ptr, ty: dsl.ty, reg: String::new(), ok: true }; },
-            }
-            self.todo_at("a place that is a local without a slot", e.span);
-            AnyPlace { ptr: String::from("undef"), ty: ast::TypeKind::Error, reg: String::new(), ok: false }
         }
 
         #[summary("Arithmetic (stage0 arith): `nsw`/`nuw` when the obligation at e is proved, otherwise checks for overflow and stops on overflow")]
@@ -185,7 +93,7 @@ mod codegen {
         fn arr_slot(self: &Gen, name: &str) -> Option<ArrSlot> {
             match self.slots.find(name) {
                 None => None,
-                Some(at) => { match &self.slots.items[at] { Slot::Scalar(as_p, as_t) => None, Slot::Arr(sl) => Some(ArrSlot { ptr: sl.ptr.clone(), len: sl.len.clone(), elem: sl.elem.clone(), ety: sl.ety.clone() }), Slot::Data(as_d) => None, } },
+                Some(at) => { match &self.slots.items[at] { Slot::Arr(sl) => Some(ArrSlot { ptr: sl.ptr.clone(), len: sl.len.clone(), elem: sl.elem.clone(), ety: sl.ety.clone() }), Slot::Data(as_d) => None, } },
             }
         }
 
@@ -253,7 +161,7 @@ mod codegen {
                 ast::ExprKind::CharLit(as_charlit0) => self.assign_place(a, true, ck, tb, f - 1),
                 ast::ExprKind::Bool(as_bool0) => self.assign_place(a, true, ck, tb, f - 1),
                 ast::ExprKind::Unit => self.assign_place(a, true, ck, tb, f - 1),
-                ast::ExprKind::Var(id) => { if decls::is_unit(&self.ty(&a.target, tb)) { let unit_v: CVal = self.expr(&a.value, ck, tb, f - 1); return; } match self.arr_slot(id.name.as_str()) { None => {}, Some(asl) => { if is_mem_elem(&asl.ety) { match self.local_ty(id.name.as_str(), tb) { None => self.todo_at("an assignment to an array without a type", a.span), Some(alt) => self.init_data_array(&a.value, asl.ptr.as_str(), &alt, ck, tb, f - 1), } } else { self.init_array(&a.value, asl.ptr.as_str(), asl.elem.as_str(), ck, tb, f - 1); } return; }, } match self.data_slot(id.name.as_str()) { None => {}, Some(dsl) => { let dval: CVal = self.expr(&a.value, ck, tb, f - 1); if self.replaces(a.span, ck) { self.drop_at(dsl.ptr.as_str(), &dsl.ty, tb); } self.drop_moves(4, a.span, ck, tb); self.put(&dval, dsl.ptr.as_str(), &dsl.ty); return; }, } match self.scalar_slot(id.name.as_str()) { None => self.todo_at("an assignment to a local without a slot", a.span), Some(slot) => { let v: String = imm(&self.expr(&a.value, ck, tb, f - 1)); self.emit(types::cat7("store ", slot.ty.as_str(), " ", v.as_str(), ", ptr ", slot.ptr.as_str(), "").as_str()); }, } },
+                ast::ExprKind::Var(id) => { if decls::is_unit(&self.ty(&a.target, tb)) { let unit_v: CVal = self.expr(&a.value, ck, tb, f - 1); return; } match self.arr_slot(id.name.as_str()) { None => {}, Some(asl) => { if is_mem_elem(&asl.ety) { match self.local_ty(id.name.as_str(), tb) { None => self.todo_at("an assignment to an array without a type", a.span), Some(alt) => self.init_data_array(&a.value, asl.ptr.as_str(), &alt, ck, tb, f - 1), } } else { self.init_array(&a.value, asl.ptr.as_str(), asl.elem.as_str(), ck, tb, f - 1); } return; }, } match self.data_slot(id.name.as_str()) { None => {}, Some(dsl) => { let dval: CVal = self.expr(&a.value, ck, tb, f - 1); if self.replaces(a.span, ck) { self.drop_at(dsl.ptr.as_str(), &dsl.ty, tb); } self.drop_moves(4, a.span, ck, tb); self.put(&dval, dsl.ptr.as_str(), &dsl.ty); return; }, } self.todo_at("an assignment to a local without a slot", a.span); },
                 ast::ExprKind::Call(as_call0) => self.assign_place(a, true, ck, tb, f - 1),
                 ast::ExprKind::Method(as_method0) => self.assign_place(a, true, ck, tb, f - 1),
                 ast::ExprKind::Index(ib, ii) => { let scalar_elem: bool = match var_name(&**ib) { None => false, Some(bn) => { match self.arr_slot(bn.as_str()) { None => { match self.data_slot(bn.as_str()) { None => true, Some(vsl) => { match body::vec_elem(&lowered::value_ty(&vsl.ty)) { None => true, Some(vel) => !is_mem_elem(&vel), } }, } }, Some(isl) => !is_mem_elem(&isl.ety), } }, }; if scalar_elem { let ev: String = imm(&self.expr(&a.value, ck, tb, f - 1)); let ep: ElemPtr = self.elem_ptr(&a.target, &**ib, &**ii, ck, tb, f - 1); self.store_elem(ep.elem.as_str(), ev.as_str(), ep.ptr.as_str()); } else { self.assign_place(a, false, ck, tb, f - 1); } },
@@ -270,7 +178,7 @@ mod codegen {
                 ast::ExprKind::Closure(as_closure0) => self.assign_place(a, true, ck, tb, f - 1),
                 ast::ExprKind::StructLit(as_structlit0) => self.assign_place(a, true, ck, tb, f - 1),
                 ast::ExprKind::Path(as_path0) => self.assign_place(a, true, ck, tb, f - 1),
-                ast::ExprKind::Deref(dx) => { match var_name(&**dx) { None => {}, Some(un) => { if !self.slots.has(un.as_str()) { let unit_v: CVal = self.expr(&a.value, ck, tb, f - 1); return; } }, } let through: Option<ScalarSlot> = match var_name(&**dx) { None => None, Some(dn) => self.scalar_slot(dn.as_str()), }; match through { None => self.assign_place(a, true, ck, tb, f - 1), Some(dslot) => { let dv: String = imm(&self.expr(&a.value, ck, tb, f - 1)); self.emit(types::cat7("store ", dslot.ty.as_str(), " ", dv.as_str(), ", ptr ", dslot.ptr.as_str(), "").as_str()); }, } },
+                ast::ExprKind::Deref(dx) => { match var_name(&**dx) { None => {}, Some(un) => { if !self.slots.has(un.as_str()) { let unit_v: CVal = self.expr(&a.value, ck, tb, f - 1); return; } }, } self.assign_place(a, true, ck, tb, f - 1); },
                 ast::ExprKind::Field(as_field0, as_field1) => self.assign_place(a, true, ck, tb, f - 1),
                 ast::ExprKind::Match(as_match0) => self.assign_place(a, true, ck, tb, f - 1),
                 ast::ExprKind::Return(as_return0) => self.assign_place(a, true, ck, tb, f - 1),
@@ -397,11 +305,10 @@ mod codegen {
                 self.slots.insert(name, Slot::Arr(ArrSlot { ptr: ap, len: array_len_text(&vt), elem: elem_kind(&ety), ety: ety }));
                 return;
             }
-            let v: String = self.load_mem(src, &vt);
-            let lt: String = llty(&vt);
-            let ptr: String = self.alloca(lt.as_str());
-            self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", ptr.as_str(), "").as_str());
-            self.slots.insert(name, Slot::Scalar(ptr, lt));
+            let ptr: String = self.temp(&vt);
+            let v: CVal = self.read(src, &vt);
+            self.put(&v, ptr.as_str(), &vt);
+            self.slots.insert(name, Slot::Data(DataSlot { ptr: ptr, ty: vt }));
         }
 
         #[summary("Bit methods (stage0 bit_method): truncates to its own width, calls LLVM's built-in function and widens again. The result of the counting methods is zero-extended")]
@@ -693,7 +600,6 @@ mod codegen {
                 pts.push(types::subst(&tb.fns.items[at].params[pi], &csub));
             }
             let mut flat: Vec<String> = Vec::new();
-            let mut backs: Vec<Back> = Vec::new();
             for k in 0..c.args.len()
                 invariant 0 <= k && k <= c.args.len(),
             {
@@ -709,7 +615,7 @@ mod codegen {
                 if pk == 2 && k < pts.len() {
                     match body::ref_inner(&pts[k]) {
                         None => {},
-                        Some(inner) => { let rp: String = self.scalar_ref(&c.args[k], &inner, types::is_ref_mut(&pts[k]), &mut backs, ck, tb, f - 1); flat.push(types::cat2("ptr ", rp.as_str())); },
+                        Some(inner) => { let rp: String = self.scalar_ref(&c.args[k], &inner, ck, tb, f - 1); flat.push(types::cat2("ptr ", rp.as_str())); },
                     }
                 } else {
                     let av: CVal = self.expr(&c.args[k], ck, tb, f - 1);
@@ -761,7 +667,7 @@ mod codegen {
                 fn_sym(target.as_str())
             };
             let args: String = types::join(flat.as_slice(), ", ");
-            let res: CVal = if ret_in_memory(&ret) {
+            if ret_in_memory(&ret) {
                 let out: String = self.temp(&ret);
                 let sep: String = if flat.len() > 0 {
                     String::from(", ")
@@ -777,22 +683,7 @@ mod codegen {
                 let r: String = self.t();
                 self.emit(types::cat7(r.as_str(), " = call ", llty(&ret).as_str(), " ", callee.as_str(), "(", types::cat2(args.as_str(), ")").as_str()).as_str());
                 CVal::Imm(r)
-            };
-            for b in 0..backs.len()
-                invariant 0 <= b && b <= backs.len(),
-            {
-                let x: String = self.t();
-                self.emit(types::cat5(x.as_str(), " = load ", backs[b].lt.as_str(), ", ptr ", backs[b].tmp.as_str()).as_str());
-                let be: String = backs[b].elem.clone();
-                let bp: String = backs[b].ptr.clone();
-                if backs[b].mem {
-                    let bt: ast::TypeKind = backs[b].ty.clone();
-                    self.put(&CVal::Imm(x), bp.as_str(), &bt);
-                } else {
-                    self.store_elem(be.as_str(), x.as_str(), bp.as_str());
-                }
             }
-            res
         }
 
         #[summary("char::from_u32(x) (stage0 char_from_u32): Some(x) if it is a scalar value")]
@@ -985,7 +876,7 @@ mod codegen {
         fn data_slot(self: &Gen, name: &str) -> Option<DataSlot> {
             match self.slots.find(name) {
                 None => None,
-                Some(at) => { match &self.slots.items[at] { Slot::Scalar(ds_p, ds_t) => None, Slot::Arr(ds_a) => None, Slot::Data(sl) => Some(DataSlot { ptr: sl.ptr.clone(), ty: sl.ty.clone() }), } },
+                Some(at) => { match &self.slots.items[at] { Slot::Arr(ds_a) => None, Slot::Data(sl) => Some(DataSlot { ptr: sl.ptr.clone(), ty: sl.ty.clone() }), } },
             }
         }
 
@@ -1273,7 +1164,7 @@ mod codegen {
                 ast::ExprKind::CharLit(ch) => { let mut s: String = String::new(); std::num::push_u64(&mut s, *ch as u64); CVal::Imm(s) },
                 ast::ExprKind::Bool(on) => { if *on { CVal::Imm(String::from("true")) } else { CVal::Imm(String::from("false")) } },
                 ast::ExprKind::Unit => CVal::Unit,
-                ast::ExprKind::Var(id) => { if decls::is_unit(&self.ty(e, tb)) { return CVal::Unit; } if id.name == "None" && !self.slots.has("None") { let no_args: Vec<ast::Expr> = Vec::new(); let nt: ast::TypeKind = self.ty(e, tb); return self.variant(e, &nt, "None", no_args.as_slice(), ck, tb, f - 1); } match self.arr_slot(id.name.as_str()) { None => {}, Some(asl) => { return CVal::Arr(asl.ptr, asl.len); }, } match self.data_slot(id.name.as_str()) { None => {}, Some(dsl) => { return CVal::Ptr(dsl.ptr, dsl.ty); }, } match self.scalar_slot(id.name.as_str()) { None => self.todo_expr("a name that is not a scalar or array local", e), Some(slot) => { let r: String = self.t(); self.emit(types::cat5(r.as_str(), " = load ", slot.ty.as_str(), ", ptr ", slot.ptr.as_str()).as_str()); CVal::Imm(r) }, } },
+                ast::ExprKind::Var(id) => { if decls::is_unit(&self.ty(e, tb)) { return CVal::Unit; } if id.name == "None" && !self.slots.has("None") { let no_args: Vec<ast::Expr> = Vec::new(); let nt: ast::TypeKind = self.ty(e, tb); return self.variant(e, &nt, "None", no_args.as_slice(), ck, tb, f - 1); } match self.arr_slot(id.name.as_str()) { None => {}, Some(asl) => { return CVal::Arr(asl.ptr, asl.len); }, } match self.data_slot(id.name.as_str()) { None => self.todo_expr("a name that is not a scalar or array local", e), Some(dsl) => self.read(dsl.ptr.as_str(), &dsl.ty), } },
                 ast::ExprKind::Call(c) => self.call(e, c, ck, tb, f - 1),
                 ast::ExprKind::Method(mc) => self.method(e, mc, ck, tb, f - 1),
                 ast::ExprKind::Index(ib, ii) => self.index_expr(e, &**ib, &**ii, ck, tb, f - 1),
@@ -1471,7 +1362,7 @@ mod codegen {
             }
             match self.local_ty(x.var.name.as_str(), tb) {
                 None => self.todo_at("a `for` variable without a type", x.span),
-                Some(t) => { let lt: String = llty(&t); let signed: bool = is_signed(&t); let ptr: String = self.alloca(lt.as_str()); let a: String = imm(&self.region_expr(&x.lo, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", a.as_str(), ", ptr ", ptr.as_str(), "").as_str()); let b: String = imm(&self.region_expr(&x.hi, ck, tb, f - 1)); self.slots.insert(x.var.name.as_str(), Slot::Scalar(ptr.clone(), lt.clone())); let head: String = self.l("for"); let lb: String = self.l("body"); let next: String = self.l("next"); let end: String = self.l("endfor"); self.emit(types::cat2("br label %", head.as_str()).as_str()); self.block(head.as_str()); let i1: String = self.t(); self.emit(types::cat5(i1.as_str(), " = load ", lt.as_str(), ", ptr ", ptr.as_str()).as_str()); let c: String = self.t(); let op: String = if x.inclusive { if signed { String::from("sle") } else { String::from("ule") } } else if signed { String::from("slt") } else { String::from("ult") }; let mut cmp: String = types::cat5(c.as_str(), " = icmp ", op.as_str(), " ", lt.as_str()); cmp.push_str(" "); cmp.push_str(i1.as_str()); cmp.push_str(", "); cmp.push_str(b.as_str()); self.emit(cmp.as_str()); self.emit(types::cat7("br i1 ", c.as_str(), ", label %", lb.as_str(), ", label %", end.as_str(), "").as_str()); self.block(lb.as_str()); let depth: usize = self.loops.len(); self.loops.push(GLoop { label: label_name(&x.label), head: next.clone(), end: end.clone(), slot: None, ty: ast::TypeKind::Unit, mark: self.pending.len(), backs: self.mbacks.len() }); let body_v: CVal = self.block_expr(&x.body, ck, tb, f - 1); self.loops.truncate(depth); self.emit(types::cat2("br label %", next.as_str()).as_str()); self.block(next.as_str()); let i2: String = self.t(); self.emit(types::cat5(i2.as_str(), " = load ", lt.as_str(), ", ptr ", ptr.as_str()).as_str()); if x.inclusive { let at_end: String = self.t(); let step: String = self.l("step"); let mut eq: String = types::cat5(at_end.as_str(), " = icmp eq ", lt.as_str(), " ", i2.as_str()); eq.push_str(", "); eq.push_str(b.as_str()); self.emit(eq.as_str()); self.emit(types::cat7("br i1 ", at_end.as_str(), ", label %", end.as_str(), ", label %", step.as_str(), "").as_str()); self.block(step.as_str()); } let n: String = self.t(); self.emit(types::cat7(n.as_str(), " = add ", lt.as_str(), " ", i2.as_str(), ", 1", "").as_str()); self.emit(types::cat7("store ", lt.as_str(), " ", n.as_str(), ", ptr ", ptr.as_str(), "").as_str()); self.emit(types::cat2("br label %", head.as_str()).as_str()); self.block(end.as_str()); },
+                Some(t) => { let lt: String = llty(&t); let signed: bool = is_signed(&t); let ptr: String = self.temp(&t); let a: CVal = self.region_expr(&x.lo, ck, tb, f - 1); self.put(&a, ptr.as_str(), &t); let b: String = imm(&self.region_expr(&x.hi, ck, tb, f - 1)); self.slots.insert(x.var.name.as_str(), Slot::Data(DataSlot { ptr: ptr.clone(), ty: t.clone() })); let head: String = self.l("for"); let lb: String = self.l("body"); let next: String = self.l("next"); let end: String = self.l("endfor"); self.emit(types::cat2("br label %", head.as_str()).as_str()); self.block(head.as_str()); let i1: String = self.load_mem(ptr.as_str(), &t); let c: String = self.t(); let op: String = if x.inclusive { if signed { String::from("sle") } else { String::from("ule") } } else if signed { String::from("slt") } else { String::from("ult") }; let mut cmp: String = types::cat5(c.as_str(), " = icmp ", op.as_str(), " ", lt.as_str()); cmp.push_str(" "); cmp.push_str(i1.as_str()); cmp.push_str(", "); cmp.push_str(b.as_str()); self.emit(cmp.as_str()); self.emit(types::cat7("br i1 ", c.as_str(), ", label %", lb.as_str(), ", label %", end.as_str(), "").as_str()); self.block(lb.as_str()); let depth: usize = self.loops.len(); self.loops.push(GLoop { label: label_name(&x.label), head: next.clone(), end: end.clone(), slot: None, ty: ast::TypeKind::Unit, mark: self.pending.len() }); let body_v: CVal = self.block_expr(&x.body, ck, tb, f - 1); self.loops.truncate(depth); self.emit(types::cat2("br label %", next.as_str()).as_str()); self.block(next.as_str()); let i2: String = self.load_mem(ptr.as_str(), &t); if x.inclusive { let at_end: String = self.t(); let step: String = self.l("step"); let mut eq: String = types::cat5(at_end.as_str(), " = icmp eq ", lt.as_str(), " ", i2.as_str()); eq.push_str(", "); eq.push_str(b.as_str()); self.emit(eq.as_str()); self.emit(types::cat7("br i1 ", at_end.as_str(), ", label %", end.as_str(), ", label %", step.as_str(), "").as_str()); self.block(step.as_str()); } let n: String = self.t(); self.emit(types::cat7(n.as_str(), " = add ", lt.as_str(), " ", i2.as_str(), ", 1", "").as_str()); self.put(&CVal::Imm(n), ptr.as_str(), &t); self.emit(types::cat2("br label %", head.as_str()).as_str()); self.block(end.as_str()); },
             }
         }
 
@@ -1971,7 +1862,6 @@ mod codegen {
             let slot: Option<String> = self.loops[k].slot.clone();
             let lt: ast::TypeKind = self.loops[k].ty.clone();
             let jm: usize = self.loops[k].mark;
-            let jb: usize = self.loops[k].backs;
             let target: String = if brk {
                 self.loops[k].end.clone()
             } else {
@@ -1980,7 +1870,6 @@ mod codegen {
             if brk {
                 self.store_result(&slot, &v, &lt);
             }
-            self.write_backs(jb);
             self.drop_pending_from(jm, tb);
             self.drop_moves(2, e.span, ck, tb);
             self.emit(types::cat2("br label %", target.as_str()).as_str());
@@ -2055,11 +1944,10 @@ mod codegen {
                 let unit_v: CVal = self.expr(&x.init, ck, tb, f - 1);
                 return;
             }
-            let lt: String = llty(&t);
-            let ptr: String = self.alloca(lt.as_str());
-            let v: String = imm(&self.expr(&x.init, ck, tb, f - 1));
-            self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", ptr.as_str(), "").as_str());
-            self.slots.insert(x.name.name.as_str(), Slot::Scalar(ptr, lt));
+            let ptr: String = self.temp(&t);
+            let v: CVal = self.expr(&x.init, ck, tb, f - 1);
+            self.put(&v, ptr.as_str(), &t);
+            self.slots.insert(x.name.name.as_str(), Slot::Data(DataSlot { ptr: ptr, ty: t }));
         }
 
         #[summary("Reads an element (stage0 load_elem): bool and narrow integers have their own width in memory and are widened to the register. Uses one number even when not widening (the same numbers as stage0)")]
@@ -2152,7 +2040,7 @@ mod codegen {
             self.emit(types::cat2("br label %", head.as_str()).as_str());
             self.block(head.as_str());
             let depth: usize = self.loops.len();
-            self.loops.push(GLoop { label: label_name(&x.label), head: head.clone(), end: end.clone(), slot: slot.clone(), ty: ty.clone(), mark: self.pending.len(), backs: self.mbacks.len() });
+            self.loops.push(GLoop { label: label_name(&x.label), head: head.clone(), end: end.clone(), slot: slot.clone(), ty: ty.clone(), mark: self.pending.len() });
             let body_v: CVal = self.block_expr(&x.body, ck, tb, f - 1);
             self.loops.truncate(depth);
             self.emit(types::cat2("br label %", head.as_str()).as_str());
@@ -2191,7 +2079,7 @@ mod codegen {
             }
             match lowered::enum_variants(&st, tb) {
                 None => self.todo_expr("a `match` on a value that is not an enum", e),
-                Some(vs) => { let tagp: String = self.field_ptr(sp.as_str(), &st, 0); let tag: String = self.t(); self.emit(types::cat3(tag.as_str(), " = load i64, ptr ", tagp.as_str()).as_str()); let mut labels: Vec<String> = Vec::new(); for a0 in 0..mx.arms.len() invariant 0 <= a0 && a0 <= mx.arms.len(), { labels.push(self.l("arm")); } let end: String = self.l("endmatch"); let mut cases: Vec<String> = Vec::new(); let mut ks: Vec<usize> = Vec::new(); for a1 in 0..mx.arms.len() invariant 0 <= a1 && a1 <= mx.arms.len(), { let k: usize = variant_at(vs.as_slice(), pat_name(&mx.arms[a1].pat).as_str()); if k >= vs.len() || a1 >= labels.len() { return self.todo_expr("a `match` arm of a variant the enum does not have", e); } let mut cs: String = String::from("i64 "); std::num::push_u64(&mut cs, k as u64); cs.push_str(", label %"); cs.push_str(labels[a1].as_str()); cases.push(cs); ks.push(k); } if labels.len() == 0 { return self.todo_expr("a `match` without arms", e); } self.emit(types::cat7("switch i64 ", tag.as_str(), ", label %", labels[labels.len() - 1].as_str(), " [ ", types::join(cases.as_slice(), " ").as_str(), " ]").as_str()); for a2 in 0..mx.arms.len() invariant 0 <= a2 && a2 <= mx.arms.len(), { if a2 < labels.len() && a2 < ks.len() && ks[a2] < vs.len() { self.block(labels[a2].as_str()); let vname: String = pat_name(&mx.arms[a2].pat); let bmark: usize = self.mbacks.len(); for j in 0..mx.arms[a2].pat.binds.len() invariant 0 <= j && j <= mx.arms[a2].pat.binds.len(), { if j < vs[ks[a2]].tys.len() { let pt: ast::TypeKind = vs[ks[a2]].tys[j].clone(); match &mx.arms[a2].pat.binds[j] { None => { if consumed && self.owns(&pt, tb) { let np: String = self.t(); let mut nj: String = String::new(); std::num::push_u64(&mut nj, (j as u64).wrapping_add(1)); self.emit(types::cat7(np.as_str(), " = getelementptr inbounds ", view_ty(&st, vname.as_str()).as_str(), ", ptr ", sp.as_str(), ", i32 0, i32 ", nj.as_str()).as_str()); self.drop_at(np.as_str(), &pt, tb); } }, Some(id) => { let fp: String = self.t(); let mut jt: String = String::new(); std::num::push_u64(&mut jt, (j as u64).wrapping_add(1)); self.emit(types::cat7(fp.as_str(), " = getelementptr inbounds ", view_ty(&st, vname.as_str()).as_str(), ", ptr ", sp.as_str(), ", i32 0, i32 ", jt.as_str()).as_str()); let by_mut: bool = match self.local_ty(id.name.as_str(), tb) { None => false, Some(blt) => types::is_ref_mut(&blt), }; if by_mut && !decls::is_unit(&lowered::value_ty(&pt)) { let vt: ast::TypeKind = lowered::value_ty(&pt); if is_mem(&vt) { self.slots.insert(id.name.as_str(), Slot::Data(DataSlot { ptr: fp, ty: vt })); } else if body::is_array(&vt) { let bety: ast::TypeKind = elem_of(&vt); self.slots.insert(id.name.as_str(), Slot::Arr(ArrSlot { ptr: fp, len: array_len_text(&vt), elem: elem_kind(&bety), ety: bety })); } else { let blt2: String = llty(&vt); let btmp: String = self.alloca(blt2.as_str()); let bx: String = self.load_mem(fp.as_str(), &vt); self.emit(types::cat7("store ", blt2.as_str(), " ", bx.as_str(), ", ptr ", btmp.as_str(), "").as_str()); self.mbacks.push(Back { tmp: btmp.clone(), elem: String::new(), ptr: fp, lt: blt2.clone(), mem: true, ty: vt }); self.slots.insert(id.name.as_str(), Slot::Scalar(btmp, blt2)); } } else { self.bind(id.name.as_str(), fp.as_str(), &pt); } }, } } } let av: CVal = self.region_expr(&mx.arms[a2].body, ck, tb, f - 1); self.write_backs(bmark); self.mbacks.truncate(bmark); self.store_result(&slot, &av, &rt); let owned: Vec<String> = self.move_names(3, mx.arms[a2].body.span, ck); for o in 0..owned.len() invariant 0 <= o && o <= owned.len(), { if has_dot(owned[o].as_str()) { self.drop_path(owned[o].as_str(), tb); } else { match self.data_slot(owned[o].as_str()) { None => {}, Some(osl) => self.drop_at(osl.ptr.as_str(), &osl.ty, tb), } } } self.drop_moves(1, mx.arms[a2].body.span, ck, tb); self.emit(types::cat2("br label %", end.as_str()).as_str()); } } self.block(end.as_str()); self.load_result(&slot, &rt) },
+                Some(vs) => { let tagp: String = self.field_ptr(sp.as_str(), &st, 0); let tag: String = self.t(); self.emit(types::cat3(tag.as_str(), " = load i64, ptr ", tagp.as_str()).as_str()); let mut labels: Vec<String> = Vec::new(); for a0 in 0..mx.arms.len() invariant 0 <= a0 && a0 <= mx.arms.len(), { labels.push(self.l("arm")); } let end: String = self.l("endmatch"); let mut cases: Vec<String> = Vec::new(); let mut ks: Vec<usize> = Vec::new(); for a1 in 0..mx.arms.len() invariant 0 <= a1 && a1 <= mx.arms.len(), { let k: usize = variant_at(vs.as_slice(), pat_name(&mx.arms[a1].pat).as_str()); if k >= vs.len() || a1 >= labels.len() { return self.todo_expr("a `match` arm of a variant the enum does not have", e); } let mut cs: String = String::from("i64 "); std::num::push_u64(&mut cs, k as u64); cs.push_str(", label %"); cs.push_str(labels[a1].as_str()); cases.push(cs); ks.push(k); } if labels.len() == 0 { return self.todo_expr("a `match` without arms", e); } self.emit(types::cat7("switch i64 ", tag.as_str(), ", label %", labels[labels.len() - 1].as_str(), " [ ", types::join(cases.as_slice(), " ").as_str(), " ]").as_str()); for a2 in 0..mx.arms.len() invariant 0 <= a2 && a2 <= mx.arms.len(), { if a2 < labels.len() && a2 < ks.len() && ks[a2] < vs.len() { self.block(labels[a2].as_str()); let vname: String = pat_name(&mx.arms[a2].pat); for j in 0..mx.arms[a2].pat.binds.len() invariant 0 <= j && j <= mx.arms[a2].pat.binds.len(), { if j < vs[ks[a2]].tys.len() { let pt: ast::TypeKind = vs[ks[a2]].tys[j].clone(); match &mx.arms[a2].pat.binds[j] { None => { if consumed && self.owns(&pt, tb) { let np: String = self.t(); let mut nj: String = String::new(); std::num::push_u64(&mut nj, (j as u64).wrapping_add(1)); self.emit(types::cat7(np.as_str(), " = getelementptr inbounds ", view_ty(&st, vname.as_str()).as_str(), ", ptr ", sp.as_str(), ", i32 0, i32 ", nj.as_str()).as_str()); self.drop_at(np.as_str(), &pt, tb); } }, Some(id) => { let fp: String = self.t(); let mut jt: String = String::new(); std::num::push_u64(&mut jt, (j as u64).wrapping_add(1)); self.emit(types::cat7(fp.as_str(), " = getelementptr inbounds ", view_ty(&st, vname.as_str()).as_str(), ", ptr ", sp.as_str(), ", i32 0, i32 ", jt.as_str()).as_str()); let by_mut: bool = match self.local_ty(id.name.as_str(), tb) { None => false, Some(blt) => types::is_ref_mut(&blt), }; if by_mut && !decls::is_unit(&lowered::value_ty(&pt)) { let vt: ast::TypeKind = lowered::value_ty(&pt); if body::is_array(&vt) { let bety: ast::TypeKind = elem_of(&vt); self.slots.insert(id.name.as_str(), Slot::Arr(ArrSlot { ptr: fp, len: array_len_text(&vt), elem: elem_kind(&bety), ety: bety })); } else { self.slots.insert(id.name.as_str(), Slot::Data(DataSlot { ptr: fp, ty: vt })); } } else { self.bind(id.name.as_str(), fp.as_str(), &pt); } }, } } } let av: CVal = self.region_expr(&mx.arms[a2].body, ck, tb, f - 1); self.store_result(&slot, &av, &rt); let owned: Vec<String> = self.move_names(3, mx.arms[a2].body.span, ck); for o in 0..owned.len() invariant 0 <= o && o <= owned.len(), { if has_dot(owned[o].as_str()) { self.drop_path(owned[o].as_str(), tb); } else { match self.data_slot(owned[o].as_str()) { None => {}, Some(osl) => self.drop_at(osl.ptr.as_str(), &osl.ty, tb), } } } self.drop_moves(1, mx.arms[a2].body.span, ck, tb); self.emit(types::cat2("br label %", end.as_str()).as_str()); } } self.block(end.as_str()); self.load_result(&slot, &rt) },
             }
         }
 
@@ -2211,13 +2099,11 @@ mod codegen {
                 None => {},
                 Some(nm) => { match self.slots.find(nm.as_str()) { None => { if replace { let unused: CVal = self.expr(&c.args[1], ck, tb, f - 1); } return CVal::Unit; }, Some(has) => {}, } },
             }
-            let p0: AnyPlace = self.any_place(&c.args[0], ck, tb, f - 1);
+            let p0: Place = self.place(&c.args[0], ck, tb, f - 1);
             if !p0.ok {
                 return CVal::Never;
             }
-            let prev: CVal = if p0.reg.len() > 0 {
-                self.read_any(&p0)
-            } else if is_scalar_ty(&lowered::value_ty(&p0.ty)) {
+            let prev: CVal = if is_scalar_ty(&lowered::value_ty(&p0.ty)) {
                 self.read(p0.ptr.as_str(), &p0.ty)
             } else {
                 let tmp: String = self.temp(&p0.ty);
@@ -2226,16 +2112,16 @@ mod codegen {
             };
             if replace {
                 let v: CVal = self.expr(&c.args[1], ck, tb, f - 1);
-                self.write_any(&p0, &v);
+                self.put(&v, p0.ptr.as_str(), &p0.ty);
                 return prev;
             }
-            let p1: AnyPlace = self.any_place(&c.args[1], ck, tb, f - 1);
+            let p1: Place = self.place(&c.args[1], ck, tb, f - 1);
             if !p1.ok {
                 return CVal::Never;
             }
-            let v1: CVal = self.read_any(&p1);
-            self.write_any(&p0, &v1);
-            self.write_any(&p1, &prev);
+            let v1: CVal = self.read(p1.ptr.as_str(), &p1.ty);
+            self.put(&v1, p0.ptr.as_str(), &p0.ty);
+            self.put(&prev, p1.ptr.as_str(), &p1.ty);
             CVal::Unit
         }
 
@@ -2452,7 +2338,7 @@ mod codegen {
                 ast::ExprKind::CharLit(pl_charlit0) => { self.todo_at("an expression that is not a place", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } },
                 ast::ExprKind::Bool(pl_bool0) => { self.todo_at("an expression that is not a place", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } },
                 ast::ExprKind::Unit => { self.todo_at("an expression that is not a place", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } },
-                ast::ExprKind::Var(id) => { match self.data_slot(id.name.as_str()) { None => { match self.arr_slot(id.name.as_str()) { None => {}, Some(asl) => { match self.local_ty(id.name.as_str(), tb) { None => {}, Some(alt) => { return Place { ptr: asl.ptr, ty: alt, ok: true }; }, } }, } self.todo_at("a place that is a local not in memory", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } }, Some(sl) => Place { ptr: sl.ptr, ty: sl.ty, ok: true }, } },
+                ast::ExprKind::Var(id) => { match self.data_slot(id.name.as_str()) { None => { match self.arr_slot(id.name.as_str()) { None => {}, Some(asl) => { match self.local_ty(id.name.as_str(), tb) { None => {}, Some(alt) => { return Place { ptr: asl.ptr, ty: lowered::value_ty(&alt), ok: true }; }, } }, } self.todo_at("a place that is a local not in memory", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } }, Some(sl) => Place { ptr: sl.ptr, ty: sl.ty, ok: true }, } },
                 ast::ExprKind::Call(pl_call0) => { self.todo_at("an expression that is not a place", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } },
                 ast::ExprKind::Method(pl_method0) => { self.todo_at("an expression that is not a place", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } },
                 ast::ExprKind::Index(ib, ii) => { match var_name(&**ib) { None => { let ap: Place = self.place(&**ib, ck, tb, f - 1); if !ap.ok { return ap; } let avt: ast::TypeKind = lowered::value_ty(&ap.ty); if !body::is_array(&avt) && !body::is_vec(&avt) { self.todo_at("an element of a place that is not an array or a `Vec`", e.span); return Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false }; } let ael: ast::TypeKind = elem_of(&avt); let aview: CVal = if body::is_vec(&avt) { self.vec_view(ap.ptr.as_str()) } else { CVal::Arr(ap.ptr.clone(), array_len_text(&avt)) }; let ai: String = imm(&self.expr(&**ii, ck, tb, f - 1)); let aep: String = self.data_elem(e, arr_ptr(&aview).as_str(), arr_len(&aview).as_str(), ai.as_str(), &ael); Place { ptr: aep, ty: ael, ok: true } }, Some(bn) => { match self.arr_slot(bn.as_str()) { None => { match self.data_slot(bn.as_str()) { None => { self.todo_at("an element of a local that is not an array, a slice or a `Vec`", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } }, Some(vsl) => { match body::vec_elem(&lowered::value_ty(&vsl.ty)) { None => { self.todo_at("an element of a local that is not an array, a slice or a `Vec`", e.span); Place { ptr: String::from("undef"), ty: ast::TypeKind::Error, ok: false } }, Some(vel) => { let vview: CVal = self.vec_view(vsl.ptr.as_str()); let wi: String = imm(&self.expr(&**ii, ck, tb, f - 1)); let wep: String = self.data_elem(e, arr_ptr(&vview).as_str(), arr_len(&vview).as_str(), wi.as_str(), &vel); Place { ptr: wep, ty: vel, ok: true } }, } }, } }, Some(asl) => { let vi: String = imm(&self.expr(&**ii, ck, tb, f - 1)); let vep: String = self.data_elem(e, asl.ptr.as_str(), asl.len.as_str(), vi.as_str(), &asl.ety); Place { ptr: vep, ty: asl.ety, ok: true } }, } }, } },
@@ -2519,17 +2405,6 @@ mod codegen {
                 return CVal::Unit;
             }
             CVal::Imm(self.load_mem(ptr, &vt))
-        }
-
-        #[summary("Value of any_place's place (stage0 read_any)")]
-        #[effects(alloc)]
-        fn read_any(self: &mut Gen, p: &AnyPlace) -> CVal {
-            if p.reg.len() > 0 {
-                let r: String = self.t();
-                self.emit(types::cat5(r.as_str(), " = load ", p.reg.as_str(), ", ptr ", p.ptr.as_str()).as_str());
-                return CVal::Imm(r);
-            }
-            self.read(p.ptr.as_str(), &p.ty)
         }
 
         #[summary("Temporary v that came from expression e and is only read (stage0 read_temp): if it owns heap memory, records it to be dropped when the region ends. True if recorded")]
@@ -2693,7 +2568,6 @@ mod codegen {
                 None => CVal::Unit,
                 Some(rv) => self.expr(&**rv, ck, tb, f - 1),
             };
-            self.write_backs(0);
             let v: CVal = self.detach(v0);
             self.drop_pending_from(0, tb);
             self.drop_moves(2, e.span, ck, tb);
@@ -2703,146 +2577,23 @@ mod codegen {
             CVal::Never
         }
 
-        #[summary("Address to pass as a scalar reference argument (stage0 scalar_ref): a local variable or reference parameter is its own place, an element is a temporary place holding its value and is written back after the call if mutable, a value is a temporary place. Fields are not ported yet")]
+        #[summary("Address to pass as a scalar reference argument (stage0 scalar_ref): the place itself, or a temporary holding a value lent for the call")]
         #[effects(alloc)]
-        fn scalar_ref(self: &mut Gen, a: &ast::Expr, t: &ast::TypeKind, mutable: bool, backs: &mut Vec<Back>, ck: &body::Checked, tb: &lowered::Tables, f: usize) -> String
+        fn scalar_ref(self: &mut Gen, a: &ast::Expr, t: &ast::TypeKind, ck: &body::Checked, tb: &lowered::Tables, f: usize) -> String
             decreases f,
         {
             if f == 0 {
                 self.todo_at("nesting too deep", a.span);
                 return String::from("undef");
             }
-            match &a.kind {
-                ast::ExprKind::Int(sr_int0, sr_int1) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Float(sr_float0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::ByteLit(sr_bytelit0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::ByteStr(sr_bytestr0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::StrLit(sr_strlit0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::CharLit(sr_charlit0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Bool(sr_bool0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Unit => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Var(sr_var0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Call(sr_call0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Method(sr_method0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Index(sr_index0, sr_index1) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Unary(sr_unary0, sr_unary1) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Binary(sr_binary0, sr_binary1, sr_binary2) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Ref(sr_m, sr_x) => self.scalar_ref_of(&**sr_x, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::If(sr_if0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Block(sr_block0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Array(sr_array0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Repeat(sr_repeat0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Old(sr_old0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Quant(sr_quant0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Trigger(sr_trigger0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Closure(sr_closure0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::StructLit(sr_structlit0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Path(sr_path0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Deref(sr_deref0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Field(sr_field0, sr_field1) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Match(sr_match0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Return(sr_return0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Try(sr_try0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Loop(sr_loop0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Break(sr_break0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Continue(sr_continue0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Range(sr_range0) => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
-                ast::ExprKind::Error => self.scalar_ref_of(a, t, mutable, backs, ck, tb, f - 1),
+            if rooted(a, f - 1) {
+                let pl: Place = self.place(a, ck, tb, f - 1);
+                return pl.ptr;
             }
-        }
-
-        #[summary("Expression of scalar_ref with & stripped")]
-        #[effects(alloc)]
-        fn scalar_ref_of(self: &mut Gen, inner: &ast::Expr, t: &ast::TypeKind, mutable: bool, backs: &mut Vec<Back>, ck: &body::Checked, tb: &lowered::Tables, f: usize) -> String
-            decreases f,
-        {
-            if f == 0 {
-                self.todo_at("nesting too deep", inner.span);
-                return String::from("undef");
-            }
-            match var_name(inner) {
-                None => {},
-                Some(name) => { match self.scalar_slot(name.as_str()) { None => {}, Some(slot) => { return slot.ptr; }, } },
-            }
-            match deref_var(inner) {
-                None => {},
-                Some(name) => { match self.scalar_slot(name.as_str()) { None => {}, Some(slot) => { return slot.ptr; }, } },
-            }
-            let lt: String = llty(t);
-            let tmp: String = self.alloca(lt.as_str());
-            if !rooted(inner, f - 1) {
-                let v: String = imm(&self.expr(inner, ck, tb, f - 1));
-                self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str());
-                return tmp;
-            }
-            match &inner.kind {
-                ast::ExprKind::Int(so_int0, so_int1) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Float(so_float0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::ByteLit(so_bytelit0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::ByteStr(so_bytestr0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::StrLit(so_strlit0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::CharLit(so_charlit0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Bool(so_bool0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Unit => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Var(so_id) => self.scalar_ref_place(inner, t, mutable, tmp, backs, ck, tb, f - 1),
-                ast::ExprKind::Call(so_call0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Method(so_method0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Index(ib, ii) => { match var_name(&**ib) { None => self.scalar_ref_place(inner, t, mutable, tmp, backs, ck, tb, f - 1), Some(bn) => { let ep: ElemPtr = self.elem_ptr(inner, &**ib, &**ii, ck, tb, f - 1); if ep.ptr == "undef" { return tmp; } let ev: String = self.load_elem(ep.elem.as_str(), ep.ptr.as_str()); self.emit(types::cat7("store ", lt.as_str(), " ", ev.as_str(), ", ptr ", tmp.as_str(), "").as_str()); if mutable { backs.push(Back { tmp: tmp.clone(), elem: ep.elem.clone(), ptr: ep.ptr.clone(), lt: lt.clone(), mem: false, ty: t.clone() }); } tmp }, } },
-                ast::ExprKind::Unary(so_unary0, so_unary1) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Binary(so_binary0, so_binary1, so_binary2) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Ref(so_m, so_r) => self.scalar_ref_place(inner, t, mutable, tmp, backs, ck, tb, f - 1),
-                ast::ExprKind::If(so_if0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Block(so_block0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Array(so_array0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Repeat(so_repeat0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Old(so_old0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Quant(so_quant0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Trigger(so_trigger0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Closure(so_closure0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::StructLit(so_structlit0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Path(so_path0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Deref(so_d) => self.scalar_ref_place(inner, t, mutable, tmp, backs, ck, tb, f - 1),
-                ast::ExprKind::Field(so_b, so_n) => self.scalar_ref_place(inner, t, mutable, tmp, backs, ck, tb, f - 1),
-                ast::ExprKind::Match(so_match0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Return(so_return0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Try(so_try0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Loop(so_loop0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Break(so_break0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Continue(so_continue0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Range(so_range0) => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-                ast::ExprKind::Error => { let v: String = imm(&self.expr(inner, ck, tb, f - 1)); self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str()); tmp },
-            }
-        }
-
-        #[summary("Place arm of scalar_ref: puts the value of a memory-form place (field, element of memory values, place through a reference) into temporary place tmp, and writes it back after the call if mutable")]
-        #[effects(alloc)]
-        fn scalar_ref_place(self: &mut Gen, inner: &ast::Expr, t: &ast::TypeKind, mutable: bool, tmp: String, backs: &mut Vec<Back>, ck: &body::Checked, tb: &lowered::Tables, f: usize) -> String
-            decreases f,
-        {
-            if f == 0 {
-                self.todo_at("nesting too deep", inner.span);
-                return tmp;
-            }
-            let pl: Place = self.place(inner, ck, tb, f - 1);
-            if !pl.ok {
-                return tmp;
-            }
-            let lt: String = llty(t);
-            let v: String = imm(&self.read(pl.ptr.as_str(), t));
-            self.emit(types::cat7("store ", lt.as_str(), " ", v.as_str(), ", ptr ", tmp.as_str(), "").as_str());
-            if mutable {
-                backs.push(Back { tmp: tmp.clone(), elem: String::new(), ptr: pl.ptr.clone(), lt: lt.clone(), mem: true, ty: t.clone() });
-            }
+            let tmp: String = self.temp(t);
+            let v: CVal = self.expr(a, ck, tb, f - 1);
+            self.put(&v, tmp.as_str(), t);
             tmp
-        }
-
-        #[summary("Place and register type of scalar local variable name")]
-        #[effects(alloc)]
-        fn scalar_slot(self: &Gen, name: &str) -> Option<ScalarSlot> {
-            match self.slots.find(name) {
-                None => None,
-                Some(at) => { match &self.slots.items[at] { Slot::Scalar(ptr, ty) => Some(ScalarSlot { ptr: ptr.clone(), ty: ty.clone() }), Slot::Arr(sl_a) => None, Slot::Data(sl_d) => None, } },
-            }
         }
 
         #[summary("Shift (stage0 shift, shift_inst): checks unless the amount is a literal smaller than the width or the obligation at e is proved. A left shift of a narrow type truncates to its own width and widens again")]
@@ -3254,7 +3005,7 @@ mod codegen {
             let rt: ast::TypeKind = self.ret.clone();
             match lowered::enum_variants(&st, tb) {
                 None => self.todo_expr("a `?` on a value that is not an enum", e),
-                Some(vs) => { match lowered::enum_variants(&rt, tb) { None => self.todo_expr("a `?` in a function whose result is not an enum", e), Some(rvs) => { let k_ok: usize = variant_at(vs.as_slice(), ok.as_str()); let k_bad_in: usize = variant_at(vs.as_slice(), bad.as_str()); let k_bad: usize = variant_at(rvs.as_slice(), bad.as_str()); if k_ok >= vs.len() || k_bad_in >= vs.len() || k_bad >= rvs.len() || vs[k_ok].tys.len() == 0 { return self.todo_expr("a `?` whose variants are not found", e); } let tagp: String = self.field_ptr(sp.as_str(), &st, 0); let tag: String = self.t(); self.emit(types::cat3(tag.as_str(), " = load i64, ptr ", tagp.as_str()).as_str()); let is_ok: String = self.t(); let mut kt: String = String::new(); std::num::push_u64(&mut kt, k_ok as u64); self.emit(types::cat5(is_ok.as_str(), " = icmp eq i64 ", tag.as_str(), ", ", kt.as_str()).as_str()); let ok_l: String = self.l("try_ok"); let bad_l: String = self.l("try_out"); self.emit(types::cat7("br i1 ", is_ok.as_str(), ", label %", ok_l.as_str(), ", label %", bad_l.as_str(), "").as_str()); self.block(bad_l.as_str()); let out: String = self.temp(&rt); let out_tag: String = self.field_ptr(out.as_str(), &rt, 0); let mut bt: String = String::new(); std::num::push_u64(&mut bt, k_bad as u64); self.emit(types::cat4("store i64 ", bt.as_str(), ", ptr ", out_tag.as_str()).as_str()); if vs[k_bad_in].tys.len() == 1 { let src: String = self.t(); let dst: String = self.t(); self.emit(types::cat5(src.as_str(), " = getelementptr inbounds ", view_ty(&st, bad.as_str()).as_str(), ", ptr ", types::cat2(sp.as_str(), ", i32 0, i32 1").as_str()).as_str()); self.emit(types::cat5(dst.as_str(), " = getelementptr inbounds ", view_ty(&rt, bad.as_str()).as_str(), ", ptr ", types::cat2(out.as_str(), ", i32 0, i32 1").as_str()).as_str()); let bpt: ast::TypeKind = vs[k_bad_in].tys[0].clone(); self.copy(dst.as_str(), src.as_str(), &bpt); } self.write_backs(0); self.drop_pending_from(0, tb); self.drop_moves(2, e.span, ck, tb); self.emit_return(&CVal::Ptr(out, rt.clone())); self.block(ok_l.as_str()); let pt: ast::TypeKind = lowered::value_ty(&vs[k_ok].tys[0]); let fp: String = self.t(); self.emit(types::cat5(fp.as_str(), " = getelementptr inbounds ", view_ty(&st, ok.as_str()).as_str(), ", ptr ", types::cat2(sp.as_str(), ", i32 0, i32 1").as_str()).as_str()); if is_mem(&pt) { let mtmp: String = self.temp(&pt); self.copy(mtmp.as_str(), fp.as_str(), &pt); return CVal::Ptr(mtmp, pt); } if body::is_array(&pt) { let atmp: String = self.temp(&pt); self.copy(atmp.as_str(), fp.as_str(), &pt); return CVal::Arr(atmp, array_len_text(&pt)); } CVal::Imm(self.load_mem(fp.as_str(), &pt)) }, } },
+                Some(vs) => { match lowered::enum_variants(&rt, tb) { None => self.todo_expr("a `?` in a function whose result is not an enum", e), Some(rvs) => { let k_ok: usize = variant_at(vs.as_slice(), ok.as_str()); let k_bad_in: usize = variant_at(vs.as_slice(), bad.as_str()); let k_bad: usize = variant_at(rvs.as_slice(), bad.as_str()); if k_ok >= vs.len() || k_bad_in >= vs.len() || k_bad >= rvs.len() || vs[k_ok].tys.len() == 0 { return self.todo_expr("a `?` whose variants are not found", e); } let tagp: String = self.field_ptr(sp.as_str(), &st, 0); let tag: String = self.t(); self.emit(types::cat3(tag.as_str(), " = load i64, ptr ", tagp.as_str()).as_str()); let is_ok: String = self.t(); let mut kt: String = String::new(); std::num::push_u64(&mut kt, k_ok as u64); self.emit(types::cat5(is_ok.as_str(), " = icmp eq i64 ", tag.as_str(), ", ", kt.as_str()).as_str()); let ok_l: String = self.l("try_ok"); let bad_l: String = self.l("try_out"); self.emit(types::cat7("br i1 ", is_ok.as_str(), ", label %", ok_l.as_str(), ", label %", bad_l.as_str(), "").as_str()); self.block(bad_l.as_str()); let out: String = self.temp(&rt); let out_tag: String = self.field_ptr(out.as_str(), &rt, 0); let mut bt: String = String::new(); std::num::push_u64(&mut bt, k_bad as u64); self.emit(types::cat4("store i64 ", bt.as_str(), ", ptr ", out_tag.as_str()).as_str()); if vs[k_bad_in].tys.len() == 1 { let src: String = self.t(); let dst: String = self.t(); self.emit(types::cat5(src.as_str(), " = getelementptr inbounds ", view_ty(&st, bad.as_str()).as_str(), ", ptr ", types::cat2(sp.as_str(), ", i32 0, i32 1").as_str()).as_str()); self.emit(types::cat5(dst.as_str(), " = getelementptr inbounds ", view_ty(&rt, bad.as_str()).as_str(), ", ptr ", types::cat2(out.as_str(), ", i32 0, i32 1").as_str()).as_str()); let bpt: ast::TypeKind = vs[k_bad_in].tys[0].clone(); self.copy(dst.as_str(), src.as_str(), &bpt); } self.drop_pending_from(0, tb); self.drop_moves(2, e.span, ck, tb); self.emit_return(&CVal::Ptr(out, rt.clone())); self.block(ok_l.as_str()); let pt: ast::TypeKind = lowered::value_ty(&vs[k_ok].tys[0]); let fp: String = self.t(); self.emit(types::cat5(fp.as_str(), " = getelementptr inbounds ", view_ty(&st, ok.as_str()).as_str(), ", ptr ", types::cat2(sp.as_str(), ", i32 0, i32 1").as_str()).as_str()); if is_mem(&pt) { let mtmp: String = self.temp(&pt); self.copy(mtmp.as_str(), fp.as_str(), &pt); return CVal::Ptr(mtmp, pt); } if body::is_array(&pt) { let atmp: String = self.temp(&pt); self.copy(atmp.as_str(), fp.as_str(), &pt); return CVal::Arr(atmp, array_len_text(&pt)); } CVal::Imm(self.load_mem(fp.as_str(), &pt)) }, } },
             }
         }
 
@@ -3593,40 +3344,11 @@ mod codegen {
             self.emit(types::cat7("br i1 ", c.as_str(), ", label %", lb.as_str(), ", label %", end.as_str(), "").as_str());
             self.block(lb.as_str());
             let depth: usize = self.loops.len();
-            self.loops.push(GLoop { label: label_name(&x.label), head: head.clone(), end: end.clone(), slot: None, ty: ast::TypeKind::Unit, mark: self.pending.len(), backs: self.mbacks.len() });
+            self.loops.push(GLoop { label: label_name(&x.label), head: head.clone(), end: end.clone(), slot: None, ty: ast::TypeKind::Unit, mark: self.pending.len() });
             let body_v: CVal = self.block_expr(&x.body, ck, tb, f - 1);
             self.loops.truncate(depth);
             self.emit(types::cat2("br label %", head.as_str()).as_str());
             self.block(end.as_str());
-        }
-
-        #[summary("Writes a value to any_place's place (stage0 write_any): aggregates are copied")]
-        #[effects(alloc)]
-        fn write_any(self: &mut Gen, p: &AnyPlace, v: &CVal) -> () {
-            if p.reg.len() > 0 {
-                self.emit(types::cat7("store ", p.reg.as_str(), " ", imm(v).as_str(), ", ptr ", p.ptr.as_str(), "").as_str());
-            } else {
-                self.put(v, p.ptr.as_str(), &p.ty);
-            }
-        }
-
-        #[summary("Writes the scalar bindings of the &mut match arms entered since from back to their payloads (stage0 write_backs): at the end of an arm and wherever control leaves it")]
-        #[effects(alloc)]
-        fn write_backs(self: &mut Gen, from: usize) -> () {
-            let n: usize = self.mbacks.len();
-            for b in 0..n
-                invariant 0 <= b && b <= n,
-            {
-                if b >= from && b < self.mbacks.len() {
-                    let wl: String = self.mbacks[b].lt.clone();
-                    let wm: String = self.mbacks[b].tmp.clone();
-                    let wp: String = self.mbacks[b].ptr.clone();
-                    let wt: ast::TypeKind = self.mbacks[b].ty.clone();
-                    let wx: String = self.t();
-                    self.emit(types::cat5(wx.as_str(), " = load ", wl.as_str(), ", ptr ", wm.as_str()).as_str());
-                    self.put(&CVal::Imm(wx), wp.as_str(), &wt);
-                }
-            }
         }
     }
 
@@ -3651,11 +3373,8 @@ mod codegen {
     #[summary("The proved obligations whose runtime checks code generation may drop, ordered by key: keys[i] is the position of obls[i] as body::span_key gives it followed by its code, so the order is stage0's (file, lo, hi, code)")]
     struct Proofs { keys: Vec<String>, obls: Vec<encode_spec::Trivial> }
 
-    #[summary("Place of a scalar local variable: the place's name and register type")]
-    struct ScalarSlot { ptr: String, ty: String }
-
-    #[summary("Place of a local name (stage0 Slot). Scalar: the place's name and register type. Arrays and slices: ArrSlot. Structs and enums: DataSlot")]
-    enum Slot { Scalar(String, String), Arr(ArrSlot), Data(DataSlot) }
+    #[summary("Place of a local name (stage0 Slot). Arrays and slices: ArrSlot. Every other type: DataSlot")]
+    enum Slot { Arr(ArrSlot), Data(DataSlot) }
 
     #[summary("Instance of a generic function called by the function being lowered (an entry of stage0 Gen::wants): key, definition, type arguments")]
     struct Want { key: String, callee: String, sub: types::Subst }
@@ -4113,48 +3832,6 @@ mod codegen {
     #[effects(pure)]
     fn depth_fuel() -> usize {
         32768
-    }
-
-    #[summary("If e is *x with x a local name, that name")]
-    #[effects(alloc)]
-    fn deref_var(e: &ast::Expr) -> Option<String> {
-        match &e.kind {
-            ast::ExprKind::Int(dv_int0, dv_int1) => None,
-            ast::ExprKind::Float(dv_float0) => None,
-            ast::ExprKind::ByteLit(dv_bytelit0) => None,
-            ast::ExprKind::ByteStr(dv_bytestr0) => None,
-            ast::ExprKind::StrLit(dv_strlit0) => None,
-            ast::ExprKind::CharLit(dv_charlit0) => None,
-            ast::ExprKind::Bool(dv_bool0) => None,
-            ast::ExprKind::Unit => None,
-            ast::ExprKind::Var(dv_var0) => None,
-            ast::ExprKind::Call(dv_call0) => None,
-            ast::ExprKind::Method(dv_method0) => None,
-            ast::ExprKind::Index(dv_index0, dv_index1) => None,
-            ast::ExprKind::Unary(dv_unary0, dv_unary1) => None,
-            ast::ExprKind::Binary(dv_binary0, dv_binary1, dv_binary2) => None,
-            ast::ExprKind::Ref(dv_ref0, dv_ref1) => None,
-            ast::ExprKind::If(dv_if0) => None,
-            ast::ExprKind::Block(dv_block0) => None,
-            ast::ExprKind::Array(dv_array0) => None,
-            ast::ExprKind::Repeat(dv_repeat0) => None,
-            ast::ExprKind::Old(dv_old0) => None,
-            ast::ExprKind::Quant(dv_quant0) => None,
-            ast::ExprKind::Trigger(dv_trigger0) => None,
-            ast::ExprKind::Closure(dv_closure0) => None,
-            ast::ExprKind::StructLit(dv_structlit0) => None,
-            ast::ExprKind::Path(dv_path0) => None,
-            ast::ExprKind::Deref(dv_deref0) => var_name(&**dv_deref0),
-            ast::ExprKind::Field(dv_field0, dv_field1) => None,
-            ast::ExprKind::Match(dv_match0) => None,
-            ast::ExprKind::Return(dv_return0) => None,
-            ast::ExprKind::Try(dv_try0) => None,
-            ast::ExprKind::Loop(dv_loop0) => None,
-            ast::ExprKind::Break(dv_break0) => None,
-            ast::ExprKind::Continue(dv_continue0) => None,
-            ast::ExprKind::Range(dv_range0) => None,
-            ast::ExprKind::Error => None,
-        }
     }
 
     #[summary("Drop code of every type that owns heap memory (stage0 drop_glue, ADR-0047 §4): @\"bmb_drop.<type>\"(ptr %p) drops the value at %p. Vec: the elements and the buffer, Box: the value and the memory, struct: the fields in declaration order, enum: the payload of its variant in turn")]
@@ -5399,7 +5076,7 @@ mod codegen {
     #[summary("Lowers one definition (one round of stage0 emit_with): parameter places, body, return. g.out is the whole text of that definition")]
     #[effects(alloc)]
     fn lower_fn(def: &Def, path: &str, tsub: types::Subst, sig: &types::FnSig, proven: table::Table<bool>, held: Proofs, ck: &body::Checked, tb: &lowered::Tables) -> Gen {
-        let mut g: Gen = Gen { path: String::from(path), base: def.path.clone(), unit: def.unit.clone(), out: String::new(), allocas: String::new(), tmp: 0, label: 0, slots: table::new::<Slot>(), checks: 0, globals: String::new(), consts: 0, ret: sig.ret.clone(), todo: Vec::new(), loops: Vec::new(), pending: Vec::new(), clones: Vec::new(), tsub: tsub, wants: Vec::new(), used: table::new::<ast::TypeKind>(), proven: proven, held: held, mbacks: Vec::new() };
+        let mut g: Gen = Gen { path: String::from(path), base: def.path.clone(), unit: def.unit.clone(), out: String::new(), allocas: String::new(), tmp: 0, label: 0, slots: table::new::<Slot>(), checks: 0, globals: String::new(), consts: 0, ret: sig.ret.clone(), todo: Vec::new(), loops: Vec::new(), pending: Vec::new(), clones: Vec::new(), tsub: tsub, wants: Vec::new(), used: table::new::<ast::TypeKind>(), proven: proven, held: held };
         let mut ps: Vec<ast::TypeKind> = Vec::new();
         for pi in 0..sig.params.len()
             invariant 0 <= pi && pi <= sig.params.len(),
@@ -5432,7 +5109,7 @@ mod codegen {
                 } else if pk == 2 {
                     let rp: String = types::cat3("%\"", n.as_str(), ".ptr\"");
                     params.push(types::cat3("ptr ", attr.as_str(), rp.as_str()));
-                    g.slots.insert(n.as_str(), Slot::Scalar(rp, llty(&elem_of(&ps[i]))));
+                    g.slots.insert(n.as_str(), Slot::Data(DataSlot { ptr: rp, ty: elem_of(&ps[i]) }));
                 } else if pk == 4 {
                     let dp: String = types::cat3("%\"", n.as_str(), ".ptr\"");
                     params.push(types::cat3("ptr ", attr.as_str(), dp.as_str()));
@@ -5452,9 +5129,9 @@ mod codegen {
                     let lt: String = llty(&ps[i]);
                     let reg: String = types::cat3("%\"", n.as_str(), ".in\"");
                     params.push(types::cat3(lt.as_str(), " ", reg.as_str()));
-                    let ptr: String = g.alloca(lt.as_str());
-                    g.emit(types::cat7("store ", lt.as_str(), " ", reg.as_str(), ", ptr ", ptr.as_str(), "").as_str());
-                    g.slots.insert(n.as_str(), Slot::Scalar(ptr, lt));
+                    let ptr: String = g.temp(&ps[i]);
+                    g.put(&CVal::Imm(reg), ptr.as_str(), &ps[i]);
+                    g.slots.insert(n.as_str(), Slot::Data(DataSlot { ptr: ptr, ty: ps[i].clone() }));
                 }
             }
         }

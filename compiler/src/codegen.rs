@@ -53,20 +53,8 @@ impl CVal {
     }
 }
 
-/// Where a scalar reference argument's temporary is copied back after the
-/// call: a place in memory form, or an element of a scalar
-/// slice (its element kind and address).
-enum Back {
-    Mem(String),
-    Elem(&'static str, String),
-}
-
 #[derive(Clone)]
 enum Slot {
-    Scalar {
-        ptr: String,
-        ty: &'static str,
-    },
     Arr {
         ptr: String,
         len: String,
@@ -74,11 +62,9 @@ enum Slot {
         /// The element type (a struct or enum for slices of them).
         ety: TypeKind,
     },
-    /// A struct or enum local or parameter.
-    Data {
-        ptr: String,
-        ty: TypeKind,
-    },
+    /// Any other local or parameter: its place, in the memory form of a
+    /// field or an element (a byte takes a byte).
+    Data { ptr: String, ty: TypeKind },
 }
 
 /// Whether `e` is a place: fields, elements and `*` from a variable.
@@ -979,9 +965,6 @@ struct Gen<'p> {
     /// value holding one) read but not moved, dropped when their region
     /// (statement, block value, arm, operand, loop condition) ends.
     pending: Vec<(String, TypeKind)>,
-    /// The scalar bindings of the `&mut` match arms being lowered: the
-    /// register slot, the payload's place and the type (ADR-0055).
-    backs: Vec<(String, String, TypeKind)>,
     /// The byte strings of this function as private constants, emitted with
     /// its IR (so a cached fragment carries them).
     globals: String,
@@ -1001,8 +984,6 @@ struct GLoop {
     /// The length of `pending` when the loop began: the temporaries after it
     /// belong to regions inside the loop.
     mark: usize,
-    /// The length of `backs` when the loop began.
-    backs: usize,
     /// Where a `loop`'s `break e` puts its value, and its type.
     slot: Option<String>,
     ty: TypeKind,
@@ -1270,15 +1251,17 @@ impl<'p> Gen<'p> {
     }
 
     /// The address and type of a place: a variable, a field, `*p`, an
-    /// element of a slice of data values.
+    /// element.
     fn place(&mut self, e: &Expr) -> (String, TypeKind) {
         match &e.kind {
             ExprKind::Var(id) => match self.slots[&id.name].clone() {
                 Slot::Data { ptr, ty } => (ptr, ty),
                 // An array reached through a reference (a parameter, a
                 // binding of an array payload): the array it names.
-                Slot::Arr { ptr, .. } => (ptr, self.local_ty(&id.name).expect("a local")),
-                _ => unreachable!("a scalar place has its own path"),
+                Slot::Arr { ptr, .. } => {
+                    let t = self.local_ty(&id.name).expect("a local");
+                    (ptr, value_ty(&t).clone())
+                }
             },
             // `*b` of a `Box` is the place at its address; `*r` of a
             // reference (only a parameter is one) is the place it names.
@@ -1326,7 +1309,6 @@ impl<'p> Gen<'p> {
                         let (b, l) = self.vec_view(&ptr);
                         (b, l, vec_elem(&ty))
                     }
-                    Slot::Scalar { .. } => unreachable!(),
                 };
                 let i = self.expr(index).imm();
                 let p = self.data_elem(e, &ptr, &len, &i, &ety);
@@ -1397,7 +1379,6 @@ impl<'p> Gen<'p> {
             self.block(l);
             let v = a.pat.path.last().unwrap().name.clone();
             let ps = vs.iter().find(|(n, _)| *n == v).unwrap().1.clone();
-            let mark = self.backs.len();
             for (j, (b, pt)) in a.pat.binds.iter().zip(&ps).enumerate() {
                 let bound = b.is_some();
                 if !bound && !(consumed && crate::check::is_move(pt, &self.t.adts)) {
@@ -1411,9 +1392,7 @@ impl<'p> Gen<'p> {
                 ));
                 match b {
                     // A binding of a `&mut` match (ADR-0055) is the payload's
-                    // place; a scalar is read into a register slot and
-                    // written back at the end of the arm and wherever
-                    // control leaves it.
+                    // place.
                     Some(id)
                         if *value_ty(pt) != TypeKind::Unit
                             && matches!(
@@ -1422,21 +1401,13 @@ impl<'p> Gen<'p> {
                             ) =>
                     {
                         let slot = match value_ty(pt).clone() {
-                            t if is_mem(&t) => Slot::Data { ptr: fp, ty: t },
                             TypeKind::Array(e, n) => Slot::Arr {
                                 ptr: fp,
                                 len: n.to_string(),
                                 elem: elem_kind(&e.kind),
                                 ety: e.kind.clone(),
                             },
-                            t => {
-                                let lt = llty(&t);
-                                let tmp = self.alloca(lt);
-                                let x = self.load_mem(&fp, &t);
-                                self.emit(format!("store {lt} {x}, ptr {tmp}"));
-                                self.backs.push((tmp.clone(), fp, t));
-                                Slot::Scalar { ptr: tmp, ty: lt }
-                            }
+                            t => Slot::Data { ptr: fp, ty: t },
                         };
                         self.slots.insert(id.name.clone(), slot);
                     }
@@ -1445,8 +1416,6 @@ impl<'p> Gen<'p> {
                 }
             }
             let v = self.region(|g| g.expr(&a.body));
-            self.write_backs(mark);
-            self.backs.truncate(mark);
             self.store_result(&slot, v, &rt);
             let owned = self
                 .t
@@ -1483,14 +1452,6 @@ impl<'p> Gen<'p> {
             return;
         }
         let slot = match value_ty(t) {
-            t if is_mem(t) => {
-                let ptr = self.temp(t);
-                self.copy(&ptr, src, t);
-                Slot::Data {
-                    ptr,
-                    ty: value_ty(t).clone(),
-                }
-            }
             TypeKind::Array(e, n) => {
                 let ptr = self.temp(t);
                 self.copy(&ptr, src, t);
@@ -1501,13 +1462,12 @@ impl<'p> Gen<'p> {
                     ety: e.kind.clone(),
                 }
             }
-            s => {
-                let s = s.clone();
-                let v = self.load_mem(src, &s);
-                let lt = llty(&s);
-                let ptr = self.alloca(lt);
-                self.emit(format!("store {lt} {v}, ptr {ptr}"));
-                Slot::Scalar { ptr, ty: lt }
+            t => {
+                let ty = t.clone();
+                let ptr = self.temp(&ty);
+                let v = self.read(src, &ty);
+                self.put(v, &ptr, &ty);
+                Slot::Data { ptr, ty }
             }
         };
         self.slots.insert(name.to_string(), slot);
@@ -1625,23 +1585,11 @@ impl<'p> Gen<'p> {
     /// `return e` (ADR-0049 §4, §5): the owned temporaries of the regions
     /// around it and the locals the move check left owned on this exit are
     /// dropped, then the function returns; what follows is unreachable.
-    /// Writes the scalar bindings of the `&mut` match arms entered since
-    /// `from` back to their payloads.
-    fn write_backs(&mut self, from: usize) {
-        let backs = self.backs[from..].to_vec();
-        for (tmp, fp, t) in backs {
-            let x = self.t();
-            self.emit(format!("{x} = load {}, ptr {tmp}", llty(&t)));
-            self.put(CVal::Imm(x), &fp, &t);
-        }
-    }
-
     fn return_expr(&mut self, e: &Expr, x: Option<&Expr>) -> CVal {
         let v = match x {
             Some(x) => self.expr(x),
             None => CVal::Unit,
         };
-        self.write_backs(0);
         // The value may point into a buffer dropped here.
         let v = self.detach(v);
         for (h, t) in self.pending.clone() {
@@ -1712,7 +1660,6 @@ impl<'p> Gen<'p> {
             ));
             self.copy(&dst, &src, pt);
         }
-        self.write_backs(0);
         for (h, t) in self.pending.clone() {
             self.drop_at(&h, &t);
         }
@@ -1770,7 +1717,6 @@ impl<'p> Gen<'p> {
             head: head.clone(),
             end: end.clone(),
             mark: self.pending.len(),
-            backs: self.backs.len(),
             slot: slot.clone(),
             ty: ty.clone(),
         });
@@ -1805,7 +1751,6 @@ impl<'p> Gen<'p> {
             let ty = self.loops[k].ty.clone();
             self.store_result(&Some(slot), v, &ty);
         }
-        self.write_backs(self.loops[k].backs);
         let inside: Vec<(String, TypeKind)> = self.pending[self.loops[k].mark..].to_vec();
         for (h, t) in inside {
             self.drop_at(&h, &t);
@@ -1892,13 +1837,8 @@ impl<'p> Gen<'p> {
                 self.variant(&t, "None", &[])
             }
             ExprKind::Var(id) => match self.slots[&id.name].clone() {
-                Slot::Scalar { ptr, ty } => {
-                    let r = self.t();
-                    self.emit(format!("{r} = load {ty}, ptr {ptr}"));
-                    CVal::Imm(r)
-                }
                 Slot::Arr { ptr, len, .. } => CVal::Arr { ptr, len },
-                Slot::Data { ptr, ty } => CVal::Ptr { ptr, ty },
+                Slot::Data { ptr, ty } => self.read(&ptr, &ty),
             },
             // `f64` negation flips the sign bit (`-0.0` included).
             ExprKind::Unary(UnOp::Neg, x) if self.ty(x) == TypeKind::F64 => {
@@ -2625,55 +2565,6 @@ impl<'p> Gen<'p> {
         }
     }
 
-    /// A place of any type: its address, its type, and the register type
-    /// when it is a scalar slot (a scalar local or reference parameter,
-    /// held in register form; other scalars are in memory form).
-    fn any_place(&mut self, e: &Expr) -> (String, TypeKind, Option<&'static str>) {
-        let var = match &e.kind {
-            ExprKind::Var(id) => Some(id),
-            ExprKind::Deref(x) => match &x.kind {
-                ExprKind::Var(id) if matches!(self.slots[&id.name], Slot::Scalar { .. }) => {
-                    Some(id)
-                }
-                _ => None,
-            },
-            _ => None,
-        };
-        if let Some(id) = var {
-            let t = self
-                .local_ty(&id.name)
-                .map(|t| value_ty(&t).clone())
-                .unwrap_or(TypeKind::Error);
-            match self.slots[&id.name].clone() {
-                Slot::Scalar { ptr, ty } => return (ptr, t, Some(ty)),
-                Slot::Arr { ptr, .. } => return (ptr, t, None),
-                Slot::Data { ptr, ty } => return (ptr, ty, None),
-            }
-        }
-        let (p, t) = self.place(e);
-        (p, t, None)
-    }
-
-    /// The value at a place from `any_place`.
-    fn read_any(&mut self, p: &str, t: &TypeKind, reg: Option<&'static str>) -> CVal {
-        match reg {
-            Some(lt) => {
-                let r = self.t();
-                self.emit(format!("{r} = load {lt}, ptr {p}"));
-                CVal::Imm(r)
-            }
-            None => self.read(p, t),
-        }
-    }
-
-    /// Stores `v` at a place from `any_place` (an aggregate is copied).
-    fn write_any(&mut self, p: &str, t: &TypeKind, reg: Option<&'static str>, v: CVal) {
-        match reg {
-            Some(lt) => self.emit(format!("store {lt} {}, ptr {p}", v.imm())),
-            None => self.put(v, p, t),
-        }
-    }
-
     /// `std::mem::replace(&mut p, v)` and `std::mem::swap(&mut a, &mut b)`
     /// (ADR-0047 §2): values move between the places, so nothing is dropped.
     fn mem_call(&mut self, op: &str, args: &[Expr]) -> CVal {
@@ -2691,26 +2582,24 @@ impl<'p> Gen<'p> {
             }
             return CVal::Unit;
         }
-        let (p0, t, r0) = self.any_place(&inner(&args[0]));
+        let (p0, t) = self.place(&inner(&args[0]));
         // The old value, in its own memory when it is an aggregate.
-        let old = match r0 {
-            Some(_) => self.read_any(&p0, &t, r0),
-            None if is_scalar_ty(value_ty(&t)) => self.read(&p0, &t),
-            None => {
-                let tmp = self.temp(&t);
-                self.copy(&tmp, &p0, &t);
-                self.read(&tmp, &t)
-            }
+        let old = if is_scalar_ty(value_ty(&t)) {
+            self.read(&p0, &t)
+        } else {
+            let tmp = self.temp(&t);
+            self.copy(&tmp, &p0, &t);
+            self.read(&tmp, &t)
         };
         if op == "replace" {
             let v = self.expr(&args[1]);
-            self.write_any(&p0, &t, r0, v);
+            self.put(v, &p0, &t);
             return old;
         }
-        let (p1, t1, r1) = self.any_place(&inner(&args[1]));
-        let v1 = self.read_any(&p1, &t1, r1);
-        self.write_any(&p0, &t, r0, v1);
-        self.write_any(&p1, &t1, r1, old);
+        let (p1, t1) = self.place(&inner(&args[1]));
+        let v1 = self.read(&p1, &t1);
+        self.put(v1, &p0, &t);
+        self.put(old, &p1, &t1);
         CVal::Unit
     }
 
@@ -3590,7 +3479,6 @@ impl<'p> Gen<'p> {
             ExprKind::Var(id) => match &self.slots[&id.name] {
                 Slot::Arr { elem, .. } => elem,
                 Slot::Data { ty, .. } => elem_kind(&vec_elem(ty)),
-                Slot::Scalar { .. } => unreachable!("indexing a scalar"),
             },
             _ => elem_kind(&elem_of(&self.ty(base))),
         };
@@ -3819,14 +3707,13 @@ impl<'p> Gen<'p> {
             })
             .unwrap_or_default();
         let mut flat = Vec::new();
-        let mut write_back = Vec::new();
         for (k, a) in args.iter().enumerate() {
             let ty = self.ty(a);
             let by_value = matches!(param_tys.get(k), Some(TypeKind::Array(..)));
-            if let Some(TypeKind::Ref { mutable, inner }) = param_tys.get(k)
+            if let Some(TypeKind::Ref { inner, .. }) = param_tys.get(k)
                 && is_scalar_ty(&inner.kind)
             {
-                let ptr = self.scalar_ref(a, &inner.kind, *mutable, &mut write_back);
+                let ptr = self.scalar_ref(a, &inner.kind);
                 flat.push(format!("ptr {ptr}"));
                 continue;
             }
@@ -3916,7 +3803,7 @@ impl<'p> Gen<'p> {
             self.wants.push((key.clone(), target.clone(), csub));
             (fn_sym(&key), ret)
         };
-        let v = if is_mem(&ret) || matches!(ret, TypeKind::Array(..)) {
+        if is_mem(&ret) || matches!(ret, TypeKind::Array(..)) {
             // A data or array result comes back through the caller's memory.
             let out = self.temp(&ret);
             flat.insert(0, format!("ptr {out}"));
@@ -3933,79 +3820,23 @@ impl<'p> Gen<'p> {
                 flat.join(", ")
             ));
             CVal::Imm(r)
-        };
-        for (tmp, back, t) in write_back {
-            let x = self.t();
-            self.emit(format!("{x} = load {}, ptr {tmp}", llty(&t)));
-            match back {
-                Back::Mem(place) => self.put(CVal::Imm(x), &place, &t),
-                Back::Elem(elem, p) => self.store_elem(elem, &x, &p),
-            }
         }
-        v
     }
 
-    /// The address passed for a scalar reference argument `a`: a local's or a reference parameter's slot itself; for a
-    /// field or an element (stored in memory form), a temporary holding
-    /// its value, copied back after the call when `mutable` (references
-    /// are second-class, so nothing else sees the place meanwhile).
-    fn scalar_ref(
-        &mut self,
-        a: &Expr,
-        t: &TypeKind,
-        mutable: bool,
-        write_back: &mut Vec<(String, Back, TypeKind)>,
-    ) -> String {
-        let mut inner = match &a.kind {
+    /// The address passed for a scalar reference argument `a`: the place
+    /// itself, or a temporary holding a value lent for the call
+    /// (`m.contains(&7)`, a field or an element of a temporary).
+    fn scalar_ref(&mut self, a: &Expr, t: &TypeKind) -> String {
+        let inner = match &a.kind {
             ExprKind::Ref { expr, .. } => expr.as_ref(),
             _ => a,
         };
-        // `*x` of a scalar reference is the place its slot holds.
-        if let ExprKind::Deref(x) = &inner.kind
-            && matches!(&x.kind, ExprKind::Var(id) if matches!(self.slots[&id.name], Slot::Scalar { .. }))
-        {
-            inner = x;
+        if rooted(inner) {
+            return self.place(inner).0;
         }
-        if let ExprKind::Var(id) = &inner.kind
-            && let Slot::Scalar { ptr, .. } = self.slots[&id.name].clone()
-        {
-            return ptr;
-        }
-        let tmp = self.alloca(llty(t));
-        let place = match &inner.kind {
-            ExprKind::Index { base, index }
-                if matches!(base.kind, ExprKind::Var(_)) && !is_mem_elem(t) =>
-            {
-                let (p, ety) = self.elem_ptr(inner, base, index);
-                let v = self.load_elem(ety, &p);
-                self.emit(format!("store {} {v}, ptr {tmp}", llty(t)));
-                if mutable {
-                    write_back.push((tmp.clone(), Back::Elem(ety, p), t.clone()));
-                }
-                return tmp;
-            }
-            ExprKind::Var(_)
-            | ExprKind::Deref(_)
-            | ExprKind::Ref { .. }
-            | ExprKind::Field { .. }
-            | ExprKind::Index { .. }
-                if rooted(inner) =>
-            {
-                self.place(inner).0
-            }
-            // A value lent for the call (`m.contains(&7)`, a field or an
-            // element of a temporary): a temporary holds it.
-            _ => {
-                let v = self.expr(inner).imm();
-                self.emit(format!("store {} {v}, ptr {tmp}", llty(t)));
-                return tmp;
-            }
-        };
-        let v = self.read(&place, t).imm();
-        self.emit(format!("store {} {v}, ptr {tmp}", llty(t)));
-        if mutable {
-            write_back.push((tmp.clone(), Back::Mem(place), t.clone()));
-        }
+        let tmp = self.temp(t);
+        let v = self.expr(inner);
+        self.put(v, &tmp, t);
         tmp
     }
 
@@ -4090,12 +3921,11 @@ impl<'p> Gen<'p> {
                         self.expr(init);
                     }
                     t => {
-                        let lt = llty(t);
-                        let ptr = self.alloca(lt);
-                        let v = self.expr(init).imm();
-                        self.emit(format!("store {lt} {v}, ptr {ptr}"));
-                        self.slots
-                            .insert(name.name.clone(), Slot::Scalar { ptr, ty: lt });
+                        let ty = t.clone();
+                        let ptr = self.temp(t);
+                        let v = self.expr(init);
+                        self.put(v, &ptr, t);
+                        self.slots.insert(name.name.clone(), Slot::Data { ptr, ty });
                     }
                 }
             }
@@ -4109,27 +3939,11 @@ impl<'p> Gen<'p> {
                 {
                     self.expr(value);
                 }
-                // `*x = v` through a scalar reference parameter.
-                ExprKind::Deref(x) if matches!(&x.kind, ExprKind::Var(id) if matches!(self.slots[&id.name], Slot::Scalar { .. })) =>
-                {
-                    let ExprKind::Var(id) = &x.kind else {
-                        unreachable!()
-                    };
-                    let Slot::Scalar { ptr, ty } = self.slots[&id.name].clone() else {
-                        unreachable!()
-                    };
-                    let v = self.expr(value).imm();
-                    self.emit(format!("store {ty} {v}, ptr {ptr}"));
-                }
                 // A `()` local has no slot.
                 ExprKind::Var(_) if self.ty(target) == TypeKind::Unit => {
                     self.expr(value);
                 }
                 ExprKind::Var(id) => match self.slots[&id.name].clone() {
-                    Slot::Scalar { ptr, ty } => {
-                        let v = self.expr(value).imm();
-                        self.emit(format!("store {ty} {v}, ptr {ptr}"));
-                    }
                     Slot::Arr { ptr, ety, .. } if is_mem_elem(&ety) => {
                         let t = self.local_ty(&id.name).unwrap();
                         self.init_data_array(value, &ptr, &t);
@@ -4151,7 +3965,6 @@ impl<'p> Gen<'p> {
                         ExprKind::Var(id) => match &self.slots[&id.name] {
                             Slot::Arr { ety, .. } => is_mem_elem(ety),
                             Slot::Data { ty, .. } => is_vec(ty) && is_mem_elem(&vec_elem(ty)),
-                            Slot::Scalar { .. } => false,
                         },
                         // An array field.
                         // An element of an array field or of an inner array.
@@ -4202,7 +4015,6 @@ impl<'p> Gen<'p> {
                     head: head.clone(),
                     end: end.clone(),
                     mark: self.pending.len(),
-                    backs: self.backs.len(),
                     slot: None,
                     ty: TypeKind::Unit,
                 });
@@ -4230,15 +4042,15 @@ impl<'p> Gen<'p> {
                 } else {
                     ("ult", "ule")
                 };
-                let ptr = self.alloca(lt);
-                let a = self.region(|g| g.expr(lo)).imm();
-                self.emit(format!("store {lt} {a}, ptr {ptr}"));
+                let ptr = self.temp(&t);
+                let a = self.region(|g| g.expr(lo));
+                self.put(a, &ptr, &t);
                 let b = self.region(|g| g.expr(hi)).imm();
                 self.slots.insert(
                     var.name.clone(),
-                    Slot::Scalar {
+                    Slot::Data {
                         ptr: ptr.clone(),
-                        ty: lt,
+                        ty: t.clone(),
                     },
                 );
                 let head = self.l("for");
@@ -4247,8 +4059,7 @@ impl<'p> Gen<'p> {
                 let end = self.l("endfor");
                 self.emit(format!("br label %{head}"));
                 self.block(&head);
-                let i = self.t();
-                self.emit(format!("{i} = load {lt}, ptr {ptr}"));
+                let i = self.load_mem(&ptr, &t);
                 let c = self.t();
                 let op = if *inclusive { le_op } else { lt_op };
                 self.emit(format!("{c} = icmp {op} {lt} {i}, {b}"));
@@ -4259,7 +4070,6 @@ impl<'p> Gen<'p> {
                     head: next.clone(),
                     end: end.clone(),
                     mark: self.pending.len(),
-                    backs: self.backs.len(),
                     slot: None,
                     ty: TypeKind::Unit,
                 });
@@ -4267,8 +4077,7 @@ impl<'p> Gen<'p> {
                 self.loops.pop();
                 self.emit(format!("br label %{next}"));
                 self.block(&next);
-                let i = self.t();
-                self.emit(format!("{i} = load {lt}, ptr {ptr}"));
+                let i = self.load_mem(&ptr, &t);
                 if *inclusive {
                     let at_end = self.t();
                     let step = self.l("step");
@@ -4278,7 +4087,7 @@ impl<'p> Gen<'p> {
                 }
                 let n = self.t();
                 self.emit(format!("{n} = add {lt} {i}, 1"));
-                self.emit(format!("store {lt} {n}, ptr {ptr}"));
+                self.put(CVal::Imm(n), &ptr, &t);
                 self.emit(format!("br label %{head}"));
                 self.block(&end);
             }
@@ -4549,7 +4358,6 @@ pub fn emit_with(
             slots: BTreeMap::new(),
             checks: 0,
             pending: Vec::new(),
-            backs: Vec::new(),
             globals: String::new(),
             ret: TypeKind::Unit,
             loops: Vec::new(),
@@ -4581,9 +4389,9 @@ pub fn emit_with(
                     params.push(format!("ptr {attr}%\"{n}.ptr\""));
                     g.slots.insert(
                         n.clone(),
-                        Slot::Scalar {
+                        Slot::Data {
                             ptr: format!("%\"{n}.ptr\""),
-                            ty: llty(&inner.kind),
+                            ty: inner.kind.clone(),
                         },
                     );
                 }
@@ -4638,9 +4446,10 @@ pub fn emit_with(
                     // `.in`: no source name has a dot, so a parameter named
                     // `entry` or `t1` cannot meet a label or a temporary.
                     params.push(format!("{lt} %\"{n}.in\""));
-                    let ptr = g.alloca(lt);
-                    g.emit(format!("store {lt} %\"{n}.in\", ptr {ptr}"));
-                    g.slots.insert(n.clone(), Slot::Scalar { ptr, ty: lt });
+                    let ptr = g.temp(ty);
+                    g.put(CVal::Imm(format!("%\"{n}.in\"")), &ptr, ty);
+                    let ty = ty.clone();
+                    g.slots.insert(n.clone(), Slot::Data { ptr, ty });
                 }
             }
         }
