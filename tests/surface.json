@@ -1392,6 +1392,10 @@
    "out": "2e36a0033c3fb42e",
    "src": "0787d81214cb99ab"
   },
+  "tests/verify/fail/spec_range_fail.bmb": {
+   "out": "6b19628e89c509e9",
+   "src": "7810d3d398cba8ac"
+  },
   "tests/verify/fail/spec_unfolding.bmb": {
    "out": "2641b377ffa5301f",
    "src": "cbedf8da120ba7e1"
@@ -1723,6 +1727,10 @@
   "tests/verify/pass/spec_cast.bmb": {
    "out": "8fc17466d6738435",
    "src": "db9435e808bbb9da"
+  },
+  "tests/verify/pass/spec_range.bmb": {
+   "out": "07482ee46a494e10",
+   "src": "687a54238d055af5"
   },
   "tests/verify/pass/spec_unfolding.bmb": {
    "out": "28bf6251537d5dba",

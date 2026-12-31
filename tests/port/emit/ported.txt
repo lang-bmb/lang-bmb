@@ -520,6 +520,7 @@ tests/verify/fail/returns.bmb
 tests/verify/fail/scalar_refs.bmb
 tests/verify/fail/slices.bmb
 tests/verify/fail/spec_array_results.bmb
+tests/verify/fail/spec_range_fail.bmb
 tests/verify/fail/spec_unfolding.bmb
 tests/verify/fail/string_lengths.bmb
 tests/verify/fail/strings.bmb
@@ -603,6 +604,7 @@ tests/verify/pass/search.bmb
 tests/verify/pass/slices.bmb
 tests/verify/pass/spec_array_results.bmb
 tests/verify/pass/spec_cast.bmb
+tests/verify/pass/spec_range.bmb
 tests/verify/pass/spec_unfolding.bmb
 tests/verify/pass/spec_widening.bmb
 tests/verify/pass/strings.bmb
