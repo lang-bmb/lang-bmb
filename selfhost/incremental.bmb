@@ -3120,17 +3120,18 @@ mod incremental {
         t
     }
 
-    #[summary("Proved obligations as node positions in d (stage0 to_nodes): the code and the index of the first node with the obligation's span, sorted by code and index without repeats, as `CODE@INDEX` texts. None when an obligation is no node of d")]
+    #[summary("Proved obligations as node positions in d (stage0 to_nodes): the code and the index of every node with the obligation's span (nodes that share a span in one text have spans of their own in another: `a[i] += 1` and `a[i] = a[i] + 1`), sorted by code and index without repeats, as `CODE@INDEX` texts. None when an obligation is no node of d")]
     #[effects(alloc)]
     fn to_nodes(keys: &[encode_spec::Trivial], d: &ast::FnDef) -> Option<Vec<String>> {
         let nodes: Vec<source::Span> = node_spans(d);
-        let mut first: table::Table<usize> = table::new::<usize>();
+        let mut at: table::Table<Vec<usize>> = table::new::<Vec<usize>>();
         for i in 0..nodes.len()
             invariant 0 <= i && i <= nodes.len(),
         {
             let k: String = body::span_key(nodes[i]);
-            if !first.has(k.as_str()) {
-                first.insert(k.as_str(), i);
+            match at.find(k.as_str()) {
+                None => { let mut one: Vec<usize> = Vec::new(); one.push(i); at.insert(k.as_str(), one); },
+                Some(x) => at.items[x].push(i),
             }
         }
         let mut sortable: Vec<String> = Vec::new();
@@ -3138,20 +3139,22 @@ mod incremental {
         for j in 0..keys.len()
             invariant 0 <= j && j <= keys.len(),
         {
-            let at: usize = first.find(body::span_key(keys[j].span).as_str())?;
-            let n: usize = first.items[at];
-            let mut t: String = types::cat2(keys[j].code.as_str(), "@");
-            std::num::push_u64(&mut t, n as u64);
-            let digits: String = encode_terms::dec(n as u64);
-            let mut s: String = types::cat2(keys[j].code.as_str(), "\0");
-            for z in digits.len()..20
-                invariant digits.len() <= z,
-            {
-                s.push_str("0");
+            let x: usize = at.find(body::span_key(keys[j].span).as_str())?;
+            for y in 0..at.items[x].len() {
+                let n: usize = at.items[x][y];
+                let mut t: String = types::cat2(keys[j].code.as_str(), "@");
+                std::num::push_u64(&mut t, n as u64);
+                let digits: String = encode_terms::dec(n as u64);
+                let mut s: String = types::cat2(keys[j].code.as_str(), "\0");
+                for z in digits.len()..20
+                    invariant digits.len() <= z,
+                {
+                    s.push_str("0");
+                }
+                s.push_str(digits.as_str());
+                sortable.push(types::cat3(s.as_str(), "\0", t.as_str()));
+                shown.push(t);
             }
-            s.push_str(digits.as_str());
-            sortable.push(types::cat3(s.as_str(), "\0", t.as_str()));
-            shown.push(t);
         }
         let ord: Vec<usize> = std::slice::sort_indices::<String>(sortable.as_slice());
         let mut out: Vec<String> = Vec::new();

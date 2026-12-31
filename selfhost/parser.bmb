@@ -390,6 +390,7 @@ mod parser {
             self.bump();
             self.bump();
             let value: ast::Expr = self.parse_expr(d)?;
+            let end: source::Span = self.prev_span();
             let hi: source::Span = self.expect_p(";")?;
             let mut sym: String = String::new();
             ast::push_bin_symbol(&mut sym, &op);
@@ -403,7 +404,7 @@ mod parser {
                 v = cat3("(", v.as_str(), ")");
             }
             let wspan: source::Span = source::Span { file: lo.file, lo: target.span.lo, hi: value.span.hi };
-            let bspan: source::Span = target.span.to(self.prev_span());
+            let bspan: source::Span = target.span.to(end);
             let mut msg: String = String::from("compound assignment `");
             msg.push_str(sym.as_str());
             msg.push_str("=`: the canonical form is `");

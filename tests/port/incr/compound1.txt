@@ -1,0 +1,11 @@
+#[summary("Compound assignments and their normal form have one proof key")]
+mod m {
+    #[effects(pure)]
+    fn f(a: &mut [u8], n: usize) -> ()
+        requires n < 9, 10 <= a.len(), a[n + 1] < 9,
+    {
+        let mut i: usize = n;
+        i += 1;
+        a[i] += 1;
+    }
+}

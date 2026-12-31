@@ -836,17 +836,19 @@ fn node_spans(f: &FnDef) -> Vec<Span> {
 }
 
 /// Obligation keys as node positions in `f` (`node_spans`): the code and
-/// the index of the first node with the key's span. `None` when a key is
-/// no node of `f` (then nothing is stored).
+/// the index of every node with the key's span, since nodes that share a
+/// span in one text have spans of their own in another: the place written
+/// and the place read are one in `a[i] += 1` and two in `a[i] = a[i] + 1`.
+/// `None` when a key is no node of `f` (then nothing is stored).
 fn to_nodes(keys: &[ObKey], f: &FnDef) -> Option<Vec<(&'static str, usize)>> {
     let nodes = node_spans(f);
-    let mut first: BTreeMap<(u32, u32, u32), usize> = BTreeMap::new();
+    let mut at: BTreeMap<(u32, u32, u32), Vec<usize>> = BTreeMap::new();
     for (i, s) in nodes.iter().enumerate() {
-        first.entry((s.file, s.lo, s.hi)).or_insert(i);
+        at.entry((s.file, s.lo, s.hi)).or_default().push(i);
     }
     let mut v = Vec::new();
     for &(code, file, lo, hi) in keys {
-        v.push((code, *first.get(&(file, lo, hi))?));
+        v.extend(at.get(&(file, lo, hi))?.iter().map(|&i| (code, i)));
     }
     v.sort();
     v.dedup();

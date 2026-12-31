@@ -2872,6 +2872,7 @@ impl<'a> Parser<'a> {
         self.bump();
         self.bump();
         let value = self.parse_expr()?;
+        let end = self.prev_span();
         let hi = self.expect_p(";")?;
         let sym = op.symbol();
         if !plain_place(&target) {
@@ -2897,7 +2898,7 @@ impl<'a> Parser<'a> {
         let v = slice(&value);
         let bin = Expr {
             kind: ExprKind::Binary(op, Box::new(target.clone()), Box::new(value)),
-            span: target.span.to(self.prev_span()),
+            span: target.span.to(end),
         };
         let ExprKind::Binary(_, _, value) = &bin.kind else {
             unreachable!()

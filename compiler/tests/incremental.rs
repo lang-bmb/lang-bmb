@@ -823,6 +823,30 @@ fn layout_inside_a_definition_reencodes_nothing() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// A compound assignment and its normal form have one proof key: what is
+/// proved of `a[i] += 1` is found again when `bmb fmt` has written it out,
+/// where the place read and the sum have spans of their own, and the other
+/// way round. No check comes back into the code.
+#[test]
+fn writing_out_a_compound_assignment_keeps_its_proofs() {
+    let short = include_str!("../../tests/port/incr/compound1.txt");
+    let long = short
+        .replace("i += 1;", "i = i + 1;")
+        .replace("a[i] += 1;", "a[i] = a[i] + 1;");
+    for (from, to) in [(short, long.as_str()), (long.as_str(), short)] {
+        let dir = tmp("compound");
+        cached(&files(from), &dir);
+        let f = files(to);
+        let (out, stats) = cached(&f, &dir);
+        assert_eq!(out, plain(&f));
+        assert_eq!(out.2, 0, "{}", out.0);
+        assert_eq!(set(&stats.reused), set_of(&["m::f"]), "{}", out.0);
+        let (_, stats) = audited(&f, &dir);
+        assert!(stats.audit_mismatches.is_empty(), "{stats:?}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
 /// A query declares only the spec fns it mentions, so an
 /// unrelated spec fn changes no query: nothing is encoded or lowered again,
 /// and every definition's script is byte-identical.

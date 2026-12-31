@@ -19,7 +19,9 @@
 # the queries read, then one they do not); then a loop that reads one field
 # of a slice's elements, with the other field a `bool`, an integer (proved
 # again: its range is in the queries), an `f64` (reused), and beside the same
-# function over a struct whose other fields have facts (ADR-0176). The runs
+# function over a struct whose other fields have facts (ADR-0176); then a
+# compound assignment, its normal form and the first again, whose code keeps
+# no check from the proof of the other's text. The runs
 # of whole programs take
 # --recompute-keys: their stats count the definitions whose rows were those
 # of their entry and the others whose entry was found all the same, and
@@ -61,6 +63,10 @@ done
 for step in fields1 fields2 fields1 fields3 valid1 valid2 valid1 valid3 elems1 elems2 elems1 elems3 facts1 facts2 facts1 facts3 facts1 facts4; do
   cp "$dir/$step.txt" edit.bmb
   run verify --recompute-keys --cache cache --stats "$n.$step.stats" edit.bmb
+done
+for step in compound1 compound2 compound1; do
+  cp "$dir/$step.txt" edit.bmb
+  run emit-llvm --cache cache --stats "$n.$step.stats" edit.bmb -o "$n.ll"
 done
 for step in base base rename base body; do
   cp "$dir/$step.txt" edit.bmb
