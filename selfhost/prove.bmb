@@ -138,6 +138,32 @@ mod prove {
         a.kind == 3 && !solver::out_of_memory(a.text.as_str()) && encode_query::has(a.text.as_str(), "canceled")
     }
 
+    #[summary("A bound `(<= a b)` of a parameter as a proof writes it: `a <= b`, without the marks of the parameter's symbol")]
+    #[effects(alloc)]
+    fn bound_text(b: &str) -> String {
+        let mut out: String = String::new();
+        let mut from: usize = 4;
+        let mut first: bool = true;
+        for i in 4..b.len()
+            invariant 4 <= i,
+        {
+            let c: u8 = b.as_bytes()[i];
+            if c == 124 || c == 33 || c == 41 || c == 32 && first {
+                out.push_str(lexer::cut(b, from, i).as_str());
+                from = if c == 33 {
+                    i.saturating_add(2)
+                } else {
+                    i.saturating_add(1)
+                };
+            }
+            if c == 32 && first {
+                out.push_str(" <= ");
+                first = false;
+            }
+        }
+        out
+    }
+
     #[summary("open without x")]
     #[effects(alloc)]
     fn but(open: &[encode_terms::Pair], x: &encode_terms::Pair) -> Vec<encode_terms::Pair> {
@@ -514,7 +540,7 @@ mod prove {
         types::cat3(d1.as_str(), "\n", encode_spec::struct_facts(pg, d1.as_str()).as_str())
     }
 
-    #[summary("Whether open holds the parameter x (b) of the spec fn f (a)")]
+    #[summary("Whether open holds x (b), a parameter or a bound of one, of the spec fn f (a)")]
     #[effects(pure)]
     fn drops(open: &[encode_terms::Pair], f: &str, x: &str) -> bool {
         for i in 0..open.len()
@@ -715,6 +741,29 @@ mod prove {
         }
     }
 
+    #[summary("open without each of its members that the proof does not need there: a least set (the least closure of stage0 outside)")]
+    #[effects(alloc, io, nondet)]
+    fn least(sol: &mut solver::Solver, cx: &encode_query::Ctx, pg: &encode_spec::Prog, pl: &encode_query::Plan, owners: &[String], all: &[encode_terms::Pair]) -> Vec<encode_terms::Pair> {
+        let mut open: Vec<encode_terms::Pair> = Vec::new();
+        for i in 0..all.len()
+            invariant 0 <= i && i <= all.len(),
+        {
+            open.push(all[i].clone());
+        }
+        for i in 0..all.len()
+            invariant 0 <= i && i <= all.len(),
+        {
+            let less: Vec<encode_terms::Pair> = but(open.as_slice(), &all[i]);
+            if less.len() > 0 {
+                let still: bool = proves_open(sol, cx, pg, pl, owners, less.as_slice());
+                if still {
+                    open = less.clone();
+                }
+            }
+        }
+        open
+    }
+
     #[summary("The whole query with the constants left out pinned to a model of their own facts, when the solver did not decide the two together (stage0 left_alone): those facts name no constant the query read, so they are asked alone, under the answered text's declarations and quantified definitions, and with their values pinned the whole text has nothing left to search for them. The quantified definitions of more stay out of the pinned text: the values are a model of them already, and a quantifier more can leave the answered text undecided. None when either question is not sat")]
     #[effects(alloc, io, nondet)]
     fn left_alone(sol: &mut solver::Solver, answered: &str, more: &str, left_out: &str, query: u64) -> Option<String> {
@@ -827,6 +876,24 @@ mod prove {
         }
     }
 
+    #[summary("The bounds in sides of the parameter x (b) of a spec fn (a), as a proof writes them (stage0 outside)")]
+    #[effects(alloc)]
+    fn missing(sides: &[encode_terms::Pair], x: &encode_terms::Pair) -> String {
+        let mut out: Vec<String> = Vec::new();
+        for i in 0..sides.len()
+            invariant 0 <= i && i <= sides.len(),
+        {
+            let mine: bool = match encode_query::find(sides[i].b.as_str(), types::cat3("|", x.b.as_str(), "!p").as_str(), 0) {
+                None => false,
+                Some(at) => sides[i].a == x.a,
+            };
+            if mine {
+                out.push(types::cat3("`", bound_text(sides[i].b.as_str()).as_str(), "`"));
+            }
+        }
+        encode_terms::join(out.as_slice(), ", ")
+    }
+
     #[summary("Whether text names one of names, symbols between bars (stage0 names_any)")]
     #[effects(pure)]
     fn names_any(text: &str, names: &[String]) -> bool {
@@ -920,7 +987,7 @@ mod prove {
         }
     }
 
-    #[summary("What a counterexample does not show by its inputs (stage0 outside): outside the type of a parameter nothing is known of a spec fn. When the obligation of pl is proved once the bounds of some parameters are dropped from the definitions, so that these hold for every integer, the failure rests on an application out there. The text names a least set of such parameters; it is empty when there is none")]
+    #[summary("What a counterexample does not show by its inputs (stage0 outside): outside the type of a parameter nothing is known of a spec fn. When the obligation of pl is proved once the bounds of some parameters are dropped from the definitions, so that these hold for every integer, the failure rests on an application out there. The text names a least set of such parameters and of their bounds; it is empty when there is none")]
     #[effects(alloc, io, nondet)]
     fn outside(sol: &mut solver::Solver, cx: &encode_query::Ctx, pg: &encode_spec::Prog, pl: &encode_query::Plan) -> String {
         let mut owners: Vec<String> = Vec::new();
@@ -946,24 +1013,30 @@ mod prove {
         if !first {
             return String::new();
         }
-        let all: Vec<encode_terms::Pair> = open.clone();
-        for i in 0..all.len()
-            invariant 0 <= i && i <= all.len(),
+        open = least(sol, cx, pg, pl, owners.as_slice(), open.as_slice());
+        let mut sides: Vec<encode_terms::Pair> = Vec::new();
+        for k in 0..cx.parts.len()
+            invariant 0 <= k && k <= cx.parts.len(),
         {
-            let less: Vec<encode_terms::Pair> = but(open.as_slice(), &all[i]);
-            if less.len() > 0 {
-                let still: bool = proves_open(sol, cx, pg, pl, owners.as_slice(), less.as_slice());
-                if still {
-                    open = less.clone();
+            if k < owners.len() {
+                let bs: Vec<encode_terms::Pair> = encode_query::param_bounds(&cx.parts[k]);
+                for b in 0..bs.len()
+                    invariant 0 <= b && b <= bs.len(),
+                {
+                    if drops(open.as_slice(), owners[k].as_str(), bs[b].a.as_str()) && !drops(sides.as_slice(), owners[k].as_str(), bs[b].b.as_str()) {
+                        sides.push(encode_terms::Pair { a: owners[k].clone(), b: bs[b].b.clone() });
+                    }
                 }
             }
         }
+        sides = least(sol, cx, pg, pl, owners.as_slice(), sides.as_slice());
         let mut each: Vec<String> = Vec::new();
         for i in 0..open.len()
             invariant 0 <= i && i <= open.len(),
         {
             let x: String = types::cat5("`", open[i].b.as_str(), ": ", param_type(pg, open[i].a.as_str(), open[i].b.as_str()).as_str(), "`");
-            each.push(types::cat4("`", open[i].a.as_str(), "` applied outside the type of its parameter ", x.as_str()));
+            let why: String = types::cat3(" (not known: ", missing(sides.as_slice(), &open[i]).as_str(), ")");
+            each.push(types::cat5("`", open[i].a.as_str(), "` applied outside the type of its parameter ", x.as_str(), why.as_str()));
         }
         types::cat3("; the failure rests on ", encode_terms::join(each.as_slice(), " and on ").as_str(), ", where its value is unknown: state the bounds of what is passed")
     }
@@ -1023,7 +1096,7 @@ mod prove {
         out
     }
 
-    #[summary("Whether the ground instances prove the obligation of pl with the bounds of the parameters open dropped from the definitions, under the probe's share of the limit (the proves closure of stage0 outside); owners are the spec fns of cx.parts")]
+    #[summary("Whether the ground instances prove the obligation of pl with the bounds of the parameters in open, or the bounds in it, dropped from the definitions, under the probe's share of the limit (the proves closure of stage0 outside); owners are the spec fns of cx.parts")]
     #[effects(alloc, io, nondet)]
     fn proves_open(sol: &mut solver::Solver, cx: &encode_query::Ctx, pg: &encode_spec::Prog, pl: &encode_query::Plan, owners: &[String], open: &[encode_terms::Pair]) -> bool {
         let mut parts: Vec<encode_spec::AxiomParts> = Vec::new();
@@ -1037,7 +1110,7 @@ mod prove {
                 for b in 0..bs.len()
                     invariant 0 <= b && b <= bs.len(),
                 {
-                    if !drops(open, owners[k].as_str(), bs[b].a.as_str()) {
+                    if !drops(open, owners[k].as_str(), bs[b].a.as_str()) && !drops(open, owners[k].as_str(), bs[b].b.as_str()) {
                         kept.push(bs[b].b.clone());
                     }
                 }

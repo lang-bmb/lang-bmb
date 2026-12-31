@@ -12121,8 +12121,8 @@ fn param_bounds(p: &AxiomParts) -> Vec<(String, String)> {
 /// parameter nothing is known of a spec fn. When the obligation `q` is
 /// proved once the bounds of some parameters are dropped from the
 /// definitions, so that these hold for every integer, the failure rests on
-/// an application out there. The text names a least set of such parameters;
-/// it is empty when there is none.
+/// an application out there. The text names a least set of such parameters
+/// and of their bounds; it is empty when there is none.
 fn outside(
     sol: &mut Solver,
     parts: &[AxiomParts],
@@ -12140,12 +12140,14 @@ fn outside(
     };
     // Each definition's function and its bounds.
     let of: Vec<_> = parts.iter().map(|p| (owner(p), param_bounds(p))).collect();
+    // What is open is a parameter, by its name, or a single bound.
     let mut proves = |open: &[(String, String)]| {
         let mut parts = parts.to_vec();
         for (p, (f, bounds)) in parts.iter_mut().zip(&of) {
-            let dropped = |n: &String| open.iter().any(|(g, x)| g == f && x == n);
-            if bounds.iter().any(|(n, _)| dropped(n)) {
-                let kept = bounds.iter().filter(|(n, _)| !dropped(n));
+            let dropped =
+                |(n, b): &(String, String)| open.iter().any(|(g, x)| g == f && (x == n || x == b));
+            if bounds.iter().any(dropped) {
+                let kept = bounds.iter().filter(|b| !dropped(b));
                 p.guard = and(&kept.map(|(_, b)| b.clone()).collect::<Vec<_>>());
             }
         }
@@ -12157,26 +12159,44 @@ fn outside(
             matches!(a, Ok(Answer::Unsat))
         })
     };
-    let mut open: Vec<(String, String)> = Vec::new();
-    for (f, bounds) in &of {
-        for (n, _) in bounds {
-            if !open.contains(&(f.clone(), n.clone())) {
-                open.push((f.clone(), n.clone()));
-            }
+    let put = |to: &mut Vec<(String, String)>, f: &String, x: &String| {
+        let x = (f.clone(), x.clone());
+        if !to.contains(&x) {
+            to.push(x);
         }
+    };
+    let (mut open, mut sides) = (Vec::new(), Vec::new());
+    for (f, bounds) in &of {
+        bounds.iter().for_each(|(n, _)| put(&mut open, f, n));
     }
     if open.is_empty() || !proves(&open) {
         return String::new();
     }
-    for x in open.clone() {
-        let less: Vec<_> = open.iter().filter(|y| **y != x).cloned().collect();
-        if !less.is_empty() && proves(&less) {
-            open = less;
+    let mut least = |mut open: Vec<(String, String)>| {
+        for x in open.clone() {
+            let less: Vec<_> = open.iter().filter(|y| **y != x).cloned().collect();
+            if !less.is_empty() && proves(&less) {
+                open = less;
+            }
         }
+        open
+    };
+    let open = least(open);
+    for (f, bounds) in &of {
+        let within = |(n, _): &&(String, String)| open.contains(&(f.clone(), n.clone()));
+        let bounds = bounds.iter().filter(within);
+        bounds.for_each(|(_, b)| put(&mut sides, f, b));
     }
+    let sides = least(sides);
     let each: Vec<String> = open
         .iter()
         .map(|(f, x)| {
+            let missing: Vec<String> = sides
+                .iter()
+                .filter(|(g, b)| g == f && b.contains(&format!("|{x}!p")))
+                .map(|(_, b)| b[4..b.len() - 1].replace("!p", "").replace('|', ""))
+                .map(|b| format!("`{}`", b.replacen(' ', " <= ", 1)))
+                .collect();
             let named = prog
                 .defs
                 .get(f)
@@ -12186,8 +12206,9 @@ fn outside(
                     Some(crate::check::ty_str(&sig.params[i]))
                 });
             format!(
-                "`{f}` applied outside the type of its parameter `{x}: {}`",
-                named.unwrap_or_default()
+                "`{f}` applied outside the type of its parameter `{x}: {}` (not known: {})",
+                named.unwrap_or_default(),
+                missing.join(", ")
             )
         })
         .collect();

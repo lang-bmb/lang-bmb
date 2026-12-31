@@ -1,5 +1,9 @@
-#[summary("Counterexamples that rest on a spec fn applied outside the types of its parameters, where its value is unknown: the message names the parameter. `near`, `recursive` and `wide` fail for other reasons, or for a recursive one, and get no such note")]
+#[summary("Counterexamples that rest on a spec fn applied outside the types of its parameters, where its value is unknown: the message names the parameter and the bounds that are not known, of a struct the field too (`long_row`). `near`, `recursive` and `wide` fail for other reasons, or for a recursive one, and get no such note")]
 mod out {
+    struct Row { name: Span, value: Span }
+
+    struct Span { from: usize, to: usize }
+
     struct St { a: u32, b: u32 }
 
     spec fn at(b: u8, t: &[u8], o: usize) -> bool {
@@ -41,6 +45,16 @@ mod out {
     spec fn kept(t: &[u8], u: &[u8]) -> bool {
         u.len() <= t.len() && (forall|k: usize| k < u.len() ==> #[trigger] t[k] == u[k])
     }
+
+    spec fn long(x: Row) -> usize {
+        x.value.to - x.value.from
+    }
+
+    #[uses(long)]
+    proof fn long_row(v: &[Row], k: usize)
+        requires k < v.len(), v[k].value.from <= v[k].value.to, v[k].value.to <= 100,
+        ensures long(v[k]) <= v[k].value.to - v[k].value.from,
+    {}
 
     #[uses(under)]
     proof fn near(n: usize)
