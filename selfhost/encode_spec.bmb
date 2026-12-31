@@ -1755,6 +1755,79 @@ mod encode_spec {
         }
     }
 
+    #[summary("The range of every integer in element template v of type e, which is depth arrays deep, however deep it lies: what a lemma may read (stage0 elem_facts)")]
+    #[effects(alloc)]
+    fn elem_facts(v: &encode_terms::Val, e: &ast::TypeKind, pg: &Prog, depth: usize, out: &mut Vec<String>, f: usize) -> ()
+        decreases f,
+    {
+        if f == 0 || depth >= 100000 {
+            return;
+        }
+        match encode_decls::flat_fields(e, &pg.pr.t) {
+            None => {},
+            Some(fs) => { match v { encode_terms::Val::S(st) => {}, encode_terms::Val::A(sa, sl) => {}, encode_terms::Val::Unit => {}, encode_terms::Val::Struct(xs) => { for i in 0..fs.len() invariant 0 <= i && i <= fs.len(), { if i < xs.len() { elem_facts(&xs[i], &fs[i].ty, pg, depth, out, f - 1); } } return; }, encode_terms::Val::Arr(sr, srl) => {}, } },
+        }
+        let mut ty: ast::TypeKind = e.clone();
+        let mut x: String = String::new();
+        let mut n: usize = depth;
+        match v {
+            encode_terms::Val::S(a) => { x = a.clone(); },
+            encode_terms::Val::A(elems, alen) => { x = elems.clone(); ty = encode_decls::elem_ty(e); n = depth + 1; },
+            encode_terms::Val::Unit => { return; },
+            encode_terms::Val::Struct(vs) => { return; },
+            encode_terms::Val::Arr(elem, rlen) => { elem_facts(&**elem, &encode_decls::elem_ty(e), pg, depth + 1, out, f - 1); return; },
+        }
+        let mut vars: String = String::new();
+        for i in 0..n
+            invariant 0 <= i && i <= n,
+        {
+            let k: String = encode_terms::dec(i as u64);
+            x = types::cat5("(select ", x.as_str(), " k", k.as_str(), ")");
+            vars.push_str(types::cat3("(k", k.as_str(), " Int)").as_str());
+        }
+        if open_enum(&ty, pg, 100000) {
+            return;
+        }
+        let xf: Vec<String> = type_facts(&encode_terms::Val::S(x.clone()), &ty, true, pg, f - 1);
+        if xf.len() > 0 {
+            let mut s: String = types::cat5("(forall (", vars.as_str(), ") (! ", encode_terms::and(xf.as_slice()).as_str(), " :pattern (");
+            s.push_str(x.as_str());
+            s.push_str(")))");
+            out.push(s);
+        }
+    }
+
+    #[summary("The facts of a typed enum value c of type t (stage0 type_facts, ADR-0208): for each variant, that being it gives the ranges of what it holds. Nothing for a recursive type, where one level would ask for the next")]
+    #[effects(alloc)]
+    fn enum_facts(c: &str, t: &ast::TypeKind, vs: &[types::VariantSig], pg: &Prog, out: &mut Vec<String>, f: usize) -> ()
+        decreases f,
+    {
+        if f == 0 || encode_decls::holds_itself(t, &pg.pr.t) {
+            return;
+        }
+        for i in 0..vs.len()
+            invariant 0 <= i && i <= vs.len(),
+        {
+            let pl: Payload = payload(pg, t, vs[i].name.as_str(), c);
+            let mut fs: Vec<String> = pl.facts.clone();
+            for j in 0..vs[i].tys.len()
+                invariant 0 <= j && j <= vs[i].tys.len(),
+            {
+                if j < pl.vals.len() {
+                    let inner: Vec<String> = type_facts(&pl.vals[j], &vs[i].tys[j], true, pg, f - 1);
+                    for k in 0..inner.len()
+                        invariant 0 <= k && k <= inner.len(),
+                    {
+                        fs.push(inner[k].clone());
+                    }
+                }
+            }
+            if fs.len() > 0 {
+                out.push(types::cat7("(=> ((_ is ", encode_decls::ctor(t, vs[i].name.as_str()).as_str(), ") ", c, ") ", encode_terms::and(fs.as_slice()).as_str(), ")"));
+            }
+        }
+    }
+
     #[summary("`-x` on f64 (stage0 f64_neg): a literal's negation is the literal of the negated value (`-0.0` is negative zero, as in Rust)")]
     #[effects(alloc)]
     fn f64_neg(x: &ast::Expr, v: &str) -> String {
@@ -2216,6 +2289,29 @@ mod encode_spec {
             ast::BinOp::Shl => 14,
             ast::BinOp::Shr => 14,
         }
+    }
+
+    #[summary("Whether an element of type t holds an enum whose payload has an array (stage0 open_enum): what that payload holds is not asked of a call, so it is not known of an element")]
+    #[effects(alloc)]
+    fn open_enum(t: &ast::TypeKind, pg: &Prog, f: usize) -> bool
+        decreases f,
+    {
+        if f == 0 || encode_decls::holds_itself(t, &pg.pr.t) {
+            return false;
+        }
+        if encode_decls::is_array(t) {
+            return open_enum(&encode_decls::elem_ty(t), pg, f - 1);
+        }
+        let vt: ast::TypeKind = lowered::value_ty(t);
+        match encode_decls::variants(&vt, &pg.pr.t) {
+            None => {},
+            Some(vs) => { return encode_decls::has_array(&vt, &pg.pr.t); },
+        }
+        match encode_decls::flat_fields(&vt, &pg.pr.t) {
+            None => {},
+            Some(fs) => { for i in 0..fs.len() invariant 0 <= i && i <= fs.len(), { if open_enum(&fs[i].ty, pg, f - 1) { return true; } } },
+        }
+        false
     }
 
     #[summary("The types of the parameters of the program's functions by the parameter's name (stage0 Prog::param_roots): a bound leaf `x!p.f` is a leaf of one of them. An instance's signature is taken both as written and with its type arguments: more candidates only widen what is read. A name with a parameter of a function whose signature is not known is not known")]
@@ -2937,7 +3033,7 @@ mod encode_spec {
         true
     }
 
-    #[summary("What a proof fn assumes of a parameter value v of type t, and what a call proves of the argument (stage0 Enc::type_facts, E0819, ADR-0062 §2): the facts fresh_val states of a fresh value (the range of every integer leaf, the length bounds, every element's range in an integer array) except an enum value's payload ranges, which are one level deep")]
+    #[summary("What a proof fn assumes of a parameter value v of type t, and what a call proves of the argument (stage0 Enc::type_facts, E0819, ADR-0062 §2): the facts fresh_val states of a fresh value (the range of every integer leaf, the length bounds, every element's range in an integer array); with elems, also what every element and an enum value's payload hold (ADR-0204, ADR-0208)")]
     #[effects(alloc)]
     fn type_facts(v: &encode_terms::Val, t: &ast::TypeKind, elems: bool, pg: &Prog, f: usize) -> Vec<String>
         decreases f,
@@ -2959,11 +3055,11 @@ mod encode_spec {
         }
         let e: ast::TypeKind = encode_decls::elem_ty(t);
         match v {
-            encode_terms::Val::S(c) => { match encode_terms::range(t, c.as_str()) { None => {}, Some(sr) => out.push(sr), } },
-            encode_terms::Val::A(aes, al) => { if arr { match encode_terms::range(&e, types::cat3("(select ", aes.as_str(), " k)").as_str()) { None => {}, Some(r) => out.push(types::cat5("(forall ((k Int)) (! ", r.as_str(), " :pattern ((select ", aes.as_str(), " k))))")), } if !encode_terms::fixed_len(al.as_str()) { out.push(types::cat7("(and (<= 0 ", al.as_str(), ") (<= ", al.as_str(), " ", encode_terms::len_max(&e).as_str(), "))")); } } },
+            encode_terms::Val::S(c) => { if elems { match lowered::enum_variants(t, &pg.pr.t) { None => {}, Some(evs) => { enum_facts(c.as_str(), t, evs.as_slice(), pg, &mut out, f - 1); return out; }, } } match encode_terms::range(t, c.as_str()) { None => {}, Some(sr) => out.push(sr), } },
+            encode_terms::Val::A(aes, al) => { if arr { let x: String = types::cat3("(select ", aes.as_str(), " k)"); let mut xs: Vec<String> = Vec::new(); if elems && !open_enum(&e, pg, 100000) { xs = type_facts(&encode_terms::Val::S(x), &e, true, pg, f - 1); } else { match encode_terms::range(&e, x.as_str()) { None => {}, Some(r) => xs.push(r), } } if xs.len() > 0 { out.push(types::cat5("(forall ((k Int)) (! ", encode_terms::and(xs.as_slice()).as_str(), " :pattern ((select ", aes.as_str(), " k))))")); } if !encode_terms::fixed_len(al.as_str()) { out.push(types::cat7("(and (<= 0 ", al.as_str(), ") (<= ", al.as_str(), " ", encode_terms::len_max(&e).as_str(), "))")); } } },
             encode_terms::Val::Unit => {},
             encode_terms::Val::Struct(tv_struct0) => {},
-            encode_terms::Val::Arr(elem, tl) => { if arr { encode_terms::inner_len_facts(&**elem, &e, &pg.pr.t, &mut out, 100000); if elems { encode_terms::elem_facts(&**elem, &e, &pg.pr.t, 1, &mut out, 100000); } if !encode_terms::fixed_len(tl.as_str()) { out.push(types::cat7("(and (<= 0 ", tl.as_str(), ") (<= ", tl.as_str(), " ", encode_terms::len_max(&e).as_str(), "))")); } } },
+            encode_terms::Val::Arr(elem, tl) => { if arr { encode_terms::inner_len_facts(&**elem, &e, &pg.pr.t, &mut out, 100000); if elems { elem_facts(&**elem, &e, pg, 1, &mut out, f - 1); } if !encode_terms::fixed_len(tl.as_str()) { out.push(types::cat7("(and (<= 0 ", tl.as_str(), ") (<= ", tl.as_str(), " ", encode_terms::len_max(&e).as_str(), "))")); } } },
         }
         out
     }

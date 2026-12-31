@@ -589,42 +589,6 @@ mod encode_terms {
         default_val(e, tb, f - 1)
     }
 
-    #[summary("The range of every integer in element template v of type e, which is depth arrays deep, however deep it lies: what a lemma may read (stage0 elem_facts)")]
-    #[effects(alloc)]
-    fn elem_facts(v: &Val, e: &ast::TypeKind, tb: &lowered::Tables, depth: usize, out: &mut Vec<String>, f: usize) -> ()
-        decreases f,
-    {
-        if f == 0 || depth >= 100000 {
-            return;
-        }
-        match encode_decls::flat_fields(e, tb) {
-            None => {},
-            Some(fs) => { match v { Val::S(st) => {}, Val::A(sa, sl) => {}, Val::Unit => {}, Val::Struct(xs) => { for i in 0..fs.len() invariant 0 <= i && i <= fs.len(), { if i < xs.len() { elem_facts(&xs[i], &fs[i].ty, tb, depth, out, f - 1); } } return; }, Val::Arr(sr, srl) => {}, } },
-        }
-        let mut ty: ast::TypeKind = e.clone();
-        let mut x: String = String::new();
-        let mut n: usize = depth;
-        match v {
-            Val::S(a) => { x = a.clone(); },
-            Val::A(elems, alen) => { x = elems.clone(); ty = encode_decls::elem_ty(e); n = depth + 1; },
-            Val::Unit => { return; },
-            Val::Struct(vs) => { return; },
-            Val::Arr(elem, rlen) => { elem_facts(&**elem, &encode_decls::elem_ty(e), tb, depth + 1, out, f - 1); return; },
-        }
-        let mut vars: String = String::new();
-        for i in 0..n
-            invariant 0 <= i && i <= n,
-        {
-            let k: String = dec(i as u64);
-            x = types::cat5("(select ", x.as_str(), " k", k.as_str(), ")");
-            vars.push_str(types::cat3("(k", k.as_str(), " Int)").as_str());
-        }
-        match range(&ty, x.as_str()) {
-            None => {},
-            Some(r) => { let mut s: String = types::cat5("(forall (", vars.as_str(), ") (! ", r.as_str(), " :pattern ("); s.push_str(x.as_str()); s.push_str(")))"); out.push(s); },
-        }
-    }
-
     #[summary("The element template of type e whose leaf arrays are terms from position pos on (stage0 elem_template, the inverse of flatten_elem)")]
     #[effects(alloc)]
     fn elem_template(e: &ast::TypeKind, tb: &lowered::Tables, terms: &[String], pos: &mut usize, f: usize) -> Val

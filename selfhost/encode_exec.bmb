@@ -499,7 +499,7 @@ mod encode_exec {
                     invariant 0 <= i && i <= args.len(),
                 {
                     if i < argv.len() && i < param_tys.len() {
-                        let mut own: bool = typed_place(&args[i], &self.coded, &self.typed, 100000);
+                        let mut own: bool = typed_place(&args[i], &self.coded, &self.typed, 100000) && (coded_place(&args[i], &self.coded, 100000) || !has_index(&args[i], 100000) || !encode_spec::open_enum(&param_tys[i], pg, 100000));
                         if own {
                             let at: ast::TypeKind = self.place_ty(&args[i], pg, 100000);
                             if encode_decls::is_array(&param_tys[i]) {
@@ -1199,7 +1199,7 @@ mod encode_exec {
             } else {
                 None
             };
-            self.match_arms(sv.as_str(), &st, x.arms.as_slice(), 0, &t, &back, true, pg, f - 1)
+            self.match_arms(sv.as_str(), &st, x.arms.as_slice(), 0, &t, &back, true, false, pg, f - 1)
         }
 
         #[summary("A built-in method call in code (the Method arms of stage0 Enc::eval): T::try_from(x).unwrap() with its range obligation (E0815) and .ok() as an Option (ADR-0028); len; the views of a Vec and of text, and clone; push_str and push on text (text_change); push, pop and truncate on a Vec (vec_change); copy_within; is_char_boundary and len_utf8; the methods of f64; the bit methods through a named bit-vector; the bytes of an integer; the arithmetic methods (a checked one is an Option, with its lemmas)")]
@@ -1624,7 +1624,7 @@ mod encode_exec {
                 ast::ExprKind::Path(gxe_path0) => {},
                 ast::ExprKind::Deref(gxe_deref0) => {},
                 ast::ExprKind::Field(gxe_field0, gxe_field1) => {},
-                ast::ExprKind::Match(mx) => { let menv: table::Table<encode_terms::Val> = self.vars.clone(); let mwas: table::Table<encode_terms::Val> = self.was.clone(); let sv: String = encode_terms::scalar_of(&self.enc.spec_expr(&*mx.scrut, &menv, &mwas, pg, 100000)); let st: ast::TypeKind = lowered::value_ty(&self.enc.ty(&*mx.scrut, pg)); let back: Option<ast::Expr> = None; let coded: bool = coded_place(&*mx.scrut, &self.coded, 100000); self.match_arms(sv.as_str(), &st, mx.arms.as_slice(), 0, &unit, &back, coded, pg, f - 1); },
+                ast::ExprKind::Match(mx) => { let menv: table::Table<encode_terms::Val> = self.vars.clone(); let mwas: table::Table<encode_terms::Val> = self.was.clone(); let sv: String = encode_terms::scalar_of(&self.enc.spec_expr(&*mx.scrut, &menv, &mwas, pg, 100000)); let st: ast::TypeKind = lowered::value_ty(&self.enc.ty(&*mx.scrut, pg)); let back: Option<ast::Expr> = None; let coded: bool = coded_place(&*mx.scrut, &self.coded, 100000); let typed: bool = coded_place(&*mx.scrut, &self.typed, 100000) && !encode_decls::holds_itself(&st, &pg.pr.t) && (!has_index(&*mx.scrut, 100000) || !encode_spec::open_enum(&st, pg, 100000)); self.match_arms(sv.as_str(), &st, mx.arms.as_slice(), 0, &unit, &back, coded, typed, pg, f - 1); },
                 ast::ExprKind::Return(gxe_return0) => {},
                 ast::ExprKind::Try(gxe_try0) => {},
                 ast::ExprKind::Loop(gxe_loop0) => {},
@@ -2012,7 +2012,7 @@ mod encode_exec {
 
         #[summary("Arms i.. of an executable `match` on sv of type st (stage0 Enc::match_arms): each arm runs under its tester, the last one under the others' negations (arms are exhaustive), with its bindings and their range facts")]
         #[effects(alloc)]
-        fn match_arms(self: &mut Exec, sv: &str, st: &ast::TypeKind, arms: &[ast::Arm], i: usize, t: &ast::TypeKind, back: &Option<ast::Expr>, coded: bool, pg: &encode_spec::Prog, f: usize) -> encode_terms::Val
+        fn match_arms(self: &mut Exec, sv: &str, st: &ast::TypeKind, arms: &[ast::Arm], i: usize, t: &ast::TypeKind, back: &Option<ast::Expr>, coded: bool, typed: bool, pg: &encode_spec::Prog, f: usize) -> encode_terms::Val
             decreases f,
         {
             if f == 0 {
@@ -2023,12 +2023,12 @@ mod encode_exec {
             }
             let v: String = last_name(arms[i].pat.path.as_slice());
             if i + 1 == arms.len() {
-                return self.run_arm(sv, st, &arms[i], v.as_str(), back, coded, pg, f - 1);
+                return self.run_arm(sv, st, &arms[i], v.as_str(), back, coded, typed, pg, f - 1);
             }
             let b: Branch = self.branch_start(types::cat5("((_ is ", encode_decls::ctor(st, v.as_str()).as_str(), ") ", sv, ")").as_str());
-            let tv: encode_terms::Val = self.run_arm(sv, st, &arms[i], v.as_str(), back, coded, pg, f - 1);
+            let tv: encode_terms::Val = self.run_arm(sv, st, &arms[i], v.as_str(), back, coded, typed, pg, f - 1);
             let first: Side = self.branch_else(&b);
-            let ev: encode_terms::Val = self.match_arms(sv, st, arms, i + 1, t, back, coded, pg, f - 1);
+            let ev: encode_terms::Val = self.match_arms(sv, st, arms, i + 1, t, back, coded, typed, pg, f - 1);
             self.branch_join(&b, &first, tv, ev, t, pg)
         }
 
@@ -2505,14 +2505,14 @@ mod encode_exec {
 
         #[summary("One arm of an executable `match` on sv of type st, read as variant v (the run closure of stage0 Enc::match_arms): the payload's range facts hold, the bindings are locals, the body runs; for a match on &mut the arm is entered in backs, and its bindings as they are at the end are written back to the scrutinee's place back (write_backs)")]
         #[effects(alloc)]
-        fn run_arm(self: &mut Exec, sv: &str, st: &ast::TypeKind, arm: &ast::Arm, v: &str, back: &Option<ast::Expr>, coded: bool, pg: &encode_spec::Prog, f: usize) -> encode_terms::Val
+        fn run_arm(self: &mut Exec, sv: &str, st: &ast::TypeKind, arm: &ast::Arm, v: &str, back: &Option<ast::Expr>, coded: bool, typed: bool, pg: &encode_spec::Prog, f: usize) -> encode_terms::Val
             decreases f,
         {
             if f == 0 {
                 return encode_terms::Val::Unit;
             }
             let pl: encode_spec::Payload = encode_spec::payload(pg, st, v, sv);
-            if coded {
+            if coded || typed {
                 extend(&mut self.enc.pc, pl.facts.as_slice());
             }
             for k in 0..arm.pat.binds.len()
@@ -2521,7 +2521,7 @@ mod encode_exec {
                 if k < pl.vals.len() {
                     match &arm.pat.binds[k] {
                         None => {},
-                        Some(id) => { self.coded.insert(id.name.as_str(), coded); self.bind_var(id.name.as_str(), pl.vals[k].clone()); },
+                        Some(id) => { self.coded.insert(id.name.as_str(), coded); self.typed.insert(id.name.as_str(), typed && !coded); self.bind_var(id.name.as_str(), pl.vals[k].clone()); },
                     }
                 }
             }
@@ -2574,7 +2574,7 @@ mod encode_exec {
                 return;
             }
             match s {
-                ast::Stmt::Let(sl) => { if self.ghost { let genv: table::Table<encode_terms::Val> = self.vars.clone(); let gwas: table::Table<encode_terms::Val> = self.was.clone(); let gv: encode_terms::Val = self.enc.spec_expr(&sl.init, &genv, &gwas, pg, 100000); self.coded.insert(sl.name.name.as_str(), false); self.bind_var(sl.name.name.as_str(), gv); } else { let v: encode_terms::Val = self.eval(&sl.init, pg, f - 1); self.bind_var(sl.name.name.as_str(), v); } },
+                ast::Stmt::Let(sl) => { if self.ghost { let genv: table::Table<encode_terms::Val> = self.vars.clone(); let gwas: table::Table<encode_terms::Val> = self.was.clone(); let gv: encode_terms::Val = self.enc.spec_expr(&sl.init, &genv, &gwas, pg, 100000); self.coded.insert(sl.name.name.as_str(), false); self.typed.insert(sl.name.name.as_str(), false); self.bind_var(sl.name.name.as_str(), gv); } else { let v: encode_terms::Val = self.eval(&sl.init, pg, f - 1); self.bind_var(sl.name.name.as_str(), v); } },
                 ast::Stmt::Assign(sa) => { let av: encode_terms::Val = self.eval(&sa.value, pg, f - 1); self.write_place(&sa.target, &av, true, pg, f - 1); },
                 ast::Stmt::While(w) => { let wc: Option<ast::Expr> = Some(w.cond.clone()); let ws: Option<ForStep> = None; self.loop_core(&w.label, &wc, w.invariants.as_slice(), &w.measure, &w.body, &ws, w.span, pg, f - 1); },
                 ast::Stmt::For(fo) => self.stmt_for(fo, pg, f - 1),
@@ -3595,6 +3595,53 @@ mod encode_exec {
             ast::TypeKind::Param(grt_param0) => false,
             ast::TypeKind::Never => false,
             ast::TypeKind::Error => false,
+        }
+    }
+
+    #[summary("Whether the place e is an element, or a part of one (stage0 has_index)")]
+    #[effects(pure)]
+    fn has_index(e: &ast::Expr, f: usize) -> bool
+        decreases f,
+    {
+        if f == 0 {
+            return false;
+        }
+        match &e.kind {
+            ast::ExprKind::Int(hi_int0, hi_int1) => false,
+            ast::ExprKind::Float(hi_float0) => false,
+            ast::ExprKind::ByteLit(hi_bytelit0) => false,
+            ast::ExprKind::ByteStr(hi_bytestr0) => false,
+            ast::ExprKind::StrLit(hi_strlit0) => false,
+            ast::ExprKind::CharLit(hi_charlit0) => false,
+            ast::ExprKind::Bool(hi_bool0) => false,
+            ast::ExprKind::Unit => false,
+            ast::ExprKind::Var(hi_var0) => false,
+            ast::ExprKind::Call(hi_call0) => false,
+            ast::ExprKind::Method(m) => has_index(&*m.recv, f - 1),
+            ast::ExprKind::Index(ib, ii) => true,
+            ast::ExprKind::Unary(hi_unary0, hi_unary1) => false,
+            ast::ExprKind::Binary(hi_binary0, hi_binary1, hi_binary2) => false,
+            ast::ExprKind::Ref(rm, rx) => has_index(&**rx, f - 1),
+            ast::ExprKind::If(hi_if0) => false,
+            ast::ExprKind::Block(hi_block0) => false,
+            ast::ExprKind::Array(hi_array0) => false,
+            ast::ExprKind::Repeat(hi_repeat0) => false,
+            ast::ExprKind::Old(ox) => has_index(&**ox, f - 1),
+            ast::ExprKind::Quant(hi_quant0) => false,
+            ast::ExprKind::Trigger(hi_trigger0) => false,
+            ast::ExprKind::Closure(hi_closure0) => false,
+            ast::ExprKind::StructLit(hi_structlit0) => false,
+            ast::ExprKind::Path(hi_path0) => false,
+            ast::ExprKind::Deref(dx) => has_index(&**dx, f - 1),
+            ast::ExprKind::Field(fb, fname) => has_index(&**fb, f - 1),
+            ast::ExprKind::Match(hi_match0) => false,
+            ast::ExprKind::Return(hi_return0) => false,
+            ast::ExprKind::Try(hi_try0) => false,
+            ast::ExprKind::Loop(hi_loop0) => false,
+            ast::ExprKind::Break(hi_break0) => false,
+            ast::ExprKind::Continue(hi_continue0) => false,
+            ast::ExprKind::Range(hi_range0) => false,
+            ast::ExprKind::Error => false,
         }
     }
 

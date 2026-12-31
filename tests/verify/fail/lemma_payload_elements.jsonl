@@ -1,0 +1,27 @@
+{"code":"E0819","severity":"error","message":"argument `&a` of `lpe::deep` may be outside `&[lpe::G]` in `lpe::bad_deep`; counterexample: x = 0","file":"fail/lemma_payload_elements.bmb","line":37,"col":14,"end_line":37,"end_col":16}
+{"code":"E0819","severity":"error","message":"argument `&a` of `lpe::hold` may be outside `&[lpe::H]` in `lpe::bad_hold`; counterexample: x = 0","file":"fail/lemma_payload_elements.bmb","line":44,"col":14,"end_line":44,"end_col":16}
+{"code":"E0819","severity":"error","message":"argument `&a` of `lpe::listed` may be outside `&[lpe::M]` in `lpe::bad_listed`; counterexample: x = 0","file":"fail/lemma_payload_elements.bmb","line":51,"col":16,"end_line":51,"end_col":18}
+{"code":"E0819","severity":"error","message":"argument `&a` of `lpe::nest` may be outside `&[lpe::N]` in `lpe::bad_nest`; counterexample: x = 0","file":"fail/lemma_payload_elements.bmb","line":58,"col":14,"end_line":58,"end_col":16}
+{"code":"E0819","severity":"error","message":"argument `&a` of `lpe::whole` may be outside `&[lpe::N]` in `lpe::bad_whole`; counterexample: x = 0","file":"fail/lemma_payload_elements.bmb","line":65,"col":15,"end_line":65,"end_col":17}
+{"code":"E0819","severity":"error","message":"argument `&a[0]` of `lpe::one` may be outside `&lpe::O` in `lpe::code`; counterexample: v = [] (len 0), x = 0","file":"fail/lemma_payload_elements.bmb","line":74,"col":17,"end_line":74,"end_col":22}
+{"code":"E0819","severity":"error","message":"argument `&v[0].t` of `lpe::arr_one` may be outside `&lpe::F` in `lpe::open`; counterexample: v = [J { t: F::X([]) }] (len 1), x = 38","file":"fail/lemma_payload_elements.bmb","line":150,"col":17,"end_line":150,"end_col":24}
+{"code":"E0819","severity":"error","message":"argument `l.as_slice()` of `lpe::first` may be outside `&[lpe::O]` in `lpe::open_match`; counterexample: v = [F::X([])] (len 1), x = 38","file":"fail/lemma_payload_elements.bmb","line":158,"col":30,"end_line":158,"end_col":42}
+{"def":"lpe::arr_one","status":"verified","obligations":2,"failed":0,"rlimit":920,"rlimit_max":570}
+{"def":"lpe::bad_deep","status":"failed","obligations":4,"failed":1,"rlimit":29275,"rlimit_max":27806}
+{"def":"lpe::bad_hold","status":"failed","obligations":4,"failed":1,"rlimit":28974,"rlimit_max":27760}
+{"def":"lpe::bad_listed","status":"failed","obligations":4,"failed":1,"rlimit":2516,"rlimit_max":1060}
+{"def":"lpe::bad_nest","status":"failed","obligations":4,"failed":1,"rlimit":28492,"rlimit_max":27722}
+{"def":"lpe::bad_whole","status":"failed","obligations":4,"failed":1,"rlimit":28492,"rlimit_max":27722}
+{"def":"lpe::code","status":"failed","obligations":3,"failed":1,"rlimit":28144,"rlimit_max":27700}
+{"def":"lpe::deep","status":"verified","obligations":2,"failed":0,"rlimit":406,"rlimit_max":246}
+{"def":"lpe::first","status":"verified","obligations":2,"failed":0,"rlimit":728,"rlimit_max":379}
+{"def":"lpe::hold","status":"verified","obligations":2,"failed":0,"rlimit":422,"rlimit_max":254}
+{"def":"lpe::listed","status":"verified","obligations":2,"failed":0,"rlimit":418,"rlimit_max":252}
+{"def":"lpe::natural","status":"verified","obligations":1,"failed":0,"rlimit":412,"rlimit_max":412}
+{"def":"lpe::nest","status":"verified","obligations":2,"failed":0,"rlimit":422,"rlimit_max":254}
+{"def":"lpe::nest_one","status":"verified","obligations":2,"failed":0,"rlimit":787,"rlimit_max":471}
+{"def":"lpe::one","status":"verified","obligations":1,"failed":0,"rlimit":850,"rlimit_max":850}
+{"def":"lpe::open","status":"failed","obligations":3,"failed":1,"rlimit":3433,"rlimit_max":2192}
+{"def":"lpe::open_match","status":"failed","obligations":3,"failed":1,"rlimit":3371,"rlimit_max":2193}
+{"def":"lpe::str_one","status":"verified","obligations":1,"failed":0,"rlimit":850,"rlimit_max":850}
+{"def":"lpe::whole","status":"verified","obligations":3,"failed":0,"rlimit":586,"rlimit_max":259}

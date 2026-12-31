@@ -497,6 +497,9 @@ tests/verify/fail/inline_contracts.bmb
 tests/verify/fail/int_consts.bmb
 tests/verify/fail/invariants.bmb
 tests/verify/fail/lemma_elements.bmb
+tests/verify/fail/lemma_payload_elements.bmb
+tests/verify/fail/lemma_payload_parts.bmb
+tests/verify/fail/lemma_payloads.bmb
 tests/verify/fail/loop_exits.bmb
 tests/verify/fail/loops.bmb
 tests/verify/fail/mem_moves.bmb
@@ -575,6 +578,7 @@ tests/verify/pass/key_recursion.bmb
 tests/verify/pass/key_triggers.bmb
 tests/verify/pass/key_valid_elements.bmb
 tests/verify/pass/lemma_elements.bmb
+tests/verify/pass/lemma_payloads.bmb
 tests/verify/pass/loop_exits.bmb
 tests/verify/pass/loops.bmb
 tests/verify/pass/mem_moves.bmb

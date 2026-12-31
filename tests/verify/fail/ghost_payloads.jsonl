@@ -2,12 +2,13 @@
 {"code":"E0819","severity":"error","message":"argument `*y` of `gpf::natural` may be outside `u32` in `gpf::built`; counterexample: x = 0","file":"fail/ghost_payloads.bmb","line":21,"col":32,"end_line":21,"end_col":34}
 {"code":"E0819","severity":"error","message":"argument `z` of `gpf::natural` may be outside `u32` in `gpf::by_spec`; counterexample: x = 0","file":"fail/ghost_payloads.bmb","line":30,"col":32,"end_line":30,"end_col":33}
 {"code":"E0819","severity":"error","message":"argument `*y` of `gpf::natural` may be outside `u32` in `gpf::element`; counterexample: a = [O::A(-1)] (len 1), x = 0","file":"fail/ghost_payloads.bmb","line":40,"col":32,"end_line":40,"end_col":34}
-{"code":"E0819","severity":"error","message":"argument `z` of `gpf::natural` may be outside `u32` in `gpf::reused`; counterexample: w = W::N, x = 0","file":"fail/ghost_payloads.bmb","line":69,"col":40,"end_line":69,"end_col":41}
-{"code":"E0819","severity":"error","message":"argument `*y` of `gpf::natural` may be outside `u32` in `gpf::through`; counterexample: a = O::A(-1), x = 0","file":"fail/ghost_payloads.bmb","line":82,"col":32,"end_line":82,"end_col":34}
+{"code":"E0819","severity":"error","message":"argument `&a` of `gpf::through` may be outside `&gpf::O` in `gpf::handed`; counterexample: x = 0","file":"fail/ghost_payloads.bmb","line":49,"col":17,"end_line":49,"end_col":19}
+{"code":"E0819","severity":"error","message":"argument `z` of `gpf::natural` may be outside `u32` in `gpf::reused`; counterexample: w = W::N, x = 0","file":"fail/ghost_payloads.bmb","line":76,"col":40,"end_line":76,"end_col":41}
 {"def":"gpf::bits","status":"failed","obligations":2,"failed":1,"rlimit":916,"rlimit_max":855}
 {"def":"gpf::built","status":"failed","obligations":2,"failed":1,"rlimit":27921,"rlimit_max":27681}
 {"def":"gpf::by_spec","status":"failed","obligations":2,"failed":1,"rlimit":950,"rlimit_max":508}
 {"def":"gpf::element","status":"failed","obligations":2,"failed":1,"rlimit":2603,"rlimit_max":1769}
+{"def":"gpf::handed","status":"failed","obligations":3,"failed":1,"rlimit":28108,"rlimit_max":27688}
 {"def":"gpf::natural","status":"verified","obligations":1,"failed":0,"rlimit":412,"rlimit_max":412}
 {"def":"gpf::reused","status":"failed","obligations":2,"failed":1,"rlimit":781,"rlimit_max":566}
-{"def":"gpf::through","status":"failed","obligations":2,"failed":1,"rlimit":1368,"rlimit_max":850}
+{"def":"gpf::through","status":"verified","obligations":1,"failed":0,"rlimit":850,"rlimit_max":850}

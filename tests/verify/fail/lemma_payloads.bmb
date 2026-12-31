@@ -1,0 +1,210 @@
+#[summary("A value built in a proof can hold a payload outside its type: passing it to a lemma that matches on it is refused, and nothing is known of what a recursive type holds (ADR-0208)")]
+mod lpf {
+    struct H { o: O, k: u32 }
+
+    enum I { J(i64), K }
+
+    enum L { End, Cons(u32, Box<L>) }
+
+    enum N { W(O), Z }
+
+    enum O { A(u32), B }
+
+    struct P { n: u32 }
+
+    enum S { Q(P), R }
+
+    enum T { M(Vec<O>), U }
+
+    enum V { X(Vec<u32>), Y }
+
+    proof fn bad_again(a: &O, x: u32)
+        ensures low(x - 1),
+    {
+        match a {
+            O::A(y) => natural(*y),
+            O::B => {},
+        }
+        let b: O = O::A(x - 1);
+        match &b {
+            O::A(y) => natural(*y),
+            O::B => {},
+        }
+    }
+
+    proof fn bad_built(x: u32)
+        ensures low(x - 1),
+    {
+        let a: O = O::A(x - 1);
+        thru(&a, x);
+    }
+
+    proof fn bad_field(x: u32)
+        ensures low(x - 1),
+    {
+        let h: H = H { o: O::A(x - 1), k: 0 };
+        thru_field(&h, x);
+    }
+
+    proof fn bad_inner(x: u32)
+        ensures low(x - 1),
+    {
+        let a: O = O::A(x - 1);
+        match &a {
+            O::A(y) => thru_opt(Some(*y), x),
+            O::B => {},
+        }
+    }
+
+    proof fn bad_let(a: &O, x: u32)
+        ensures low(x - 1),
+    {
+        match a {
+            O::A(y) => { let z: u32 = *y - *y + x - 1; natural(z); },
+            O::B => natural(x - 1),
+        }
+    }
+
+    proof fn bad_nest(x: u32)
+        ensures low(x - 1),
+    {
+        let a: N = N::W(O::A(x - 1));
+        thru_nest(&a, x);
+    }
+
+    proof fn bad_opt(x: u32)
+        ensures low(x - 1),
+    {
+        thru_opt(Some(x - 1), x);
+    }
+
+    proof fn bad_spec(x: u32)
+        ensures low(x - 1),
+    {
+        let a: O = made(x);
+        thru(&a, x);
+    }
+
+    proof fn bad_struct(x: u32)
+        ensures low(x - 1),
+    {
+        let a: S = S::Q(P { n: x - 1 });
+        thru_struct(&a, x);
+    }
+
+    proof fn bad_two(x: u32)
+        ensures low(x - 1),
+    {
+        let a: O = O::A(x - 1);
+        thru_two(&a, x);
+    }
+
+    proof fn bad_type(a: &I, x: u32)
+        requires *a == I::J(x - 1),
+        ensures low(x - 1),
+    {
+        match a {
+            I::J(y) => natural(*y),
+            I::K => {},
+        }
+    }
+
+    spec fn low(x: i64) -> bool {
+        x >= 0
+    }
+
+    spec fn made(x: u32) -> O {
+        O::A(x - 1)
+    }
+
+    proof fn natural(x: u32)
+        ensures low(x),
+    {}
+
+    proof fn rec(l: &L, x: u32)
+        requires match l { L::End => false, L::Cons(h, t) => *h == x - 1, },
+        ensures low(x - 1),
+    {
+        match l {
+            L::End => {},
+            L::Cons(h, t) => natural(*h),
+        }
+    }
+
+    proof fn thru(a: &O, x: u32)
+        requires *a == O::A(x - 1),
+        ensures low(x - 1),
+    {
+        match a {
+            O::A(y) => natural(*y),
+            O::B => {},
+        }
+    }
+
+    proof fn thru_deep(v: &[O], x: u32)
+        requires v.len() == 1, v[0] == O::A(x - 1),
+        ensures low(x - 1),
+    {
+        match &v[0] {
+            O::A(y) => natural(*y),
+            O::B => {},
+        }
+    }
+
+    proof fn thru_field(h: &H, x: u32)
+        requires h.o == O::A(x - 1),
+        ensures low(x - 1),
+    {
+        match &h.o {
+            O::A(y) => natural(*y),
+            O::B => {},
+        }
+    }
+
+    proof fn thru_nest(a: &N, x: u32)
+        requires *a == N::W(O::A(x - 1)),
+        ensures low(x - 1),
+    {
+        match a {
+            N::W(o) => match o { O::A(y) => natural(*y), O::B => {}, },
+            N::Z => {},
+        }
+    }
+
+    proof fn thru_opt(a: Option<u32>, x: u32)
+        requires a == Some(x - 1),
+        ensures low(x - 1),
+    {
+        match a {
+            None => {},
+            Some(y) => natural(y),
+        }
+    }
+
+    proof fn thru_struct(a: &S, x: u32)
+        requires *a == S::Q(P { n: x - 1 }),
+        ensures low(x - 1),
+    {
+        match a {
+            S::Q(p) => natural(p.n),
+            S::R => {},
+        }
+    }
+
+    proof fn thru_two(a: &O, x: u32)
+        requires *a == O::A(x - 1),
+        ensures low(x - 1),
+    {
+        thru(a, x);
+    }
+
+    proof fn thru_vec(a: &T, x: u32)
+        requires match a { T::M(v) => v.len() == 1 && v[0] == O::A(x - 1), T::U => false, },
+        ensures low(x - 1),
+    {
+        match a {
+            T::M(v) => match &v[0] { O::A(y) => natural(*y), O::B => {}, },
+            T::U => {},
+        }
+    }
+}

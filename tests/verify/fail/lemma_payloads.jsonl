@@ -1,0 +1,36 @@
+{"code":"E0819","severity":"error","message":"argument `*y` of `lpf::natural` may be outside `u32` in `lpf::bad_again`; counterexample: a = O::B, x = 0","file":"fail/lemma_payloads.bmb","line":30,"col":32,"end_line":30,"end_col":34}
+{"code":"E0819","severity":"error","message":"argument `&a` of `lpf::thru` may be outside `&lpf::O` in `lpf::bad_built`; counterexample: x = 0","file":"fail/lemma_payloads.bmb","line":39,"col":14,"end_line":39,"end_col":16}
+{"code":"E0819","severity":"error","message":"argument `&h` of `lpf::thru_field` may be outside `&lpf::H` in `lpf::bad_field`; counterexample: x = 0","file":"fail/lemma_payloads.bmb","line":46,"col":20,"end_line":46,"end_col":22}
+{"code":"E0819","severity":"error","message":"argument `Some(*y)` of `lpf::thru_opt` may be outside `Option<u32>` in `lpf::bad_inner`; counterexample: x = 0","file":"fail/lemma_payloads.bmb","line":54,"col":33,"end_line":54,"end_col":41}
+{"code":"E0819","severity":"error","message":"argument `z` of `lpf::natural` may be outside `u32` in `lpf::bad_let`; counterexample: a = O::A(0), x = 0","file":"fail/lemma_payloads.bmb","line":63,"col":64,"end_line":63,"end_col":65}
+{"code":"E0819","severity":"error","message":"argument `x - 1` of `lpf::natural` may be outside `u32` in `lpf::bad_let`; counterexample: a = O::B, x = 0","file":"fail/lemma_payloads.bmb","line":64,"col":29,"end_line":64,"end_col":34}
+{"code":"E0819","severity":"error","message":"argument `&a` of `lpf::thru_nest` may be outside `&lpf::N` in `lpf::bad_nest`; counterexample: x = 0","file":"fail/lemma_payloads.bmb","line":72,"col":19,"end_line":72,"end_col":21}
+{"code":"E0819","severity":"error","message":"argument `Some(x - 1)` of `lpf::thru_opt` may be outside `Option<u32>` in `lpf::bad_opt`; counterexample: x = 0","file":"fail/lemma_payloads.bmb","line":78,"col":18,"end_line":78,"end_col":29}
+{"code":"E0819","severity":"error","message":"argument `&a` of `lpf::thru` may be outside `&lpf::O` in `lpf::bad_spec`; counterexample: x = 0","file":"fail/lemma_payloads.bmb","line":85,"col":14,"end_line":85,"end_col":16}
+{"code":"E0819","severity":"error","message":"argument `&a` of `lpf::thru_struct` may be outside `&lpf::S` in `lpf::bad_struct`; counterexample: x = 0","file":"fail/lemma_payloads.bmb","line":92,"col":21,"end_line":92,"end_col":23}
+{"code":"E0819","severity":"error","message":"argument `&a` of `lpf::thru_two` may be outside `&lpf::O` in `lpf::bad_two`; counterexample: x = 0","file":"fail/lemma_payloads.bmb","line":99,"col":18,"end_line":99,"end_col":20}
+{"code":"E0819","severity":"error","message":"argument `*y` of `lpf::natural` may be outside `u32` in `lpf::bad_type`; counterexample: a = I::J(-1), x = 0","file":"fail/lemma_payloads.bmb","line":107,"col":32,"end_line":107,"end_col":34}
+{"code":"E0819","severity":"error","message":"argument `*h` of `lpf::natural` may be outside `u32` in `lpf::rec`; counterexample: l = L::Cons(-1, L::End), x = 0","file":"fail/lemma_payloads.bmb","line":130,"col":38,"end_line":130,"end_col":40}
+{"code":"E0819","severity":"error","message":"argument `*y` of `lpf::natural` may be outside `u32` in `lpf::thru_deep`; counterexample: v = [O::A(-1)] (len 1), x = 0","file":"fail/lemma_payloads.bmb","line":149,"col":32,"end_line":149,"end_col":34}
+{"code":"E0819","severity":"error","message":"argument `*y` of `lpf::natural` may be outside `u32` in `lpf::thru_vec`; counterexample: a = T::M([O::A(-1)]), x = 0","file":"fail/lemma_payloads.bmb","line":206,"col":57,"end_line":206,"end_col":59}
+{"def":"lpf::bad_again","status":"failed","obligations":2,"failed":1,"rlimit":1428,"rlimit_max":1123}
+{"def":"lpf::bad_built","status":"failed","obligations":3,"failed":1,"rlimit":28108,"rlimit_max":27688}
+{"def":"lpf::bad_field","status":"failed","obligations":3,"failed":1,"rlimit":28196,"rlimit_max":27704}
+{"def":"lpf::bad_inner","status":"failed","obligations":3,"failed":1,"rlimit":28169,"rlimit_max":27705}
+{"def":"lpf::bad_let","status":"failed","obligations":3,"failed":2,"rlimit":1484,"rlimit_max":593}
+{"def":"lpf::bad_nest","status":"failed","obligations":3,"failed":1,"rlimit":28172,"rlimit_max":27704}
+{"def":"lpf::bad_opt","status":"failed","obligations":3,"failed":1,"rlimit":28108,"rlimit_max":27688}
+{"def":"lpf::bad_spec","status":"failed","obligations":3,"failed":1,"rlimit":1255,"rlimit_max":539}
+{"def":"lpf::bad_struct","status":"failed","obligations":3,"failed":1,"rlimit":28108,"rlimit_max":27688}
+{"def":"lpf::bad_two","status":"failed","obligations":3,"failed":1,"rlimit":28108,"rlimit_max":27688}
+{"def":"lpf::bad_type","status":"failed","obligations":2,"failed":1,"rlimit":1538,"rlimit_max":906}
+{"def":"lpf::natural","status":"verified","obligations":1,"failed":0,"rlimit":412,"rlimit_max":412}
+{"def":"lpf::rec","status":"failed","obligations":2,"failed":1,"rlimit":1342,"rlimit_max":689}
+{"def":"lpf::thru","status":"verified","obligations":1,"failed":0,"rlimit":850,"rlimit_max":850}
+{"def":"lpf::thru_deep","status":"failed","obligations":2,"failed":1,"rlimit":2603,"rlimit_max":1769}
+{"def":"lpf::thru_field","status":"verified","obligations":1,"failed":0,"rlimit":850,"rlimit_max":850}
+{"def":"lpf::thru_nest","status":"verified","obligations":1,"failed":0,"rlimit":996,"rlimit_max":996}
+{"def":"lpf::thru_opt","status":"verified","obligations":1,"failed":0,"rlimit":842,"rlimit_max":842}
+{"def":"lpf::thru_struct","status":"verified","obligations":1,"failed":0,"rlimit":850,"rlimit_max":850}
+{"def":"lpf::thru_two","status":"verified","obligations":2,"failed":0,"rlimit":362,"rlimit_max":224}
+{"def":"lpf::thru_vec","status":"failed","obligations":2,"failed":1,"rlimit":2697,"rlimit_max":1796}

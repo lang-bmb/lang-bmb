@@ -1,0 +1,20 @@
+{"code":"E0819","severity":"error","message":"argument `&a` of `lpp::deep_o` may be outside `&lpp::R` in `lpp::bad_deep_o`; counterexample: x = 0","file":"fail/lemma_payload_parts.bmb","line":19,"col":16,"end_line":19,"end_col":18}
+{"code":"E0819","severity":"error","message":"argument `&a` of `lpp::elem` may be outside `&[lpp::O]` in `lpp::bad_elem`; counterexample: x = 0","file":"fail/lemma_payload_parts.bmb","line":26,"col":14,"end_line":26,"end_col":16}
+{"code":"E0819","severity":"error","message":"argument `&a` of `lpp::elem_field` may be outside `&[lpp::Q]` in `lpp::bad_elem_field`; counterexample: x = 0","file":"fail/lemma_payload_parts.bmb","line":33,"col":20,"end_line":33,"end_col":22}
+{"code":"E0819","severity":"error","message":"argument `&a` of `lpp::held_r` may be outside `&lpp::W` in `lpp::bad_held_r`; counterexample: x = 0","file":"fail/lemma_payload_parts.bmb","line":40,"col":16,"end_line":40,"end_col":18}
+{"code":"E0819","severity":"error","message":"argument `b.k` of `lpp::natural` may be outside `u32` in `lpp::next`; counterexample: r = R { k: 0, o: O::A(0), next: Some(R { k: -1, o: O::A(2), next: None }) }, x = 0","file":"fail/lemma_payload_parts.bmb","line":105,"col":32,"end_line":105,"end_col":35}
+{"code":"E0819","severity":"error","message":"argument `*h` of `lpp::natural` may be outside `u32` in `lpp::tail`; counterexample: l = L::Cons(-1, L::End), x = 0","file":"fail/lemma_payload_parts.bmb","line":125,"col":38,"end_line":125,"end_col":40}
+{"def":"lpp::bad_deep_o","status":"failed","obligations":3,"failed":1,"rlimit":28196,"rlimit_max":27704}
+{"def":"lpp::bad_elem","status":"failed","obligations":4,"failed":1,"rlimit":28404,"rlimit_max":27706}
+{"def":"lpp::bad_elem_field","status":"failed","obligations":4,"failed":1,"rlimit":28838,"rlimit_max":27744}
+{"def":"lpp::bad_held_r","status":"failed","obligations":3,"failed":1,"rlimit":28232,"rlimit_max":27724}
+{"def":"lpp::deep","status":"verified","obligations":1,"failed":0,"rlimit":417,"rlimit_max":417}
+{"def":"lpp::deep_o","status":"verified","obligations":2,"failed":0,"rlimit":362,"rlimit_max":224}
+{"def":"lpp::elem","status":"verified","obligations":2,"failed":0,"rlimit":406,"rlimit_max":246}
+{"def":"lpp::elem_field","status":"verified","obligations":2,"failed":0,"rlimit":406,"rlimit_max":246}
+{"def":"lpp::held","status":"verified","obligations":2,"failed":0,"rlimit":564,"rlimit_max":378}
+{"def":"lpp::held_r","status":"verified","obligations":2,"failed":0,"rlimit":826,"rlimit_max":475}
+{"def":"lpp::natural","status":"verified","obligations":1,"failed":0,"rlimit":412,"rlimit_max":412}
+{"def":"lpp::next","status":"failed","obligations":2,"failed":1,"rlimit":1355,"rlimit_max":689}
+{"def":"lpp::one","status":"verified","obligations":1,"failed":0,"rlimit":850,"rlimit_max":850}
+{"def":"lpp::tail","status":"failed","obligations":2,"failed":1,"rlimit":1342,"rlimit_max":689}

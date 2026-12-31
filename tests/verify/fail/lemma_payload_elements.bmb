@@ -1,0 +1,179 @@
+#[summary("The same through the elements of an array: their payloads are asked of the call, and not known where the payload holds an array (ADR-0208)")]
+mod lpe {
+    enum F { X(Vec<O>), Y }
+
+    struct G { h: H, s: S }
+
+    struct H { k: u32, o: N }
+
+    struct J { t: F }
+
+    struct M { l: [O; 2], k: u32 }
+
+    enum N { W(O), Z }
+
+    enum O { A(u32), B }
+
+    struct P { n: u32 }
+
+    enum S { Q(P), R }
+
+    enum T { M(Vec<O>), U }
+
+    proof fn arr_one(a: &F, x: u32)
+        requires match a { F::X(l) => is0(l.as_slice(), x), F::Y => false, },
+        ensures low(x - 1),
+    {
+        match a {
+            F::X(l) => first(l.as_slice(), x),
+            F::Y => {},
+        }
+    }
+
+    proof fn bad_deep(x: u32)
+        ensures low(x - 1),
+    {
+        let a: [G; 1] = [G { h: H { k: 0, o: N::Z }, s: S::Q(P { n: x - 1 }) }];
+        deep(&a, x);
+    }
+
+    proof fn bad_hold(x: u32)
+        ensures low(x - 1),
+    {
+        let a: [H; 1] = [H { k: 0, o: N::W(O::A(x - 1)) }];
+        hold(&a, x);
+    }
+
+    proof fn bad_listed(x: u32)
+        ensures low(x - 1),
+    {
+        let a: [M; 1] = [M { l: [O::B, O::A(x - 1)], k: 0 }];
+        listed(&a, x);
+    }
+
+    proof fn bad_nest(x: u32)
+        ensures low(x - 1),
+    {
+        let a: [N; 1] = [N::W(O::A(x - 1))];
+        nest(&a, x);
+    }
+
+    proof fn bad_whole(x: u32)
+        ensures low(x - 1),
+    {
+        let a: [N; 1] = [N::W(O::A(x - 1))];
+        whole(&a, x);
+    }
+
+    #[effects(pure)]
+    fn code(v: &[O], x: u32) -> (r: u32)
+        ensures low(x - 1),
+    {
+        proof {
+            let a: [O; 1] = [O::A(x - 1)];
+            one(&a[0], x);
+        }
+        0
+    }
+
+    proof fn deep(v: &[G], x: u32)
+        requires v.len() == 1, v[0].s == S::Q(P { n: x - 1 }),
+        ensures low(x - 1),
+    {
+        str_one(&v[0].s, x);
+    }
+
+    proof fn first(l: &[O], x: u32)
+        requires is0(l, x),
+        ensures low(x - 1),
+    {
+        one(&l[0], x);
+    }
+
+    proof fn hold(v: &[H], x: u32)
+        requires v.len() == 1, v[0].o == N::W(O::A(x - 1)),
+        ensures low(x - 1),
+    {
+        nest_one(&v[0].o, x);
+    }
+
+    spec fn is0(l: &[O], x: u32) -> bool {
+        l.len() == 1 && l[0] == O::A(x - 1)
+    }
+
+    proof fn listed(v: &[M], x: u32)
+        requires v.len() == 1, v[0].l[1] == O::A(x - 1),
+        ensures low(x - 1),
+    {
+        one(&v[0].l[1], x);
+    }
+
+    spec fn low(x: i64) -> bool {
+        x >= 0
+    }
+
+    proof fn natural(x: u32)
+        ensures low(x),
+    {}
+
+    proof fn nest(v: &[N], x: u32)
+        requires v.len() == 1, v[0] == N::W(O::A(x - 1)),
+        ensures low(x - 1),
+    {
+        nest_one(&v[0], x);
+    }
+
+    proof fn nest_one(a: &N, x: u32)
+        requires *a == N::W(O::A(x - 1)),
+        ensures low(x - 1),
+    {
+        match a {
+            N::W(o) => one(o, x),
+            N::Z => {},
+        }
+    }
+
+    proof fn one(a: &O, x: u32)
+        requires *a == O::A(x - 1),
+        ensures low(x - 1),
+    {
+        match a {
+            O::A(y) => natural(*y),
+            O::B => {},
+        }
+    }
+
+    proof fn open(v: &[J], x: u32)
+        requires v.len() == 1, match &v[0].t { F::X(l) => is0(l.as_slice(), x), F::Y => false, },
+        ensures low(x - 1),
+    {
+        arr_one(&v[0].t, x);
+    }
+
+    proof fn open_match(v: &[F], x: u32)
+        requires v.len() == 1, match &v[0] { F::X(l) => is0(l.as_slice(), x), F::Y => false, },
+        ensures low(x - 1),
+    {
+        match &v[0] {
+            F::X(l) => first(l.as_slice(), x),
+            F::Y => {},
+        }
+    }
+
+    proof fn str_one(a: &S, x: u32)
+        requires *a == S::Q(P { n: x - 1 }),
+        ensures low(x - 1),
+    {
+        match a {
+            S::Q(p) => natural(p.n),
+            S::R => {},
+        }
+    }
+
+    proof fn whole(v: &[N], x: u32)
+        requires v.len() == 1, v[0] == N::W(O::A(x - 1)),
+        ensures low(x - 1),
+    {
+        nest(v, x);
+    }
+}

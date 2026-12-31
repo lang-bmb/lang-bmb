@@ -1,0 +1,68 @@
+#[summary("A lemma knows the ranges of what an enum parameter holds, where it matches on it (ADR-0208)")]
+mod lpg {
+    enum O { A(u32), B }
+
+    proof fn built(x: u32)
+        ensures payload_low(Some(x)),
+    {
+        number(Some(x));
+    }
+
+    #[effects(pure)]
+    fn code(a: Option<u32>) -> (r: u32)
+        ensures payload_low(a),
+    {
+        proof {
+            number(a);
+        }
+        0
+    }
+
+    proof fn length(v: &[u8])
+        ensures long(v),
+    {}
+
+    spec fn long(v: &[u8]) -> bool {
+        v.len() >= 0
+    }
+
+    spec fn low(x: i64) -> bool {
+        x >= 0
+    }
+
+    proof fn natural(x: u32)
+        ensures low(x),
+    {}
+
+    proof fn number(a: Option<u32>)
+        ensures payload_low(a),
+    {
+        match a {
+            None => {},
+            Some(y) => natural(y),
+        }
+    }
+
+    spec fn payload_low(a: Option<u32>) -> bool {
+        match a {
+            None => true,
+            Some(y) => low(y),
+        }
+    }
+
+    proof fn text(a: &Option<Vec<u8>>)
+        ensures text_long(a),
+    {
+        match a {
+            None => {},
+            Some(v) => length(v.as_slice()),
+        }
+    }
+
+    spec fn text_long(a: &Option<Vec<u8>>) -> bool {
+        match a {
+            None => true,
+            Some(v) => long(v.as_slice()),
+        }
+    }
+}

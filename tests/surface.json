@@ -1258,8 +1258,8 @@
    "src": "0e8305cb6b0026f5"
   },
   "tests/verify/fail/ghost_payloads.bmb": {
-   "out": "24aff47ca3d356bc",
-   "src": "2eebc9d917bc5de5"
+   "out": "1ce260753abbc3f9",
+   "src": "108be7876721f40c"
   },
   "tests/verify/fail/hint_generic.bmb": {
    "out": "64192a22a6c197c6",
@@ -1284,6 +1284,18 @@
   "tests/verify/fail/lemma_elements.bmb": {
    "out": "19929615c5e0a9b8",
    "src": "3bcd2206ade96ae6"
+  },
+  "tests/verify/fail/lemma_payload_elements.bmb": {
+   "out": "d2e78e8e401b9dc6",
+   "src": "94e31de7c81e98e8"
+  },
+  "tests/verify/fail/lemma_payload_parts.bmb": {
+   "out": "1738310074f27ad9",
+   "src": "845169a8cff2f12c"
+  },
+  "tests/verify/fail/lemma_payloads.bmb": {
+   "out": "466d53006eab79b8",
+   "src": "46e87efb431540f5"
   },
   "tests/verify/fail/loop_exits.bmb": {
    "out": "34aa6108555e3c73",
@@ -1596,6 +1608,10 @@
   "tests/verify/pass/lemma_elements.bmb": {
    "out": "e702be192aa08c8c",
    "src": "f8651885dda5a0eb"
+  },
+  "tests/verify/pass/lemma_payloads.bmb": {
+   "out": "714706ab04520156",
+   "src": "9799fb2f3553cd3e"
   },
   "tests/verify/pass/loop_exits.bmb": {
    "out": "104c6ce1fe2c4c48",

@@ -282,9 +282,18 @@ MUTANTS = [
                 "true".into()''',
      "a structural `decreases` holds for any argument, not only a part of the caller's value"),
     ("c-mut-match-write-back-dropped", "miscompile", C,
-     '''        for (tmp, fp, t) in backs {''',
-     '''        for (tmp, fp, t) in backs.into_iter().take(0) {''',
-     "a scalar written through a `&mut` match binding is not stored back to the payload"),
+     '''                            t => Slot::Data { ptr: fp, ty: t },''',
+     '''                            t => {
+                                let ptr = self.temp(&t);
+                                let v = self.read(&fp, &t);
+                                self.put(v, &ptr, &t);
+                                Slot::Data { ptr, ty: t }
+                            }''',
+     "a scalar written through a `&mut` match binding goes to a copy of the payload"),
+    ("v-lemma-payload-not-asked", "unsound", V,
+     '''            Val::S(c) if elems && enum_variants''',
+     '''            Val::S(c) if !elems && enum_variants''',
+     "a lemma knows the ranges of what an enum parameter holds and a call does not prove them"),
     ("v-struct-field-write-dropped", "unsound", V,
      '''            fs[*k] = set_at(f, rest, new, tb, mk);
             mk(t, fs)''',

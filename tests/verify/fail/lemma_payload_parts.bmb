@@ -1,0 +1,128 @@
+#[summary("The same through fields, elements and boxes: a recursive type and what lies in an element (ADR-0208)")]
+mod lpp {
+    enum L { End, Cons(u32, Box<L>) }
+
+    enum O { A(u32), B }
+
+    struct Q { o: O, k: u32 }
+
+    struct R { k: u32, o: O, next: Option<Box<R>> }
+
+    enum T { M(Vec<O>), U }
+
+    enum W { G(R), D }
+
+    proof fn bad_deep_o(x: u32)
+        ensures low(x - 1),
+    {
+        let a: R = R { k: 1, o: O::A(x - 1), next: None };
+        deep_o(&a, x);
+    }
+
+    proof fn bad_elem(x: u32)
+        ensures low(x - 1),
+    {
+        let a: [O; 1] = [O::A(x - 1)];
+        elem(&a, x);
+    }
+
+    proof fn bad_elem_field(x: u32)
+        ensures low(x - 1),
+    {
+        let a: [Q; 1] = [Q { o: O::A(x - 1), k: 0 }];
+        elem_field(&a, x);
+    }
+
+    proof fn bad_held_r(x: u32)
+        ensures low(x - 1),
+    {
+        let a: W = W::G(R { k: x - 1, o: O::B, next: None });
+        held_r(&a, x);
+    }
+
+    proof fn deep(r: &R, x: u32)
+        requires r.k == x - 1,
+        ensures low(x - 1),
+    {
+        natural(r.k);
+    }
+
+    proof fn deep_o(r: &R, x: u32)
+        requires r.o == O::A(x - 1),
+        ensures low(x - 1),
+    {
+        one(&r.o, x);
+    }
+
+    proof fn elem(v: &[O], x: u32)
+        requires v.len() == 1, v[0] == O::A(x - 1),
+        ensures low(x - 1),
+    {
+        one(&v[0], x);
+    }
+
+    proof fn elem_field(v: &[Q], x: u32)
+        requires v.len() == 1, v[0].o == O::A(x - 1),
+        ensures low(x - 1),
+    {
+        one(&v[0].o, x);
+    }
+
+    proof fn held(t: &T, x: u32)
+        requires match t { T::M(v) => v.len() == 1 && v[0] == O::A(x - 1), T::U => false, },
+        ensures low(x - 1),
+    {
+        match t {
+            T::M(v) => one(&v[0], x),
+            T::U => {},
+        }
+    }
+
+    proof fn held_r(w: &W, x: u32)
+        requires *w == W::G(R { k: x - 1, o: O::B, next: None }),
+        ensures low(x - 1),
+    {
+        match w {
+            W::G(r) => deep(r, x),
+            W::D => {},
+        }
+    }
+
+    spec fn low(x: i64) -> bool {
+        x >= 0
+    }
+
+    proof fn natural(x: u32)
+        ensures low(x),
+    {}
+
+    proof fn next(r: &R, x: u32)
+        requires match &r.next { None => false, Some(b) => b.k == x - 1, },
+        ensures low(x - 1),
+    {
+        match &r.next {
+            None => {},
+            Some(b) => natural(b.k),
+        }
+    }
+
+    proof fn one(a: &O, x: u32)
+        requires *a == O::A(x - 1),
+        ensures low(x - 1),
+    {
+        match a {
+            O::A(y) => natural(*y),
+            O::B => {},
+        }
+    }
+
+    proof fn tail(l: &L, x: u32)
+        requires match l { L::End => false, L::Cons(h, t) => *h == x - 1, },
+        ensures low(x - 1),
+    {
+        match l {
+            L::End => {},
+            L::Cons(h, t) => natural(*h),
+        }
+    }
+}

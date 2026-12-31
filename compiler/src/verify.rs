@@ -1542,22 +1542,31 @@ pub fn inner_len_facts(v: &Val, e: &TypeKind, tb: &Tables, out: &mut Vec<String>
 
 /// The range of every integer in element template `v` of type `e`, which is
 /// `depth` arrays deep, however deep it lies: what a lemma may read.
-fn elem_facts(v: &Val, e: &TypeKind, tb: &Tables, depth: usize, out: &mut Vec<String>) {
+fn elem_facts(
+    v: &Val,
+    e: &TypeKind,
+    tb: &Tables,
+    depth: usize,
+    of: &mut dyn FnMut(&TypeKind, String) -> Vec<String>,
+    out: &mut Vec<String>,
+) {
     let (ty, a, n) = match (flat_fields(e, tb), v) {
         (Some(fs), Val::Struct(xs)) => {
             for ((_, ft), x) in fs.iter().zip(xs) {
-                elem_facts(x, ft, tb, depth, out);
+                elem_facts(x, ft, tb, depth, of, out);
             }
             return;
         }
-        (_, Val::Arr { elem, .. }) => return elem_facts(elem, &elem_ty(e), tb, depth + 1, out),
+        (_, Val::Arr { elem, .. }) => return elem_facts(elem, &elem_ty(e), tb, depth + 1, of, out),
         (_, Val::A { elems, .. }) => (elem_ty(e), elems, depth + 1),
         (_, Val::S(a)) => (e.clone(), a, depth),
         _ => return,
     };
     let x = (0..n).fold(a.clone(), |x, i| format!("(select {x} k{i})"));
     let vars: String = (0..n).map(|i| format!("(k{i} Int)")).collect();
-    if let Some(r) = range(&ty, &x) {
+    let fs = of(&ty, x.clone());
+    if !fs.is_empty() {
+        let r = and(&fs);
         out.push(format!("(forall ({vars}) (! {r} :pattern ({x})))"));
     }
 }
@@ -2113,6 +2122,24 @@ fn has_array(t: &TypeKind, tb: &Tables) -> bool {
         })
     }
     go(t, tb, &mut BTreeSet::new())
+}
+
+/// Whether an element of type `t` holds an enum whose payload has an array:
+/// what that payload holds is not asked of a call (`type_facts`), so it is
+/// not known of an element.
+fn open_enum(t: &TypeKind, tb: &Tables) -> bool {
+    if holds_itself(t, tb) {
+        return false;
+    }
+    if is_array(t) {
+        return open_enum(&elem_ty(t), tb);
+    }
+    match variants(value_ty(t), tb) {
+        Some(_) => has_array(value_ty(t), tb),
+        None => {
+            flat_fields(value_ty(t), tb).is_some_and(|fs| fs.iter().any(|(_, f)| open_enum(f, tb)))
+        }
+    }
 }
 
 /// Whether a value of type `t` can hold another of its type (a recursive
@@ -4421,9 +4448,15 @@ impl<'p, 'q> Enc<'p, 'q> {
             (!fixed_len(len)).then(|| format!("(and (<= 0 {len}) (<= {len} {}))", len_max(e)))
         };
         match v {
-            Val::A { elems, len } if is_array(t) => {
+            Val::A { elems: a, len } if is_array(t) => {
                 let e = elem_ty(t);
-                if let Some(r) = range(&e, &format!("(select {elems} k)")) {
+                let x = format!("(select {a} k)");
+                let fs = match elems && !open_enum(&e, self.prog.t) {
+                    true => self.type_facts(&Val::S(x), &e, true),
+                    false => range(&e, &x).into_iter().collect(),
+                };
+                if !fs.is_empty() {
+                    let (r, elems) = (and(&fs), a);
                     out.push(format!(
                         "(forall ((k Int)) (! {r} :pattern ((select {elems} k))))"
                     ));
@@ -4437,9 +4470,29 @@ impl<'p, 'q> Enc<'p, 'q> {
                 let e = elem_ty(t);
                 inner_len_facts(elem, &e, self.prog.t, &mut out);
                 if elems {
-                    elem_facts(elem, &e, self.prog.t, 1, &mut out);
+                    let tb = self.prog.t;
+                    let mut of = |t: &TypeKind, x: String| match open_enum(t, tb) {
+                        true => Vec::new(),
+                        false => self.type_facts(&Val::S(x), t, true),
+                    };
+                    elem_facts(elem, &e, tb, 1, &mut of, &mut out);
                 }
                 out.extend(len_fact(len, &e));
+            }
+            // What a lemma assumes when it matches on a parameter.
+            Val::S(c) if elems && enum_variants(t, self.prog.t).is_some() => {
+                for (n, ps) in enum_variants(t, self.prog.t).unwrap_or_default() {
+                    if holds_itself(t, self.prog.t) {
+                        break;
+                    }
+                    let (vals, mut fs) = self.payload(t, &n, c);
+                    for (x, pt) in vals.iter().zip(&ps) {
+                        fs.extend(self.type_facts(x, pt, true));
+                    }
+                    if !fs.is_empty() {
+                        out.push(format!("(=> ((_ is {}) {c}) {})", ctor(t, &n), and(&fs)));
+                    }
+                }
             }
             Val::S(c) => out.extend(range(t, c)),
             _ => {}
@@ -5765,7 +5818,7 @@ impl<'p, 'q> Enc<'p, 'q> {
                     (TypeKind::Ref { mutable: true, .. }, _) => Some((**scrut).clone()),
                     _ => None,
                 };
-                self.match_arms(&sv, &st, arms, 0, &t, back.as_ref(), true)
+                self.match_arms(&sv, &st, arms, 0, &t, back.as_ref(), (true, false))
             }
         }
     }
@@ -6090,7 +6143,12 @@ impl<'p, 'q> Enc<'p, 'q> {
                 let sv = self.spec(scrut, &env, &old).s();
                 let st = value_ty(&self.ty(scrut)).clone();
                 let coded = coded_place(scrut, &self.coded);
-                self.match_arms(&sv, &st, arms, 0, &TypeKind::Unit, None, coded);
+                // What a parameter of the lemma holds: every call proves
+                // the payload ranges `type_facts` states.
+                let typed = coded_place(scrut, &self.typed)
+                    && !holds_itself(&st, self.prog.t)
+                    && (!has_index(scrut) || !open_enum(&st, self.prog.t));
+                self.match_arms(&sv, &st, arms, 0, &TypeKind::Unit, None, (coded, typed));
             }
             ExprKind::Block(b) => {
                 self.block(b);
@@ -6455,6 +6513,7 @@ impl<'p, 'q> Enc<'p, 'q> {
                 let (env, old) = self.cur_env();
                 let v = self.spec(init, &env, &old);
                 self.coded.remove(&name.name);
+                self.typed.remove(&name.name);
                 self.bind_var(name.name.clone(), v);
             }
             Stmt::Let { name, init, .. } => {
@@ -7300,20 +7359,23 @@ impl<'p, 'q> Enc<'p, 'q> {
         i: usize,
         t: &TypeKind,
         back: Option<&Expr>,
-        coded: bool,
+        known: (bool, bool),
     ) -> Val {
         let arm = &arms[i];
         let v = arm.pat.path.last().unwrap().name.clone();
         let run = |s: &mut Self| {
             let (vals, facts) = s.payload(st, &v, sv);
-            if coded {
+            if known.0 || known.1 {
                 s.pc.extend(facts);
             }
             for (b, val) in arm.pat.binds.iter().zip(&vals) {
                 if let Some(id) = b {
                     s.coded.remove(&id.name);
-                    if coded {
+                    s.typed.remove(&id.name);
+                    if known.0 {
                         s.coded.insert(id.name.clone());
+                    } else if known.1 {
+                        s.typed.insert(id.name.clone());
                     }
                     s.bind_var(id.name.clone(), val.clone());
                 }
@@ -7337,7 +7399,7 @@ impl<'p, 'q> Enc<'p, 'q> {
         }
         let c = format!("((_ is {}) {sv})", ctor(st, &v));
         self.branch(&c, t, run, |s| {
-            s.match_arms(sv, st, arms, i + 1, t, back, coded)
+            s.match_arms(sv, st, arms, i + 1, t, back, known)
         })
     }
 
@@ -7799,13 +7861,15 @@ impl<'p, 'q> Enc<'p, 'q> {
             // nine times for a struct of nine integers).
             for ((v, t), a) in argv.iter().zip(&tys).zip(args) {
                 // What a typed value holds is in its own type.
-                let own = self.typed_place(a) && {
-                    let at = self.place_ty(a);
-                    match is_array(t) {
-                        true => elem_ty(&at) == elem_ty(t),
-                        false => value_ty(&at) == value_ty(t),
-                    }
-                };
+                let own = self.typed_place(a)
+                    && (coded_place(a, &self.coded) || !has_index(a) || !open_enum(t, self.prog.t))
+                    && {
+                        let at = self.place_ty(a);
+                        match is_array(t) {
+                            true => elem_ty(&at) == elem_ty(t),
+                            false => value_ty(&at) == value_ty(t),
+                        }
+                    };
                 let mut goals: Vec<String> = Vec::new();
                 for g in self.type_facts(v, t, !own) {
                     if !self.pc.contains(&g) && !goals.contains(&g) {
@@ -8003,6 +8067,19 @@ fn coded_place(e: &Expr, coded: &BTreeSet<String>) -> bool {
         ExprKind::Ref { expr: x, .. } | ExprKind::Deref(x) | ExprKind::Field { base: x, .. } => {
             coded_place(x, coded)
         }
+        _ => false,
+    }
+}
+
+/// Whether the place `e` is an element, or a part of one.
+fn has_index(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Index { .. } => true,
+        ExprKind::Ref { expr: x, .. }
+        | ExprKind::Deref(x)
+        | ExprKind::Old(x)
+        | ExprKind::Field { base: x, .. }
+        | ExprKind::Method { recv: x, .. } => has_index(x),
         _ => false,
     }
 }

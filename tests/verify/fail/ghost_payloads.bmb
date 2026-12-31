@@ -1,4 +1,4 @@
-#[summary("A value built in a proof may hold what is outside its type: a match on it knows no range (ADR-0202)")]
+#[summary("A value built in a proof may hold what is outside its type: a match on it knows no range (ADR-0202), and handing it to a lemma that matches on it is refused (ADR-0208)")]
 mod gpf {
     enum O { A(u32), B }
 
@@ -40,6 +40,13 @@ mod gpf {
             O::A(y) => natural(*y),
             O::B => {},
         }
+    }
+
+    proof fn handed(x: u32)
+        ensures low(x - 1),
+    {
+        let a: O = O::A(x - 1);
+        through(&a, x);
     }
 
     spec fn low(x: i64) -> bool {
