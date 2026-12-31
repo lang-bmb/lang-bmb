@@ -200,7 +200,7 @@ mod toolchain {
     #[summary("Z3_MEMORY_MB of scripts/toolchain.env")]
     #[effects(pure)]
     fn pinned_memory_mb() -> u64 {
-        1024
+        256
     }
 
     #[summary("Z3_RLIMIT of scripts/toolchain.env")]

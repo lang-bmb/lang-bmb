@@ -257,3 +257,4 @@ appears as (a), (b), (c), or as (i), (ii), (iii) where the record already used L
 | [0204](0204-a-lemma-knows-the-range-of-an-array-element-where-it-reads-it.md) | A lemma knows the range of an array element where it reads it | Accepted |
 | [0205](0205-a-proof-knows-which-character-the-bytes-of-a-push-spell.md) | A proof knows which character the bytes of a push spell | Accepted |
 | [0206](0206-a-program-can-remove-an-empty-directory.md) | A program can remove an empty directory | Accepted |
+| [0207](0207-a-smaller-solver-memory-limit.md) | The memory limit of the solver is 256 MB | Proposed |
