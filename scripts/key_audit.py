@@ -46,13 +46,14 @@ construction):
   ensures  an integer literal in a function's `ensures` becomes its
            successor
   valid    a struct gains a field whose type holds an invariant
-           (`Option<I>` of a struct `I` of the file with `#[invariant]`, and
+           (`Option<I>` of a struct `I` of the file with `#[invariant]`, of a
+           generic one written into the file, and in one file of 24
            `Option<std::collections::BTreeMap<i64, i64>>`), `None` in its
            literals: every `&mut` boundary of the struct gets an obligation,
            read or not
   held     the same through elements and a `Box`: the field is `Vec<I>`
            (`Vec::new()` in the literals) or `Box<I>` (of a struct that has
-           no literal), and `Vec<std::collections::BTreeMap<i64, i64>>`
+           no literal), and `Vec` of the other two
   shape    a field's type changes where an obligation is decided from the
            type alone, with no leaf of the field in a query: an array gets
            half its length (an index against the length), a signed integer
@@ -193,6 +194,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -413,6 +415,24 @@ def fields(decl):
     return out
 
 
+# A generic struct with an invariant, as the standard library's map is one.
+KEPT = """
+    #[summary("A count beside a vector")]
+    #[invariant(zz_sound)]
+    struct ZzKept<T> { zz_n: usize, zz_v: Vec<T> }
+
+    spec fn zz_sound<T>(k: &ZzKept<T>) -> bool {
+        k.zz_n <= k.zz_v.len()
+    }
+"""
+
+
+def with_kept(text):
+    """`text` with `ZzKept` at the end of its module."""
+    at = text.rstrip().rindex("}")
+    return text[:at] + KEPT + text[at:]
+
+
 def edits(text):
     """(kind, what, edited text) for every edit of `text`, in a fixed order."""
     out = []
@@ -452,10 +472,16 @@ def edits(text):
                 out.append(("elem", f"{m.group(2)}.{n}: bool", text[:m.start(4)] + decl + text[m.end(4):]))
     # A field whose type holds an invariant: every `&mut` boundary of the
     # struct gets an obligation, read or not (ADR-0172). Of a struct of the
-    # file with an invariant, and of one of the standard library.
+    # file with an invariant, of a generic one written into the file, and in
+    # one file of 24 of the standard library's map: naming that one type
+    # brings the proofs of the whole map (80 definitions), the same ones in
+    # every file, and they took most of this audit.
+    from_std = zlib.crc32(text.encode()) % 24 == 0
     plain = [m for m in STRUCT.finditer(text) if not m.group(3)]
     held = [(i, f"Option<{i}>") for i in INVARIANT.findall(text)]
-    held.append(("std", "Option<std::collections::BTreeMap<i64, i64>>"))
+    held.append(("ZzKept", "Option<ZzKept<i64>>"))
+    if from_std:
+        held.append(("std", "Option<std::collections::BTreeMap<i64, i64>>"))
     for i, ty in held:
         for m in plain:
             if m.group(2) == i:
@@ -463,13 +489,15 @@ def edits(text):
             more = with_member(text[:m.start(4)] + m.group(4) + f", zz_added: {ty}" + text[m.end(4):],
                                m.group(2), "None")
             if more:
-                out.append(("valid", f"{m.group(2)} holds {i}", more))
+                out.append(("valid", f"{m.group(2)} holds {i}", with_kept(more) if i == "ZzKept" else more))
                 break
     # The same through a `Vec`'s elements and a `Box`'s content. A `Box`
     # has no value that fits every struct: only where no literal is written.
     through = [(i, f"Vec<{i}>", "Vec::new()") for i in INVARIANT.findall(text)]
     through += [(i, f"Box<{i}>", "zz_no_value") for i in INVARIANT.findall(text)]
-    through.append(("std", "Vec<std::collections::BTreeMap<i64, i64>>", "Vec::new()"))
+    through.append(("ZzKept", "Vec<ZzKept<i64>>", "Vec::new()"))
+    if from_std:
+        through.append(("std", "Vec<std::collections::BTreeMap<i64, i64>>", "Vec::new()"))
     for i, ty, value in through:
         for m in plain:
             if m.group(2) == i:
@@ -477,7 +505,7 @@ def edits(text):
             more = with_member(text[:m.start(4)] + m.group(4) + f", zz_added: {ty}" + text[m.end(4):],
                                m.group(2), value)
             if more:
-                out.append(("held", f"{m.group(2)} holds {ty}", more))
+                out.append(("held", f"{m.group(2)} holds {ty}", with_kept(more) if i == "ZzKept" else more))
                 break
     sibling = {}
     for names in structs.values():
