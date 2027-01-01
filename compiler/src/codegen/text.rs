@@ -510,7 +510,7 @@ impl Gen<'_> {
     }
 }
 
-/// `std::sha256::compress` as a call reaches it: the processor's SHA
+/// `std::sha256::compress_run` as a call reaches it: the processor's SHA
 /// instructions when it has them (`cpuid` leaf 1 ecx: SSSE3 and SSE4.1, leaf
 /// 7 ebx: SHA; asked once, `@bmb.sha`: 0 not yet, 1 has, 2 has not), else the
 /// proved body. That the two agree is tested, not proved
@@ -543,7 +543,7 @@ done:
   store atomic i8 %r, ptr @bmb.sha monotonic, align 1
   ret i8 %r
 }
-define internal void @bmb_sha256_compress(ptr noalias %out, ptr readonly %k, i64 %kn, ptr readonly %p, i64 %pn, ptr readonly %m, i64 %mn, i64 %blk, ptr readonly %h) {
+define internal void @bmb_sha256_run(ptr noalias %out, ptr readonly %k, i64 %kn, ptr readonly %p, i64 %pn, ptr readonly %m, i64 %mn, i64 %first, ptr readonly %h) {
   %known = load atomic i8, ptr @bmb.sha monotonic, align 1
   %new = icmp eq i8 %known, 0
   br i1 %new, label %ask, label %go
@@ -555,20 +555,24 @@ go:
   %yes = icmp eq i8 %has, 1
   br i1 %yes, label %fast, label %slow
 fast:
-  %at = shl i64 %blk, 6
-  %b = getelementptr inbounds i8, ptr %p, i64 %at
-  call void @bmb_sha256_block(ptr %out, ptr %k, ptr %b, ptr %h)
+  call void @bmb_sha256_blocks(ptr %out, ptr %k, ptr %p, i64 %pn, ptr %h)
   ret void
 slow:
-  call void @\"std::sha256::compress\"(ptr %out, ptr %k, i64 %kn, ptr %p, i64 %pn, ptr %m, i64 %mn, i64 %blk, ptr %h)
+  call void @\"std::sha256::compress_run\"(ptr %out, ptr %k, i64 %kn, ptr %p, i64 %pn, ptr %m, i64 %mn, i64 %first, ptr %h)
   ret void
 }
-define internal void @bmb_sha256_block(ptr noalias %out, ptr readonly %k, ptr readonly %b, ptr readonly %h) \"target-features\"=\"+ssse3,+sse4.1,+sha\" {
+define internal void @bmb_sha256_blocks(ptr noalias %out, ptr readonly %k, ptr readonly %p, i64 %pn, ptr readonly %h) \"target-features\"=\"+ssse3,+sse4.1,+sha\" {
   %h4 = getelementptr inbounds i8, ptr %h, i64 16
   %lo = load <4 x i32>, ptr %h, align 4
   %hi = load <4 x i32>, ptr %h4, align 4
-  %s0 = shufflevector <4 x i32> %lo, <4 x i32> %hi, <4 x i32> <i32 5, i32 4, i32 1, i32 0>
-  %t0 = shufflevector <4 x i32> %lo, <4 x i32> %hi, <4 x i32> <i32 7, i32 6, i32 3, i32 2>
+  %sh = shufflevector <4 x i32> %lo, <4 x i32> %hi, <4 x i32> <i32 5, i32 4, i32 1, i32 0>
+  %th = shufflevector <4 x i32> %lo, <4 x i32> %hi, <4 x i32> <i32 7, i32 6, i32 3, i32 2>
+  br label %block
+block:
+  %q = phi i64 [ 0, %0 ], [ %q1, %next ]
+  %s0 = phi <4 x i32> [ %sh, %0 ], [ %s2, %next ]
+  %t0 = phi <4 x i32> [ %th, %0 ], [ %t2, %next ]
+  %b = getelementptr inbounds i8, ptr %p, i64 %q
   %b1 = getelementptr inbounds i8, ptr %b, i64 16
   %b2 = getelementptr inbounds i8, ptr %b, i64 32
   %b3 = getelementptr inbounds i8, ptr %b, i64 48
@@ -582,13 +586,13 @@ define internal void @bmb_sha256_block(ptr noalias %out, ptr readonly %k, ptr re
   %m3 = call <4 x i32> @llvm.bswap.v4i32(<4 x i32> %r3)
   br label %round
 round:
-  %i = phi i64 [ 0, %0 ], [ %j, %round ]
-  %s = phi <4 x i32> [ %s0, %0 ], [ %s1, %round ]
-  %t = phi <4 x i32> [ %t0, %0 ], [ %t1, %round ]
-  %w0 = phi <4 x i32> [ %m0, %0 ], [ %w1, %round ]
-  %w1 = phi <4 x i32> [ %m1, %0 ], [ %w2, %round ]
-  %w2 = phi <4 x i32> [ %m2, %0 ], [ %w3, %round ]
-  %w3 = phi <4 x i32> [ %m3, %0 ], [ %w4, %round ]
+  %i = phi i64 [ 0, %block ], [ %j, %round ]
+  %s = phi <4 x i32> [ %s0, %block ], [ %s1, %round ]
+  %t = phi <4 x i32> [ %t0, %block ], [ %t1, %round ]
+  %w0 = phi <4 x i32> [ %m0, %block ], [ %w1, %round ]
+  %w1 = phi <4 x i32> [ %m1, %block ], [ %w2, %round ]
+  %w2 = phi <4 x i32> [ %m2, %block ], [ %w3, %round ]
+  %w3 = phi <4 x i32> [ %m3, %block ], [ %w4, %round ]
   %kp = getelementptr inbounds i32, ptr %k, i64 %i
   %kv = load <4 x i32>, ptr %kp, align 4
   %x = add <4 x i32> %w0, %kv
@@ -601,10 +605,14 @@ round:
   %w4 = call <4 x i32> @llvm.x86.sha256msg2(<4 x i32> %n2, <4 x i32> %w3)
   %j = add nuw nsw i64 %i, 4
   %more = icmp ult i64 %j, 64
-  br i1 %more, label %round, label %done
-done:
+  br i1 %more, label %round, label %next
+next:
   %s2 = add <4 x i32> %s1, %s0
   %t2 = add <4 x i32> %t1, %t0
+  %q1 = add nuw i64 %q, 64
+  %rest = icmp ult i64 %q1, %pn
+  br i1 %rest, label %block, label %done
+done:
   %ol = shufflevector <4 x i32> %s2, <4 x i32> %t2, <4 x i32> <i32 3, i32 2, i32 7, i32 6>
   %oh = shufflevector <4 x i32> %s2, <4 x i32> %t2, <4 x i32> <i32 1, i32 0, i32 5, i32 4>
   %o4 = getelementptr inbounds i8, ptr %out, i64 16
