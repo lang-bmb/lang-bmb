@@ -528,6 +528,20 @@ mod d {
 }
 "#;
 
+/// A number in the value of an array constant has no place in the unit's
+/// text. Its place among the constants' values was read as one: with the `§`
+/// there, `lint` stopped.
+#[test]
+fn lint_reads_no_text_at_a_number_of_a_constant() {
+    let src = MUT_CONST.replace("digits", &"§".repeat(8)).replace(
+        "[u8; 4] = [48,",
+        &format!("[u8; 20] = [{}", "48, ".repeat(17)),
+    );
+    let (ok, out) = cli::run(&["lint"], &one("d.bmb", &src));
+    assert!(ok, "{out}");
+    assert!(out.contains("this change: `48` -> `49`"), "{out}");
+}
+
 /// The text of a mutant is the unit's normal form with the change: a
 /// constant is read by its name, as the source reads it. Written by value,
 /// an array constant read by index no longer checks (its elements are read
@@ -550,10 +564,10 @@ fn mutant_text_reads_constants_by_name() {
         [
             ("DIGITS[x as usize]", "DIGITS[x as usize + 1]"),
             ("DIGITS[x as usize]", "DIGITS[x as usize - 1]"),
-            ("", "49"),
-            ("", "50"),
-            ("", "51"),
-            ("", "52"),
+            ("48", "49"),
+            ("49", "50"),
+            ("50", "51"),
+            ("51", "52"),
             ("x < LIMIT", "!(x < LIMIT)"),
             ("x < LIMIT", "x <= LIMIT"),
             ("x < LIMIT", "x < 5"),
