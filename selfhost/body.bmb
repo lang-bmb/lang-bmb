@@ -1178,7 +1178,7 @@ mod body {
                     }
                 }
             } else if exec_mode(mode) {
-                self.c.err("E0505", span, types::cat2(quoted, " is a spec function and cannot be called from executable code").as_str());
+                self.c.help("E0505", span, types::cat2(quoted, " is a spec function and cannot be called from executable code").as_str(), types::cat4("compute it in place, or in a function whose `ensures` says that it gives the value of ", quoted, "; contracts, invariants and `assert` may call ", quoted).as_str());
             } else {
                 self.add_call(caller.as_str(), target);
             }
@@ -5638,7 +5638,7 @@ mod body {
             }
             match expected {
                 None => {},
-                Some(x) => { if is_vec(x) { return x.clone(); } if types::is_error(x) { return ast::TypeKind::Error; } },
+                Some(x) => { if is_vec(x) { return x.clone(); } if types::is_error(x) { return ast::TypeKind::Error; } let xt: String = types::text(x); let m: String = types::cat3("expected `", xt.as_str(), "`, found a `Vec`"); let fix: String = types::cat3("a struct is written `Name { field: value, .. }`, with `Vec::", last.as_str(), "()` at a field that is a `Vec`"); self.c.help("E0401", span, m.as_str(), fix.as_str()); return ast::TypeKind::Error; },
             }
             self.c.help("E0401", span, types::cat3("the element type of `Vec::", last.as_str(), "()` comes from the expected type").as_str(), "write it: `let v: Vec<T> = Vec::new();`");
             ast::TypeKind::Error
@@ -5695,7 +5695,8 @@ mod body {
                     self.expr(cx, &args[i], &no, mode, f - 1);
                 }
                 if name.name == "as_slice" || name.name == "as_mut_slice" {
-                    self.c.help("E0409", span, types::cat3("`.", name.name.as_str(), "()` may only appear directly as a call argument").as_str(), "pass it to a `&[T]` / `&mut [T]` parameter");
+                    let rx: String = fmt::expr_text(recv);
+                    self.c.help("E0409", span, types::cat3("`.", name.name.as_str(), "()` may only appear directly as a call argument").as_str(), types::cat7("write `", rx.as_str(), types::cat3(".", name.name.as_str(), "()` in each call that takes a slice, without a `&` before it; `").as_str(), rx.as_str(), "[i]` and `", rx.as_str(), ".len()` need no slice").as_str());
                     return ast::TypeKind::Error;
                 }
                 let msg: String = types::cat3("unknown method `", name.name.as_str(), "`");

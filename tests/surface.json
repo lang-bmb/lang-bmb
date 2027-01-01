@@ -420,6 +420,16 @@
    "kind": "result changed",
    "name": "tests/check/err/types.bmb",
    "reason": "E0303 says the line where the hidden name is bound (`first_line`): an agent repeated the error ten times without finding the first binding"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/check/err/specs.bmb",
+   "reason": "the advice of three refusals that agents met again and again is written from the lines they wrote: E0505 had none, E0409 on `.as_slice()` did not say how to read without a slice, and `Vec::new()` where a struct is expected was told to write a `Vec`"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/check/err/vec.bmb",
+   "reason": "the advice of three refusals that agents met again and again is written from the lines they wrote: E0505 had none, E0409 on `.as_slice()` did not say how to read without a slice, and `Vec::new()` where a struct is expected was told to write a `Vec`"
   }
  ],
  "programs": {
@@ -668,7 +678,7 @@
    "src": "72ebdb86fd1e97a2"
   },
   "tests/check/err/specs.bmb": {
-   "out": "9505eb39cb01cb66",
+   "out": "159818057ea368c9",
    "src": "057e32759b630382"
   },
   "tests/check/err/std_unit.bmb": {
@@ -708,8 +718,8 @@
    "src": "b1f6d952748d3c63"
   },
   "tests/check/err/vec.bmb": {
-   "out": "a9ebcf9d4d074eeb",
-   "src": "67bd881683920eeb"
+   "out": "61973ab35a82821c",
+   "src": "e23ff4dd7c6d8b55"
   },
   "tests/check/err/vec_many.bmb": {
    "out": "d525a7b71547da8f",

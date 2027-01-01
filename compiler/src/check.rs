@@ -10407,6 +10407,7 @@ impl<'a> Checker<'a> {
             }
             "clone" => (0, false, TypeKind::Vec(mk(et.clone()))),
             "as_slice" | "as_mut_slice" => {
+                let r = crate::fmt::expr_text(recv);
                 for a in args {
                     self.expr(cx, a, None, mode);
                 }
@@ -10416,7 +10417,7 @@ impl<'a> Checker<'a> {
                         span,
                         format!("`.{m}()` may only appear directly as a call argument"),
                     )
-                    .fix("pass it to a `&[T]` / `&mut [T]` parameter", None),
+                    .fix(format!("write `{r}.{m}()` in each call that takes a slice, without a `&` before it; `{r}[i]` and `{r}.len()` need no slice"), None),
                 );
                 return TypeKind::Error;
             }
@@ -10695,7 +10696,17 @@ impl<'a> Checker<'a> {
             Some(t @ TypeKind::Vec(_)) => t.clone(),
             // The written type is wrong and reported.
             Some(TypeKind::Error) => TypeKind::Error,
-            _ => {
+            Some(t) => {
+                let t = ty_str(t);
+                let fix = format!(
+                    "a struct is written `Name {{ field: value, .. }}`, with `Vec::{last}()` at a field that is a `Vec`"
+                );
+                let msg = format!("expected `{t}`, found a `Vec`");
+                self.diags
+                    .push(Diag::new("E0401", span, msg).fix(fix, None));
+                TypeKind::Error
+            }
+            None => {
                 self.diags.push(
                     Diag::new(
                         "E0401",
@@ -11084,13 +11095,14 @@ impl<'a> Checker<'a> {
                 );
             }
             (Mode::Exec, FnKind::Spec) => {
-                self.err(
-                    "E0505",
-                    span,
-                    format!(
-                        "`{name}` is a spec function and cannot be called from executable code"
-                    ),
+                let msg = format!(
+                    "`{name}` is a spec function and cannot be called from executable code"
                 );
+                let fix = format!(
+                    "compute it in place, or in a function whose `ensures` says that it gives the value of `{name}`; contracts, invariants and `assert` may call `{name}`"
+                );
+                self.diags
+                    .push(Diag::new("E0505", span, msg).fix(fix, None));
             }
             (Mode::Spec { .. }, FnKind::Exec) if cx.ghost => {
                 self.ghost_violation(
