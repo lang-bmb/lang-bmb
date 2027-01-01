@@ -9438,6 +9438,9 @@ mod body {
         if m == "unwrap" || m == "expect" {
             return String::from("handle each case explicitly; panics are not allowed");
         }
+        if m == "is_ok" || m == "is_err" || m == "is_some" || m == "is_none" || m == "ok" || m == "err" || m == "ok_or" || m == "map_err" || m == "and_then" || m == "unwrap_or" || m == "unwrap_or_else" || m == "unwrap_or_default" {
+            return String::from("`match` both cases: `match x { Ok(v) => .., Err(e) => .. }`, of an `Option` `match x { None => .., Some(v) => .. }`");
+        }
         if m == "iter" || m == "iter_mut" || m == "into_iter" || m == "map" || m == "for_each" {
             return String::from("use `while` with an index");
         }

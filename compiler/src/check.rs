@@ -1862,6 +1862,23 @@ fn system_builtins() -> Vec<(&'static str, Vec<TypeKind>, TypeKind, Effects)> {
             io_result(TypeKind::Int(IntTy::Usize)),
             Effects::ALLOC.union(Effects::IO).union(Effects::NONDET),
         ),
+        // `std::io::read(buf, max)`: at most `max` bytes of what has come,
+        // appended to `buf`; waits only when nothing has; `Ok(0)` at the end
+        // (Rust's `Stdin::read`, ADR-0209).
+        (
+            "std::io::read",
+            vec![
+                TypeKind::Ref {
+                    mutable: true,
+                    inner: mk(TypeKind::Vec(mk(TypeKind::Int(IntTy::U8)))),
+                },
+                TypeKind::Int(IntTy::Usize),
+            ],
+            io_result(TypeKind::Int(IntTy::Usize)),
+            Effects::ALLOC.union(Effects::IO).union(Effects::NONDET),
+        ),
+        // `std::io::flush()`: what was printed goes out now.
+        ("std::io::flush", Vec::new(), TypeKind::Unit, Effects::IO),
         // Slice (b), files: `std::fs::read(path)` the bytes of a file,
         // `read_to_string(path)` its text (an error if it is not UTF-8),
         // `write(path, data)` creates or truncates it and writes `data`.
@@ -9688,6 +9705,11 @@ impl<'a> Checker<'a> {
                     "unwrap" | "expect" => {
                         Some("handle each case explicitly; panics are not allowed")
                     }
+                    "is_ok" | "is_err" | "is_some" | "is_none" | "ok" | "err" | "ok_or"
+                    | "map_err" | "and_then" | "unwrap_or" | "unwrap_or_else"
+                    | "unwrap_or_default" => Some(
+                        "`match` both cases: `match x { Ok(v) => .., Err(e) => .. }`, of an `Option` `match x { None => .., Some(v) => .. }`",
+                    ),
                     "iter" | "iter_mut" | "into_iter" | "map" | "for_each" => {
                         Some("use `while` with an index")
                     }

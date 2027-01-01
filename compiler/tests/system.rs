@@ -184,6 +184,87 @@ fn args_need_nondet_and_make_a_test_reason() {
     assert!(lint.contains("W0909") && lint.contains("nondet"), "{lint}");
 }
 
+/// A line, then what comes of at most five bytes at a time, each answered at
+/// once, then the rest.
+const PIECES: &str = r#"#[summary("pieces")]
+mod app {
+    #[effects(alloc, io, nondet)]
+    fn main() -> () {
+        let mut line: String = String::new();
+        match std::io::read_line(&mut line) {
+            Ok(n) => {
+                print_str(line.as_str());
+            }
+            Err(e) => {}
+        }
+        std::io::flush();
+        let mut n: usize = 1;
+        for k in 0..100 {
+            let mut b: Vec<u8> = Vec::new();
+            match std::io::read(&mut b, if k == 3 { 0 } else { 5 }) {
+                Ok(m) => {
+                    n = m;
+                }
+                Err(why) => {
+                    print_str(why.message.as_str());
+                }
+            }
+            print_bytes(b.as_slice());
+            print_str("|");
+            std::io::flush();
+            if b.len() == 4 {
+                break;
+            }
+        }
+        let mut rest: Vec<u8> = Vec::new();
+        match std::io::read_to_end(&mut rest) {
+            Ok(got) => {
+                print_u64(got as u64);
+            }
+            Err(why2) => {
+                print_str(why2.message.as_str());
+            }
+        }
+    }
+}
+"#;
+
+/// `std::io::read` gives what has come and waits for no more, and
+/// `std::io::flush` sends what was printed (ADR-0209): the answer to a piece
+/// is here before the next piece is sent. The functions that read may be
+/// mixed.
+#[test]
+fn input_is_read_as_it_comes() {
+    use std::io::{Read, Write};
+    let dir = cli::fresh_dir();
+    let exe = dir.join("p");
+    cli::build(&cli::emit(&one(PIECES), false).ir.unwrap(), &exe).unwrap();
+    let mut child = Command::new(&exe)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (mut to, mut from) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    for (said, answer) in [
+        ("one\nab", "one\nab|"),
+        ("cdefgh", "cdefg|h||"),
+        ("xyz", "xyz|"),
+        ("wxyz", "wxyz|"),
+    ] {
+        to.write_all(said.as_bytes()).unwrap();
+        let mut got = vec![0; answer.len()];
+        from.read_exact(&mut got).unwrap();
+        assert_eq!(text(&got), answer);
+    }
+    to.write_all(&[b'r'; 70000]).unwrap();
+    drop(to);
+    let mut end = String::new();
+    from.read_to_string(&mut end).unwrap();
+    assert_eq!(end, "70000\n");
+    assert!(child.wait().unwrap().success());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Reads up to five lines, printing each result, then the rest of the
 /// input's length: the same program in Rust is `LINES_REF`.
 const LINES: &str = r#"#[summary("lines")]

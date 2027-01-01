@@ -3777,6 +3777,8 @@ impl<'p> Gen<'p> {
             ("@bmb_print_bytes".to_string(), TypeKind::Unit)
         } else if target == "eprint_str" {
             ("@bmb_eprint_bytes".to_string(), TypeKind::Unit)
+        } else if target == "std::io::flush" {
+            ("@bmb_flush_out".to_string(), TypeKind::Unit)
         } else if target == "std::env::args" {
             ("@bmb_args".to_string(), self.t.fns[&target].ret.clone())
         } else if target == "std::env::var" {

@@ -7754,6 +7754,8 @@ impl<'p, 'q> Enc<'p, 'q> {
                         | "std::env::args"
                         | "std::io::read_line"
                         | "std::io::read_to_end"
+                        | "std::io::read"
+                        | "std::io::flush"
                         | "std::fs::read"
                         | "std::fs::read_to_string"
                         | "std::fs::write"

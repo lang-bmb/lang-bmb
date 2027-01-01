@@ -259,3 +259,4 @@ appears as (a), (b), (c), or as (i), (ii), (iii) where the record already used L
 | [0206](0206-a-program-can-remove-an-empty-directory.md) | A program can remove an empty directory | Accepted |
 | [0207](0207-a-smaller-solver-memory-limit.md) | The memory limit of the solver is 256 MB | Accepted |
 | [0208](0208-a-lemma-knows-the-ranges-of-what-an-enum-parameter-holds.md) | A lemma knows the ranges of what an enum parameter holds | Accepted |
+| [0209](0209-a-program-can-read-what-has-come-and-send-what-it-printed.md) | A program can read what has come, and send what it printed | Accepted |

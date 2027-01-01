@@ -130,126 +130,149 @@ pub fn runtime(ir: &str) -> String {
 /// The message of a command-line argument that is not UTF-8.
 const ARGS_BAD: &str = "bmb: a command-line argument is not valid UTF-8\n";
 
-/// Standard input (ADR-0091 §2, slice (a)): `bmb_stdin_line` appends the
-/// next line (its `\n` included) to the `String` at `h` and
-/// `bmb_stdin_all` the rest of the input to the `Vec<u8>` at `h`, both
-/// through libc's buffered `stdin`, so the two may be mixed. A closed
-/// standard input (`EBADF`) reads as empty, as Rust's `Stdin` does. Each returns
-/// the number of bytes appended, or `-1 - errno` (errno 0: the line is not
-/// UTF-8). As Rust's `read_line`: a line that is not UTF-8 is taken back
-/// out of the buffer; on an OS error the bytes read stay when they are
-/// UTF-8. As Rust's `read_to_end`: the bytes read stay. Needs the `Vec`
-/// runtime and `bmb_utf8_valid`.
-const STDIN: &str = "@stdin = external global ptr
-declare i32 @fgetc(ptr)
-declare i32 @ferror(ptr)
-define internal i1 @bmb_stdin_closed() {
-  %ep = call ptr @__errno_location()
-  %e = load i32, ptr %ep
-  %badf = icmp eq i32 %e, 9
-  ret i1 %badf
+/// Standard input (ADR-0091 §2, slice (a); ADR-0209), read through a buffer
+/// of the program's own, so that what has come can be told from what is still
+/// to come. `bmb_stdin_fill` gives how many bytes are at hand, and asks the
+/// system once when there are none (0 at the end; a closed standard input,
+/// `EBADF`, reads as empty, as Rust's `Stdin` does); `bmb_stdin_take` moves
+/// some of them behind `h`. `bmb_stdin_line` appends the next line (its `\n`
+/// included) to the `String` at `h`, `bmb_stdin_all` the rest of the input
+/// and `bmb_stdin_read` at most `max` bytes of what has come to the
+/// `Vec<u8>` at `h`; the three may be mixed. Each returns the number of
+/// bytes appended, or `-1 - errno` (errno 0: the line is not UTF-8). As
+/// Rust's `read_line`: a line that is not UTF-8 is taken back out of the
+/// buffer; on an OS error the bytes read stay when they are UTF-8. As Rust's
+/// `read_to_end`: the bytes read stay. Needs the `Vec` runtime and
+/// `bmb_utf8_valid`.
+const STDIN: &str = "@bmb.in = internal global [65536 x i8] zeroinitializer
+@bmb.in_at = internal global i64 0
+@bmb.in_end = internal global i64 0
+define internal i64 @bmb_stdin_fill() {
+  %at = load i64, ptr @bmb.in_at
+  %end = load i64, ptr @bmb.in_end
+  %left = sub nuw i64 %end, %at
+  %none = icmp eq i64 %left, 0
+  br i1 %none, label %ask, label %have
+have:
+  ret i64 %left
+ask:
+  %got = call i64 @read(i32 0, ptr @bmb.in, i64 65536)
+  %fail = icmp slt i64 %got, 0
+  br i1 %fail, label %error, label %come
+come:
+  store i64 0, ptr @bmb.in_at
+  store i64 %got, ptr @bmb.in_end
+  ret i64 %got
+error:
+  %intr = call i1 @bmb_interrupted()
+  br i1 %intr, label %ask, label %os
+os:
+  %ec = call i64 @bmb_errno()
+  %closed = icmp eq i64 %ec, -10
+  %r = select i1 %closed, i64 0, i64 %ec
+  ret i64 %r
+}
+define internal void @bmb_stdin_take(ptr %h, i64 %n) {
+  %lp = getelementptr inbounds %bmb.vec, ptr %h, i32 0, i32 1
+  %cp = getelementptr inbounds %bmb.vec, ptr %h, i32 0, i32 2
+  %len = load i64, ptr %lp
+  %to = add nuw i64 %len, %n
+  br label %room
+room:
+  %cap = load i64, ptr %cp
+  %full = icmp ult i64 %cap, %to
+  br i1 %full, label %grow, label %copy
+grow:
+  call void @bmb_vec_grow(ptr %h, i64 1)
+  br label %room
+copy:
+  %buf = load ptr, ptr %h
+  %d = getelementptr inbounds i8, ptr %buf, i64 %len
+  %at = load i64, ptr @bmb.in_at
+  %f = getelementptr inbounds i8, ptr @bmb.in, i64 %at
+  call void @llvm.memcpy.p0.p0.i64(ptr %d, ptr %f, i64 %n, i1 false)
+  store i64 %to, ptr %lp
+  %at1 = add nuw i64 %at, %n
+  store i64 %at1, ptr @bmb.in_at
+  ret void
 }
 define internal i64 @bmb_stdin_line(ptr %h) {
 entry:
-  %f = load ptr, ptr @stdin
   %lp = getelementptr inbounds %bmb.vec, ptr %h, i32 0, i32 1
-  %cp = getelementptr inbounds %bmb.vec, ptr %h, i32 0, i32 2
   %start = load i64, ptr %lp
   br label %next
 next:
-  %c = call i32 @fgetc(ptr %f)
-  %eof = icmp slt i32 %c, 0
-  br i1 %eof, label %end, label %byte
-byte:
-  %len = load i64, ptr %lp
-  %cap = load i64, ptr %cp
-  %full = icmp eq i64 %len, %cap
-  br i1 %full, label %grow, label %put
-grow:
-  call void @bmb_vec_grow(ptr %h, i64 1)
-  br label %put
-put:
-  %buf = load ptr, ptr %h
-  %at = getelementptr inbounds i8, ptr %buf, i64 %len
-  %b = trunc i32 %c to i8
-  store i8 %b, ptr %at
-  %len1 = add nuw i64 %len, 1
-  store i64 %len1, ptr %lp
-  %nl = icmp eq i32 %c, 10
+  %n = call i64 @bmb_stdin_fill()
+  %some = icmp sgt i64 %n, 0
+  br i1 %some, label %first, label %check
+first:
+  %at = load i64, ptr @bmb.in_at
+  %f = getelementptr inbounds i8, ptr @bmb.in, i64 %at
+  br label %scan
+scan:
+  %i = phi i64 [ 0, %first ], [ %i1, %on ]
+  %i1 = add nuw i64 %i, 1
+  %p = getelementptr inbounds i8, ptr %f, i64 %i
+  %c = load i8, ptr %p
+  %nl = icmp eq i8 %c, 10
+  %last = icmp eq i64 %i1, %n
+  %stop = or i1 %nl, %last
+  br i1 %stop, label %take, label %on
+on:
+  br label %scan
+take:
+  call void @bmb_stdin_take(ptr %h, i64 %i1)
   br i1 %nl, label %check, label %next
-end:
-  %err = call i32 @ferror(ptr %f)
-  %bad = icmp ne i32 %err, 0
-  br i1 %bad, label %which, label %check
-which:
-  %closed = call i1 @bmb_stdin_closed()
-  br i1 %closed, label %check, label %os
-os:
-  %ec = call i64 @bmb_errno()
-  %olen = load i64, ptr %lp
-  %on = sub nuw i64 %olen, %start
-  %obuf = load ptr, ptr %h
-  %ofrom = getelementptr inbounds i8, ptr %obuf, i64 %start
-  %okeep = call i1 @bmb_utf8_valid(ptr %ofrom, i64 %on)
-  br i1 %okeep, label %osdone, label %osdrop
-osdrop:
-  store i64 %start, ptr %lp
-  br label %osdone
-osdone:
-  ret i64 %ec
 check:
-  %len2 = load i64, ptr %lp
-  %n = sub nuw i64 %len2, %start
-  %buf2 = load ptr, ptr %h
-  %from = getelementptr inbounds i8, ptr %buf2, i64 %start
-  %valid = call i1 @bmb_utf8_valid(ptr %from, i64 %n)
-  br i1 %valid, label %done, label %invalid
-invalid:
+  %ec = phi i64 [ %n, %next ], [ 0, %take ]
+  %len = load i64, ptr %lp
+  %k = sub nuw i64 %len, %start
+  %buf = load ptr, ptr %h
+  %from = getelementptr inbounds i8, ptr %buf, i64 %start
+  %valid = call i1 @bmb_utf8_valid(ptr %from, i64 %k)
+  %fine = icmp eq i64 %ec, 0
+  br i1 %valid, label %done, label %drop
+drop:
   store i64 %start, ptr %lp
-  ret i64 -1
+  %bad = select i1 %fine, i64 -1, i64 %ec
+  ret i64 %bad
 done:
-  ret i64 %n
+  %r = select i1 %fine, i64 %k, i64 %ec
+  ret i64 %r
 }
-declare i64 @fread(ptr, i64, i64, ptr)
 define internal i64 @bmb_stdin_all(ptr %h) {
 entry:
-  %f = load ptr, ptr @stdin
   %lp = getelementptr inbounds %bmb.vec, ptr %h, i32 0, i32 1
-  %cp = getelementptr inbounds %bmb.vec, ptr %h, i32 0, i32 2
   %start = load i64, ptr %lp
   br label %next
 next:
-  %len = load i64, ptr %lp
-  %cap = load i64, ptr %cp
-  %full = icmp eq i64 %len, %cap
-  br i1 %full, label %grow, label %read
-grow:
-  call void @bmb_vec_grow(ptr %h, i64 1)
-  br label %read
-read:
-  %len1 = load i64, ptr %lp
-  %cap1 = load i64, ptr %cp
-  %room = sub nuw i64 %cap1, %len1
-  %buf = load ptr, ptr %h
-  %at = getelementptr inbounds i8, ptr %buf, i64 %len1
-  %got = call i64 @fread(ptr %at, i64 1, i64 %room, ptr %f)
-  %len2 = add nuw i64 %len1, %got
-  store i64 %len2, ptr %lp
-  %none = icmp eq i64 %got, 0
-  br i1 %none, label %end, label %next
+  %n = call i64 @bmb_stdin_fill()
+  %some = icmp sgt i64 %n, 0
+  br i1 %some, label %take, label %end
+take:
+  call void @bmb_stdin_take(ptr %h, i64 %n)
+  br label %next
 end:
-  %err = call i32 @ferror(ptr %f)
-  %bad = icmp ne i32 %err, 0
-  br i1 %bad, label %which, label %done
-which:
-  %closed = call i1 @bmb_stdin_closed()
-  br i1 %closed, label %done, label %os
-os:
-  %ec = call i64 @bmb_errno()
-  ret i64 %ec
-done:
-  %len3 = load i64, ptr %lp
-  %n = sub nuw i64 %len3, %start
+  %len = load i64, ptr %lp
+  %k = sub nuw i64 %len, %start
+  %fine = icmp eq i64 %n, 0
+  %r = select i1 %fine, i64 %k, i64 %n
+  ret i64 %r
+}
+define internal i64 @bmb_stdin_read(ptr %h, i64 %max) {
+  %zero = icmp eq i64 %max, 0
+  br i1 %zero, label %none, label %ask
+none:
+  ret i64 0
+ask:
+  %n = call i64 @bmb_stdin_fill()
+  %some = icmp sgt i64 %n, 0
+  br i1 %some, label %take, label %end
+take:
+  %k = call i64 @llvm.umin.i64(i64 %n, i64 %max)
+  call void @bmb_stdin_take(ptr %h, i64 %k)
+  ret i64 %k
+end:
   ret i64 %n
 }
 ";
@@ -264,7 +287,6 @@ done:
 /// returns 0, or `-1 - code`. Needs the heap and `Vec` runtimes and
 /// `bmb_utf8_valid`.
 const FS: &str = "declare i32 @open(ptr, i32, ...)
-declare i64 @read(i32, ptr, i64)
 declare i64 @write(i32, ptr, i64)
 declare i32 @close(i32)
 define internal i64 @bmb_fd_read_all(i32 %fd, ptr %h) {
@@ -1204,7 +1226,9 @@ reaped:
 /// `bmb_rt_child_drop` (the drop glue) closes both and does not wait,
 /// Rust's `Drop`. A `FILE` that `fdopen` cannot make (no memory) is null
 /// and its operations fail with `EBADF`.
-const CHILD: &str = "declare ptr @fdopen(i32, ptr)
+const CHILD: &str = "declare i32 @fgetc(ptr)
+declare i32 @ferror(ptr)
+declare ptr @fdopen(i32, ptr)
 declare i32 @fclose(ptr)
 @bmb.mode_w = private unnamed_addr constant [2 x i8] c\"w\\00\"
 @bmb.mode_r = private unnamed_addr constant [2 x i8] c\"r\\00\"
@@ -1485,7 +1509,8 @@ define internal i64 @bmb_child_id(ptr %c) {
 /// `std::io::Error` (Rust's `Display`): `strerror` and ` (os error N)` for
 /// an OS error, Rust's own text for invalid UTF-8 (code 0) and for a path
 /// with a NUL byte (code 1000).
-const IO_COMMON: &str = "define internal i64 @bmb_errno() {
+const IO_COMMON: &str = "declare i64 @read(i32, ptr, i64)
+define internal i64 @bmb_errno() {
   %ep = call ptr @__errno_location()
   %e = load i32, ptr %ep
   %w = sext i32 %e to i64
@@ -1554,7 +1579,7 @@ enum Payload {
 /// The built-ins whose result is `Result<T, std::io::Error>`: path, the
 /// runtime function, its flattened parameters (as the call passes the
 /// built-in's arguments) and what it gives on success.
-const IO_BUILTINS: [(&str, &str, &[&str], Payload); 18] = [
+const IO_BUILTINS: [(&str, &str, &[&str], Payload); 19] = [
     (
         "std::io::read_line",
         "bmb_stdin_line",
@@ -1565,6 +1590,12 @@ const IO_BUILTINS: [(&str, &str, &[&str], Payload); 18] = [
         "std::io::read_to_end",
         "bmb_stdin_all",
         &["ptr"],
+        Payload::Count,
+    ),
+    (
+        "std::io::read",
+        "bmb_stdin_read",
+        &["ptr", "i64"],
         Payload::Count,
     ),
     (
@@ -1773,7 +1804,7 @@ err:
         );
     }
     let children = used.iter().any(|(p, ..)| *p == "std::process::spawn");
-    if children || used.iter().any(|(p, ..)| p.starts_with("std::io::")) {
+    if used.iter().any(|(p, ..)| p.starts_with("std::io::")) {
         out.push_str(STDIN);
     }
     let runs = children || used.iter().any(|(p, ..)| *p == "std::process::run");

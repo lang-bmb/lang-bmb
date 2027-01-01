@@ -4593,6 +4593,7 @@ mod codegen {
         let mut out: Vec<IoRow> = Vec::new();
         out.push(io_row("std::io::read_line", "bmb_stdin_line", "p", 0));
         out.push(io_row("std::io::read_to_end", "bmb_stdin_all", "p", 0));
+        out.push(io_row("std::io::read", "bmb_stdin_read", "pi", 0));
         out.push(io_row("std::fs::read", "bmb_rt_fs_read", "pi", 1));
         out.push(io_row("std::fs::read_to_string", "bmb_rt_fs_read_to_string", "pi", 1));
         out.push(io_row("std::fs::write", "bmb_rt_fs_write", "pipi", 2));
@@ -4648,7 +4649,7 @@ mod codegen {
         let children: bool = types::has(used.as_slice(), "std::process::spawn");
         let run: bool = types::has(used.as_slice(), "std::process::run");
         let runs: bool = children || run;
-        if children || any_io {
+        if any_io {
             out.push_str(codegen_text::sys_stdin().as_str());
         }
         if runs || any_fs {
@@ -5525,6 +5526,9 @@ mod codegen {
         }
         if target == "std::env::var" {
             return String::from("@bmb_env_var");
+        }
+        if target == "std::io::flush" {
+            return String::from("@bmb_flush_out");
         }
         if target == "std::time::monotonic_ms" {
             return String::from("@bmb_monotonic_ms");

@@ -22,9 +22,11 @@ The language surface carries its own version, apart from the compiler crate's.
 - `std::str::char_vec` gives the characters of a text in order, as Rust's `s.chars().collect::<Vec<char>>()`, with a contract that says which.
 - `std::utf8::from_utf8_lossy` gives the text of any bytes, as Rust's `String::from_utf8_lossy`: what is not UTF-8 becomes U+FFFD, one for each longest beginning of a character. The contract says exactly which text. `std::utf8::valid_up_to` takes about two thirds of the time on text that mixes ASCII with other characters.
 - `std::fs::remove_dir` removes a directory that is empty, as Rust's does, and is an error for one that is not (ADR-0206). A program could make directories and not take them away.
+- `std::io::read` reads at most so many bytes of what has come and waits only when nothing has, and `std::io::flush` sends what was printed (ADR-0209). A program that answers over a connection that stays open could not be written.
 
 ### Compiler
 
+- E0404 for a method that `Result` and `Option` have in Rust and not here (`is_ok`, `is_some`, `unwrap_or`, `map_err` and their kind) shows the `match` to write. Agents who read a refusal without it tried one method after another.
 - A refused proof names every spec function that it sees only by name, also one whose value is a struct or a slice. Such a one was left out, so a contract that holds was refused with "counterexample" and no word on `#[uses(..)]`.
 - An argument beside a `&mut` one may hold an `if` or a `match` wherever it stands: inside a range (`put(out, &t[0..(if b { n } else { 0 })])`), a struct literal or a field. The call was refused (E0410) although the variable was not used there.
 - A proof that does not go through is refused sooner. The solver's memory limit is 256 MB instead of 1,024 (ADR-0207): an undecided query ran until it filled the limit, so a wrong function took 20 to 45 seconds and takes 3 to 7.
