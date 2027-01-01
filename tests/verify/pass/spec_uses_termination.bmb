@@ -1,0 +1,17 @@
+#[summary("A recursive spec fn proves that it ends with the definitions that it names")]
+mod spec_uses_termination {
+    spec fn step(i: usize) -> usize {
+        i / 2 + 1
+    }
+
+    #[uses(step)]
+    spec fn walk(i: usize) -> usize
+        decreases i,
+    {
+        if i <= 1 {
+            0
+        } else {
+            walk(i - step(i))
+        }
+    }
+}

@@ -1507,6 +1507,10 @@
    "out": "2641b377ffa5301f",
    "src": "cbedf8da120ba7e1"
   },
+  "tests/verify/fail/spec_uses_mutual.bmb": {
+   "out": "1dc2174b1b3f0f2c",
+   "src": "4e1c14537bcc07c1"
+  },
   "tests/verify/fail/string_lengths.bmb": {
    "out": "8e613f8700f3779b",
    "src": "d688c70569191e50"
@@ -1522,6 +1526,10 @@
   "tests/verify/fail/subslices.bmb": {
    "out": "2267b7ee8327ffef",
    "src": "1d0ec6fb82ddfaa2"
+  },
+  "tests/verify/fail/table_hint.bmb": {
+   "out": "9bfaaf2654bcd327",
+   "src": "5166ce5b07b90baa"
   },
   "tests/verify/fail/text_ord.bmb": {
    "out": "bc79d0b78d8d0159",
@@ -1850,6 +1858,10 @@
   "tests/verify/pass/spec_unfolding.bmb": {
    "out": "28bf6251537d5dba",
    "src": "4731a64d92fb8350"
+  },
+  "tests/verify/pass/spec_uses_termination.bmb": {
+   "out": "34a3cca7852276cb",
+   "src": "b0c4e71d2ebff9d6"
   },
   "tests/verify/pass/spec_widening.bmb": {
    "out": "b40f44798477c44c",

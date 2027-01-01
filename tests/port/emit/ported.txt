@@ -524,10 +524,12 @@ tests/verify/fail/slices.bmb
 tests/verify/fail/spec_array_results.bmb
 tests/verify/fail/spec_range_fail.bmb
 tests/verify/fail/spec_unfolding.bmb
+tests/verify/fail/spec_uses_mutual.bmb
 tests/verify/fail/string_lengths.bmb
 tests/verify/fail/strings.bmb
 tests/verify/fail/structs.bmb
 tests/verify/fail/subslices.bmb
+tests/verify/fail/table_hint.bmb
 tests/verify/fail/text_ord.bmb
 tests/verify/fail/trait_contracts.bmb
 tests/verify/fail/trait_defaults.bmb
@@ -610,6 +612,7 @@ tests/verify/pass/spec_array_results.bmb
 tests/verify/pass/spec_cast.bmb
 tests/verify/pass/spec_range.bmb
 tests/verify/pass/spec_unfolding.bmb
+tests/verify/pass/spec_uses_termination.bmb
 tests/verify/pass/spec_widening.bmb
 tests/verify/pass/strings.bmb
 tests/verify/pass/structs.bmb

@@ -10645,6 +10645,17 @@ fn verify_pass(
         // Definitional axioms of revealed spec fns, filtered per obligation.
         let mut axioms: Vec<(String, String)> = Vec::new();
         let mut axiom_parts: Vec<AxiomParts> = Vec::new();
+        let mut reveal = |recursive: bool| {
+            for u in prog.revealed(path, d.f, &d.mod_path) {
+                let base = t.insts.get(&u).map_or(&u, |(b, _)| b);
+                if recursive || !t.recursive.contains_key(base) {
+                    let key = spec_key(&u, t);
+                    let (ax, parts) = crate::touch::deferred(&key, || prog.axiom(&u));
+                    axioms.push((key, ax));
+                    axiom_parts.extend(parts);
+                }
+            }
+        };
 
         let job = REFINE.with(|r| r.borrow().as_ref().map(|x| x.jobs.get(path).cloned()));
         match (job, d.f.kind) {
@@ -10653,12 +10664,7 @@ fn verify_pass(
             // an executable function's), no body.
             (Some(None), _) => continue,
             (Some(Some(job)), _) => {
-                for u in prog.revealed(path, d.f, &d.mod_path) {
-                    let key = spec_key(&u, t);
-                    let (ax, parts) = crate::touch::deferred(&key, || prog.axiom(&u));
-                    axioms.push((key, ax));
-                    axiom_parts.extend(parts);
-                }
+                reveal(true);
                 enc.entry_params(d.f);
                 let at = RefineAt::Version {
                     own_domain: job.own_domain,
@@ -10677,26 +10683,19 @@ fn verify_pass(
                     continue;
                 };
                 let Some(dec) = &d.f.decreases else { continue };
+                // A recursive definition is sound only once its own
+                // termination is proved, which may rest on this one.
+                reveal(false);
                 enc.termination(d.f, comp, dec);
             }
             // A lemma (ADR-0062 §2): its body is ghost code, proved like an
             // executable function's against its contract.
             (None, FnKind::Proof) => {
-                for u in prog.revealed(path, d.f, &d.mod_path) {
-                    let key = spec_key(&u, t);
-                    let (ax, parts) = crate::touch::deferred(&key, || prog.axiom(&u));
-                    axioms.push((key, ax));
-                    axiom_parts.extend(parts);
-                }
+                reveal(true);
                 enc.proof_body(d.f);
             }
             (None, FnKind::Exec) => {
-                for u in prog.revealed(path, d.f, &d.mod_path) {
-                    let key = spec_key(&u, t);
-                    let (ax, parts) = crate::touch::deferred(&key, || prog.axiom(&u));
-                    axioms.push((key, ax));
-                    axiom_parts.extend(parts);
-                }
+                reveal(true);
                 enc = Enc::in_place(&prog, path, &d.mod_path);
                 enc.exec_body(d.f);
             }
@@ -11066,6 +11065,16 @@ fn verify_pass(
                     &format!("{q}{relevant_text}"),
                     &d.mod_path,
                 )
+            };
+            // The definitions in the query that hold a table.
+            let tables_of = || {
+                let held = |(k, ax): &&(String, String)| {
+                    relevant_text.contains(k.as_str()) && ax.matches("(store ").count() >= 256
+                };
+                let held = spec_syms
+                    .iter()
+                    .filter(|(_, s)| axioms.iter().filter(held).any(|(k, _)| k.starts_with(s)));
+                held.map(|(p, _)| format!("`{p}`")).collect::<Vec<_>>()
             };
             // One name for the instances of a generic spec fn.
             let hint_of = |hidden: &[(String, String)]| {
@@ -11621,7 +11630,8 @@ fn verify_pass(
                     }
                     let hint: Vec<String> = hint_of(&hidden_of());
                     let nonlinear = has_nonlinear_product(&format!("{q}{relevant_text}"));
-                    diags.push(with_range(with_hint(d, &hint, nonlinear), o.code));
+                    let d = with_range(with_hint(d, &hint, nonlinear), o.code);
+                    diags.push(with_tables(d, &tables_of()));
                 }
                 // The resource limit can also stop a command before `check-sat`.
                 Err(e) if smt::limit_reason(&e).is_some() => {
@@ -11635,7 +11645,7 @@ fn verify_pass(
                     if bounded_none {
                         d.bounded = Some((BOUND, BOUND_LEN));
                     }
-                    diags.push(d);
+                    diags.push(with_tables(d, &tables_of()));
                 }
                 Err(e) => {
                     diags.push(Diag::new("E0812", o.span, format!("solver error: {e}")));
@@ -12655,6 +12665,16 @@ fn with_results(d: Diag, results: &[String]) -> Diag {
         None => part,
     };
     d.fix(msg, None)
+}
+
+/// The hint for a question left open that holds the whole of a table.
+fn with_tables(d: Diag, tables: &[String]) -> Diag {
+    if tables.is_empty() {
+        return d;
+    }
+    let before = d.fix.as_ref().map(|f| format!("{}; also, ", f.message));
+    let before = before.unwrap_or_default();
+    d.fix(format!("{before}the question holds every element of the table in {}: a contract that names a `spec fn` whose body calls it keeps the table out of its callers' proofs", tables.join(", ")), None)
 }
 
 /// The hint for an argument of a lemma outside its type (E0819), after the

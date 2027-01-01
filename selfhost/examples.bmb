@@ -504,7 +504,7 @@ mod examples {
             ex.reason = odd;
             return ex;
         }
-        let mut shown: encode_query::Revealed = encode_query::revealed_axioms(pg, path, def);
+        let mut shown: encode_query::Revealed = encode_query::revealed_axioms(pg, path, def, true);
         enc.entry_params(&def.d, pg);
         let inputs: Vec<encode_spec::Shown> = enc.inputs.clone();
         let reqs: Vec<String> = enc.entry_requires(&def.d, pg);

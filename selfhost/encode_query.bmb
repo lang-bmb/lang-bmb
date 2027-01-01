@@ -784,10 +784,11 @@ mod encode_query {
                 None => { return None; },
                 Some(dec) => enc.termination(&def.d, comp, dec, pg),
             }
-            let cx0: Ctx = Ctx { header: head, prefix: prefix, decls: encode_terms::join(enc.fr.decls.as_slice(), "\n"), limit: limit, axioms: Vec::new(), parts: Vec::new(), valid: Vec::new(), sds: to_decls(sds), dts: to_dts(dts), consts: enc.fr.decls.clone(), own: enc.leaf_facts.clone() };
+            let rv0: Revealed = revealed_axioms(pg, path, def, false);
+            let cx0: Ctx = Ctx { header: head, prefix: prefix, decls: encode_terms::join(enc.fr.decls.as_slice(), "\n"), limit: limit, axioms: rv0.axioms, parts: rv0.parts, valid: Vec::new(), sds: to_decls(sds), dts: to_dts(dts), consts: enc.fr.decls.clone(), own: enc.leaf_facts.clone() };
             return Some(Encoded { cx: cx0, obls: enc.obls, inputs: Vec::new(), trivial: enc.trivial, roots: enc.roots });
         }
-        let rv: Revealed = revealed_axioms(pg, path, def);
+        let rv: Revealed = revealed_axioms(pg, path, def, true);
         let mut ex: encode_exec::Exec = encode_exec::in_place(pg, path, def.unit.as_str(), trust, 100000);
         if body::is_proof(def.d.kind) {
             ex.proof_body(&def.d, pg);
@@ -1564,7 +1565,7 @@ mod encode_query {
             let cx0: Ctx = Ctx { header: head, prefix: prefix, decls: encode_terms::join(enc.fr.decls.as_slice(), "\n"), limit: limit, axioms: Vec::new(), parts: Vec::new(), valid: Vec::new(), sds: to_decls(sds), dts: to_dts(dts), consts: enc.fr.decls.clone(), own: enc.leaf_facts.clone() };
             return Some(Reaching { cx: cx0, points: Vec::new() });
         }
-        let rv: Revealed = revealed_axioms(pg, path, def);
+        let rv: Revealed = revealed_axioms(pg, path, def, true);
         let mut ex: encode_exec::Exec = encode_exec::in_place(pg, path, def.unit.as_str(), trust, 100000);
         ex.reaching = true;
         if body::is_proof(def.d.kind) {
@@ -1847,7 +1848,7 @@ mod encode_query {
             1
         };
         let limit: String = types::cat3("(set-option :rlimit ", encode_terms::dec(share).as_str(), ")");
-        let rv: Revealed = revealed_axioms(pg, path, def);
+        let rv: Revealed = revealed_axioms(pg, path, def, true);
         let mut ex: encode_exec::Exec = encode_exec::new_exec(pg, path, def.unit.as_str());
         ex.trust = trust.clone();
         ex.entry_params(&def.d, pg);
@@ -1918,15 +1919,18 @@ mod encode_query {
         retry_over(cx, cx.parts.as_slice(), decls, pg, q)
     }
 
-    #[summary("The definitions definition def at path reveals, each by what marks it in a text with its text from encode_spec::axiom, and their parts (the axioms of stage0 verify_pass and of the satisfiability checks)")]
+    #[summary("The definitions definition def at path reveals, each by what marks it in a text with its text from encode_spec::axiom, and their parts (the axioms of stage0 verify_pass and of the satisfiability checks). Without recursive not those of recursive spec fns, which are sound only once their own termination is proved")]
     #[effects(alloc)]
-    fn revealed_axioms(pg: &encode_spec::Prog, path: &str, def: &encode_spec::Def) -> Revealed {
+    fn revealed_axioms(pg: &encode_spec::Prog, path: &str, def: &encode_spec::Def, recursive: bool) -> Revealed {
         let mut axioms: Vec<encode_terms::Pair> = Vec::new();
         let mut parts: Vec<encode_spec::AxiomParts> = Vec::new();
         let shown: Vec<String> = encode_spec::revealed(pg, path, &def.d, def.unit.as_str());
         for i in 0..shown.len()
             invariant 0 <= i && i <= shown.len(),
         {
+            if !recursive && pg.recursive.has(encode_spec::generic_path(shown[i].as_str()).as_str()) {
+                continue;
+            }
             let ax: encode_spec::Axiom = encode_spec::axiom(pg, shown[i].as_str());
             axioms.push(encode_terms::Pair { a: encode_decls::spec_key(shown[i].as_str(), &pg.pr.t), b: ax.text.clone() });
             for k in 0..ax.parts.len()

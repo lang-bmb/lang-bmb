@@ -29,6 +29,8 @@ The language surface carries its own version, apart from the compiler crate's.
 
 ### Compiler
 
+- The termination proof of a recursive `spec fn` sees the definitions named in its `#[uses(..)]`, but for those that are recursive themselves. The refusal had told the writer to add names there, which changed nothing.
+- A proof left undecided says when its question holds every element of a table of 256 or more, and how to keep the table out of it. The reason could only be found by reading the query.
 - A table that is a const is the same value to code and to proofs. A lemma about `&TABLE[0..n]` did not reach the slice that code passes when the table was long, so a table of 1,400 entries could not be used with what was proved of it.
 - `bmb examples` reads the definitions of generic specification functions, as it does those of others. It had shown values that the contract does not allow, such as a buffer longer than what holds it.
 - The hint of a refused proof names a generic function without its type arguments also when they have a unit's path, and a value of a generic type is shown by the type's name alone (`Buf { .. }`; it was `Span> { .. }`).

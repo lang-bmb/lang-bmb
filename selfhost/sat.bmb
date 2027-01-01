@@ -230,7 +230,7 @@ mod sat {
             return Det { path: String::from(path), span: def.d.span, kind: 3, input: String::new(), first: String::new(), second: String::new() };
         }
         let span: source::Span = def.d.post[0].span.to(def.d.post[last - 1].span);
-        let shown: encode_query::Revealed = encode_query::revealed_axioms(pg, path, def);
+        let shown: encode_query::Revealed = encode_query::revealed_axioms(pg, path, def, true);
         let mut ex: encode_exec::Exec = encode_exec::new_exec(pg, path, def.unit.as_str());
         ex.entry_params(&def.d, pg);
         let inputs: Vec<encode_spec::Shown> = ex.inputs.clone();
@@ -277,7 +277,7 @@ mod sat {
         {
             match pg.defs.nth(n) {
                 None => {},
-                Some(at) => { let path: String = pg.defs.key(n); let def: encode_spec::Def = pg.defs.items[at].clone(); if !def.inst && is_exec(def.d.kind) && def.d.pre.len() > 0 && !stdlib::in_std(path.as_str()) { match pg.pr.t.fns.find(path.as_str()) { None => {}, Some(si) => { let sig: types::FnSig = pg.pr.t.fns.items[si].clone(); let span: source::Span = def.d.pre[0].span.to(def.d.pre[def.d.pre.len() - 1].span); let shown: encode_query::Revealed = encode_query::revealed_axioms(pg, path.as_str(), &def); let mut ex: encode_exec::Exec = encode_exec::new_exec(pg, path.as_str(), def.unit.as_str()); ex.entry_params(&def.d, pg); let req: Vec<String> = ex.entry_requires(&def.d, pg); encode_exec::extend(&mut ex.enc.pc, req.as_slice()); if st.down { rows.push(Pre { path: path.clone(), span: span, verdict: 2 }); } else { let cx: encode_query::Ctx = ctx(&sig, ex.enc.fr.decls.as_slice(), &shown, ex.valid_defs.as_slice(), sds, dts, query, rlimit); let verdict: u8 = sat_of(&mut st, z3, who, &cx, pg, ex.enc.pc.as_slice()); rows.push(Pre { path: path.clone(), span: span, verdict: verdict }); } }, } } },
+                Some(at) => { let path: String = pg.defs.key(n); let def: encode_spec::Def = pg.defs.items[at].clone(); if !def.inst && is_exec(def.d.kind) && def.d.pre.len() > 0 && !stdlib::in_std(path.as_str()) { match pg.pr.t.fns.find(path.as_str()) { None => {}, Some(si) => { let sig: types::FnSig = pg.pr.t.fns.items[si].clone(); let span: source::Span = def.d.pre[0].span.to(def.d.pre[def.d.pre.len() - 1].span); let shown: encode_query::Revealed = encode_query::revealed_axioms(pg, path.as_str(), &def, true); let mut ex: encode_exec::Exec = encode_exec::new_exec(pg, path.as_str(), def.unit.as_str()); ex.entry_params(&def.d, pg); let req: Vec<String> = ex.entry_requires(&def.d, pg); encode_exec::extend(&mut ex.enc.pc, req.as_slice()); if st.down { rows.push(Pre { path: path.clone(), span: span, verdict: 2 }); } else { let cx: encode_query::Ctx = ctx(&sig, ex.enc.fr.decls.as_slice(), &shown, ex.valid_defs.as_slice(), sds, dts, query, rlimit); let verdict: u8 = sat_of(&mut st, z3, who, &cx, pg, ex.enc.pc.as_slice()); rows.push(Pre { path: path.clone(), span: span, verdict: verdict }); } }, } } },
             }
         }
         prove::let_go(&mut st.slot);

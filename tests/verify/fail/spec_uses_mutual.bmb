@@ -1,0 +1,34 @@
+#[summary("Two spec fns that each name the other: neither definition may be used to prove that the other ends")]
+mod spec_uses_mutual {
+    #[uses(wide)]
+    spec fn deep(n: usize) -> i64
+        decreases n,
+    {
+        if n == 0 {
+            wide::<u8>(0, 0)
+        } else {
+            deep(n) + 1
+        }
+    }
+
+    #[uses(g)]
+    spec fn f(n: usize) -> i64
+        decreases n,
+    {
+        f(n) + 1
+    }
+
+    #[uses(f)]
+    spec fn g(n: usize) -> i64
+        decreases n,
+    {
+        g(n) + 1
+    }
+
+    #[uses(deep)]
+    spec fn wide<T: Copy>(x: T, n: usize) -> i64
+        decreases n,
+    {
+        wide::<T>(x, n) + 1
+    }
+}
