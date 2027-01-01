@@ -3794,9 +3794,9 @@ impl<'p> Gen<'p> {
             // Input and output (ADR-0091 §2): a `Result` through the
             // caller's memory.
             (sys::wrapper(&target), self.t.fns[&target].ret.clone())
-        } else if target == "std::sha256::compress" {
+        } else if target == "std::sha256::compress_run" {
             (
-                "@bmb_sha256_compress".into(),
+                "@bmb_sha256_run".into(),
                 self.t.fns[&target].ret.clone(),
             )
         } else if csub.is_empty() {
@@ -4531,7 +4531,7 @@ pub fn emit_with(
     if ir.contains("@bmb_utf8_valid(") {
         ir.push_str(text::TEXT_UTF8);
     }
-    if ir.contains("@bmb_sha256_compress(") {
+    if ir.contains("@bmb_sha256_run(") {
         ir.push_str(text::SHA256);
     }
 
