@@ -101,7 +101,7 @@ done
 # was the longest job and passed the time limit on a slow machine. What only
 # all the parts tell together, a table of the checker that no edit changes,
 # is asked after the jobs.
-audit_shards=2
+audit_shards=3
 audit_jobs=()
 audit_parts=()
 rm -rf target/key-audit
