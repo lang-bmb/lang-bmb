@@ -106,8 +106,8 @@ mod base64 {
 
     #[effects(pure)]
     #[uses(pads, sym, val, vz, well_formed)]
-    fn checked(tab: &[u8], t: &[u8]) -> (r: bool)
-        requires is_table(tab),
+    fn checked_from(tab: &[u8], t: &[u8], from: usize) -> (r: bool)
+        requires is_table(tab), ok_upto(t, from),
         ensures valid_result(t, r),
     {
         let m: usize = t.len();
@@ -124,7 +124,7 @@ mod base64 {
             0
         };
         let mut ok: bool = true;
-        let mut i: usize = 0;
+        let mut i: usize = from;
         while i < m && ok
             invariant i <= m, ok ==> ok_upto(t, i), !ok ==> 0 < i && bad_at(t, i - 1),
             decreases m - i,
@@ -201,18 +201,32 @@ mod base64 {
 
     #[summary("The bytes `t` encodes, or `None` when it is not a canonical encoding")]
     #[effects(alloc)]
-    #[uses(dec_len, decodes, kept, pads, sym, val, vz)]
+    #[uses(dec_len, decodes, kept, ok_upto, pads, sym, syms4, val, vz, well_formed)]
     fn decode(t: &[u8]) -> (r: Option<Vec<u8>>)
         ensures decoded(t, r),
     {
         let tab: [u8; 256] = table();
-        if !checked(&tab, t) {
+        let m: usize = t.len();
+        if m % 4 != 0 {
             return None;
         }
-        let m: usize = t.len();
-        let groups: usize = m / 4;
-        let p: usize = if m >= 1 && t[m - 1] == b'=' {
-            if m >= 2 && t[m - 2] == b'=' {
+        if m == 0 {
+            return Some(Vec::new());
+        }
+        let last: usize = m / 4 - 1;
+        let mut v: Vec<u8> = Vec::with_capacity(3 * last + 3);
+        for g in 0..last
+            invariant m == t.len(), last * 4 + 4 == m, ok_upto(t, 4 * g), dec_prefix(t, v.as_slice(), 3 * g),
+        {
+            if !push_whole(&tab, &mut v, t, g) {
+                return None;
+            }
+        }
+        if !checked_from(&tab, t, 4 * last) {
+            return None;
+        }
+        let p: usize = if t[m - 1] == b'=' {
+            if t[m - 2] == b'=' {
                 2
             } else {
                 1
@@ -220,16 +234,7 @@ mod base64 {
         } else {
             0
         };
-        let mut v: Vec<u8> = Vec::with_capacity(3 * groups);
-        if groups > 0 {
-            let last: usize = groups - 1;
-            for g in 0..last
-                invariant m == t.len(), groups * 4 == m, well_formed(t), dec_prefix(t, v.as_slice(), 3 * g),
-            {
-                push_bytes(&tab, &mut v, t, g, 3);
-            }
-            push_bytes(&tab, &mut v, t, last, 3 - p);
-        }
+        push_bytes(&tab, &mut v, t, last, 3 - p);
         Some(v)
     }
 
@@ -373,6 +378,10 @@ mod base64 {
         3 * g + 3 <= s.len()
     }
 
+    spec fn group_in4(t: &[u8], g: usize) -> bool {
+        4 * g + 4 <= t.len()
+    }
+
     spec fn groups_done(t: &[u8], g: usize) -> bool {
         t.len() == 4 * g
     }
@@ -426,7 +435,7 @@ mod base64 {
         ensures valid_result(t, r),
     {
         let tab: [u8; 256] = table();
-        checked(&tab, t)
+        checked_from(&tab, t, 0)
     }
 
     spec fn is_vz(c: u8, r: u8) -> bool {
@@ -520,6 +529,12 @@ mod base64 {
         all < 64
     }
 
+    #[uses(sym, val, vz)]
+    proof fn plain_value(c: u8)
+        requires sym(c),
+        ensures vz(c) == val(c),
+    {}
+
     #[summary("Appends the first `c` bytes the characters of group `g` encode")]
     #[effects(alloc)]
     #[uses(dec_byte, kept)]
@@ -570,6 +585,17 @@ mod base64 {
         t.push(b'=');
     }
 
+    #[summary("Appends the three bytes the characters of group `g`, of the values `x0` to `x3`, encode")]
+    #[effects(alloc)]
+    #[uses(dec_byte, kept)]
+    fn push_three(v: &mut Vec<u8>, t: &[u8], g: usize, x0: u8, x1: u8, x2: u8, x3: u8) -> ()
+        requires group_in4(t, g), is_vz(t[4 * g], x0), is_vz(t[4 * g + 1], x1), is_vz(t[4 * g + 2], x2), is_vz(t[4 * g + 3], x3), six(x0), six(x1), six(x2), six(x3),
+        ensures appended(v.as_slice(), old(v).as_slice(), t, g, 3),
+    {
+        let three: [u8; 3] = [byte0(x0, x1), byte1(x1, x2), byte2(x2, x3)];
+        v.extend_from_slice(&three);
+    }
+
     #[summary("Appends the encoding of the last group `g` of `s`, of two bytes")]
     #[effects(alloc)]
     #[uses(at0, d0, d1, d2, dec_byte, e0, e1, e2, enc_at, kept, sym, val, vz)]
@@ -583,6 +609,40 @@ mod base64 {
         t.push(char_of(field1(d0, d1)));
         t.push(char_of(field2(d1, 0)));
         t.push(b'=');
+    }
+
+    #[summary("Appends the three bytes the characters of group `g` encode, when all four are in the alphabet, `=` left out")]
+    #[effects(alloc)]
+    #[uses(sym, syms4)]
+    fn push_whole(tab: &[u8], v: &mut Vec<u8>, t: &[u8], g: usize) -> (r: bool)
+        requires is_table(tab), group_in4(t, g),
+        ensures pushed_whole(r, v.as_slice(), old(v).as_slice(), t, g),
+    {
+        let x0: u8 = tab[t[4 * g] as usize];
+        let x1: u8 = tab[t[4 * g + 1] as usize];
+        let x2: u8 = tab[t[4 * g + 2] as usize];
+        let x3: u8 = tab[t[4 * g + 3] as usize];
+        assert(x0 | x1 | x2 | x3 < 64 ==> x0 < 64 && x1 < 64 && x2 < 64 && x3 < 64) by (bit_vector);
+        assert(x0 < 64 && x1 < 64 && x2 < 64 && x3 < 64 ==> x0 | x1 | x2 | x3 < 64) by (bit_vector);
+        if x0 | x1 | x2 | x3 >= 64 {
+            return false;
+        }
+        proof {
+            plain_value(t[4 * g]);
+            plain_value(t[4 * g + 1]);
+            plain_value(t[4 * g + 2]);
+            plain_value(t[4 * g + 3]);
+        }
+        push_three(v, t, g, x0, x1, x2, x3);
+        true
+    }
+
+    spec fn pushed_whole(r: bool, v: &[u8], w: &[u8], t: &[u8], g: usize) -> bool {
+        if r {
+            syms4(t, g) && appended(v, w, t, g, 3)
+        } else {
+            !syms4(t, g)
+        }
     }
 
     spec fn room(v: &[u8]) -> bool {
