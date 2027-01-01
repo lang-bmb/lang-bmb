@@ -199,7 +199,7 @@
   {
    "kind": "result changed",
    "name": "tests/check/err/nested_vecs.bmb",
-   "reason": "4D-28 (ADR-0141, 사람 승인 2026-11-15): 메모리를 가진 값의 clone. 4D-27: 제네릭 Vec<T>.clone()의 이중 해제(건전성)를 E0404로. 원문도 같은 커밋에서 고쳐 비교 대상은 아니다: 동결 시점 컴파일러(2cdb2e4b, 오늘의 lib/std)와 직접 대조해 달라진 항목은 이것과 새 사례 clones·clone_values뿐. clones의 진단 둘에 수정 안내를 붙임(같은 커밋 안의 변경)"
+   "reason": "4D-28 (ADR-0141, \uc0ac\ub78c \uc2b9\uc778 2026-11-15): \uba54\ubaa8\ub9ac\ub97c \uac00\uc9c4 \uac12\uc758 clone. 4D-27: \uc81c\ub124\ub9ad Vec<T>.clone()\uc758 \uc774\uc911 \ud574\uc81c(\uac74\uc804\uc131)\ub97c E0404\ub85c. \uc6d0\ubb38\ub3c4 \uac19\uc740 \ucee4\ubc0b\uc5d0\uc11c \uace0\uccd0 \ube44\uad50 \ub300\uc0c1\uc740 \uc544\ub2c8\ub2e4: \ub3d9\uacb0 \uc2dc\uc810 \ucef4\ud30c\uc77c\ub7ec(2cdb2e4b, \uc624\ub298\uc758 lib/std)\uc640 \uc9c1\uc811 \ub300\uc870\ud574 \ub2ec\ub77c\uc9c4 \ud56d\ubaa9\uc740 \uc774\uac83\uacfc \uc0c8 \uc0ac\ub840 clones\u00b7clone_values\ubfd0. clones\uc758 \uc9c4\ub2e8 \ub458\uc5d0 \uc218\uc815 \uc548\ub0b4\ub97c \ubd99\uc784(\uac19\uc740 \ucee4\ubc0b \uc548\uc758 \ubcc0\uacbd)"
   },
   {
    "kind": "result changed",
@@ -460,12 +460,32 @@
    "kind": "result changed",
    "name": "tests/run/std_intern.bmb",
    "reason": "std::intern stands on the map in parts: the program reads the library's new definitions, and the language is the same"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_collections.bmb",
+   "reason": "the proofs of std::collections in smaller steps: the program reads the library's new lemmas, and the language is the same"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_intern.bmb",
+   "reason": "the proofs of std::collections in smaller steps: the program reads the library's new lemmas, and the language is the same"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_moved_values.bmb",
+   "reason": "the proofs of std::collections in smaller steps: the program reads the library's new lemmas, and the language is the same"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_text_keys.bmb",
+   "reason": "the proofs of std::collections in smaller steps: the program reads the library's new lemmas, and the language is the same"
   }
  ],
  "programs": {
   "lib/std": {
-   "out": "e5f4941989cff4ff",
-   "src": "f8ffc41dc2c82358"
+   "out": "eab70b0f8db01763",
+   "src": "d0ff6544b3f4a618"
   },
   "tests/check/err/arith_methods.bmb": {
    "out": "0316b2e9f7cbdc81",
@@ -1120,11 +1140,11 @@
    "src": "9d001a639e87afcb"
   },
   "tests/run/std_collections.bmb": {
-   "out": "eab20370533bf295",
+   "out": "6b407277df9dc434",
    "src": "0395880defff613d"
   },
   "tests/run/std_intern.bmb": {
-   "out": "2abaaa3338bba8da",
+   "out": "20a333dc29d23161",
    "src": "95ba6f81a6925d5c"
   },
   "tests/run/std_json.bmb": {
@@ -1132,7 +1152,7 @@
    "src": "c9f0ce07ea273fde"
   },
   "tests/run/std_moved_values.bmb": {
-   "out": "a9354474b62d33d4",
+   "out": "5c467315220f2fef",
    "src": "c78467082742aabc"
   },
   "tests/run/std_num.bmb": {
@@ -1148,7 +1168,7 @@
    "src": "f685a34c5a94f9b4"
   },
   "tests/run/std_text_keys.bmb": {
-   "out": "09538160854bff9f",
+   "out": "4e065c9a4ca8dd99",
    "src": "bf4eba7f807a2070"
   },
   "tests/run/strings.bmb": {

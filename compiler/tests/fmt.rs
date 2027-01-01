@@ -799,6 +799,7 @@ fn runtime_dump_lists_the_constant_texts() {
             "text_grow",
             "text_utf8",
             "vec_more",
+            "sha256",
             "sys_args",
             "sys_child",
             "sys_clock",
