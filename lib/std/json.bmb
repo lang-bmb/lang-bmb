@@ -1673,6 +1673,21 @@ mod json {
         x.len() == y.len() + 1 && x[y.len()] == n && (forall|d: usize| d < y.len() ==> #[trigger] x[d] == y[d])
     }
 
+    #[summary("`s` as a JSON string, as `push_string` writes it. The buffer has room from the start for a text with nothing to escape")]
+    #[effects(alloc)]
+    fn quote(s: &str) -> (r: String)
+        ensures quote_grew(r.as_str(), "", s), string_at(r.as_bytes(), 0, s.as_bytes()),
+    {
+        let n: usize = if s.len() < 4611686018427387904 {
+            s.len() + 2
+        } else {
+            s.len()
+        };
+        let mut out: String = String::with_capacity(n);
+        push_string(&mut out, s);
+        out
+    }
+
     #[summary("How many bytes the first `i` bytes of `s` take in a JSON string")]
     spec fn quote_at(s: &[u8], i: usize) -> usize
         decreases i,
