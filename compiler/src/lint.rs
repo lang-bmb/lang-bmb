@@ -844,6 +844,10 @@ fn site_of(e: &Expr, parent: Option<Span>, text: &str) -> Option<Site> {
                 _ => (op.symbol().to_string(), new.symbol().to_string()),
             }
         }
+        // A number in a constant's value has no place in `text`.
+        ExprKind::Int(c, radix) if *c <= MAX_LIT && e.span.file == crate::source::CONST_VALUES => {
+            (radix.text(*c), radix.text(c + 1))
+        }
         ExprKind::Int(c, radix) if *c <= MAX_LIT => {
             let ctx = parent
                 .filter(|p| p.lo <= e.span.lo && e.span.hi <= p.hi)
