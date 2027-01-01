@@ -27,6 +27,7 @@ The language surface carries its own version, apart from the compiler crate's.
 - `std::sha256` uses the processor's SHA instructions where it has them (ADR-0211): from 6.4 times the time of Rust's to 1.3. The contract is the same.
 - `std::slice::sort_indices` sorts by partition, from 3.3 times the time of Rust's to 1.1 on random keys; `std::utf8` passes runs of ASCII 128 bytes at a time, from 3.3 to 0.6. The contracts are the same.
 - `std::base64::decode` goes over the text once: from 1.7 times the time of Rust's to 1.2. `std::json::push_string` passes four plain bytes at a time and takes about two thirds of the time it took. The contracts are the same.
+- `std::num::push_u64` writes two digits a step: from 1.3 times the time of Rust's to 0.9. `std::slice::sort_indices` stops at a part whose keys are equal: on sixteen different values, from 2.3 times to 1.2. `BTreeMap` with keys of text, from 2.0 times to 1.5. The contracts are the same.
 
 ### Compiler
 
