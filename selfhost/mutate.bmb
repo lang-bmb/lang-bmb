@@ -528,7 +528,7 @@ mod mutate {
     fn sites_of(e: &ast::Expr, has_parent: bool, parent: source::Span, text: &str, bad: &mut bool) -> Vec<Site> {
         let mut out: Vec<Site> = Vec::new();
         match &e.kind {
-            ast::ExprKind::Int(c, radix) => { if c.hi == 0 && c.lo <= 9223372036854775806 { let ctx: source::Span = if has_parent && parent.lo <= e.span.lo && e.span.hi <= parent.hi { parent } else { e.span }; let more: String = ast::radix_text(*radix, wide::U128 { hi: 0, lo: c.lo + 1 }); out.push(splice(text, ctx, e.span.lo, e.span.hi, more.as_str(), e.span, bad)); } },
+            ast::ExprKind::Int(c, radix) => { if c.hi == 0 && c.lo <= 9223372036854775806 { let more: String = ast::radix_text(*radix, wide::U128 { hi: 0, lo: c.lo + 1 }); if e.span.file == source::CONST_VALUES { out.push(Site { span: e.span, before: ast::radix_text(*radix, *c), after: more, k: 0, div: false }); return out; } let ctx: source::Span = if has_parent && parent.lo <= e.span.lo && e.span.hi <= parent.hi { parent } else { e.span }; out.push(splice(text, ctx, e.span.lo, e.span.hi, more.as_str(), e.span, bad)); } },
             ast::ExprKind::Float(_) => {},
             ast::ExprKind::ByteLit(_) => {},
             ast::ExprKind::ByteStr(_) => {},
