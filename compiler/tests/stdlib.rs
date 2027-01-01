@@ -692,21 +692,13 @@ fn collections_diff<K: Ord + Clone + std::fmt::Display>(
     for k in &s {
         expected.push_str(&format!("{k}\n"));
     }
-    let mut child = Command::new(&exe)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
+    // From a file: a program that writes as it reads would wait on a full
+    // pipe while this process still writes the other one.
+    fs::write(dir.join("in"), &input).unwrap();
+    let run = Command::new(&exe)
+        .stdin(fs::File::open(dir.join("in")).unwrap())
+        .output()
         .unwrap();
-    {
-        use std::io::Write as _;
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(input.as_bytes())
-            .unwrap();
-    }
-    let run = child.wait_with_output().unwrap();
     assert!(run.status.success());
     let got = String::from_utf8(run.stdout).unwrap();
     let _ = fs::remove_dir_all(&dir);
