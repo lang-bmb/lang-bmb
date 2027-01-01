@@ -191,6 +191,13 @@ mod slice {
         forall|a: usize, b: usize| lo <= a && a < b && b < hi ==> #[trigger] keys[a] <= #[trigger] keys[b]
     }
 
+    #[summary("Rising positions between two of equal keys have that key too: they are in stable order")]
+    #[uses(before, placed, rising, within)]
+    proof fn level_placed<T: Ord>(keys: &[T], v: &[usize], lo: usize, hi: usize, l: usize, h: usize)
+        requires within::<T>(keys, v, lo, hi, true, l, true, h), limits::<T>(keys, true, l, true, h), rising(v, lo, hi), !(keys[l] < keys[h]),
+        ensures placed::<T>(keys, v, lo, hi),
+    {}
+
     #[summary("The limits are positions of `keys`")]
     spec fn limits<T: Ord>(keys: &[T], lf: bool, l: usize, hf: bool, h: usize) -> bool {
         (lf ==> l < keys.len()) && (hf ==> h < keys.len())
@@ -441,6 +448,12 @@ mod slice {
         }
         if left == 0 {
             return false;
+        }
+        if lf && hf && !(keys[l] < keys[h]) {
+            proof {
+                level_placed::<T>(keys, v, lo, hi, l, h);
+            }
+            return true;
         }
         let m: usize = pivot::<T>(keys, v, lo, hi);
         let c: usize = part::<T>(keys, v, b, lo, hi, m, lf, l, hf, h);
