@@ -313,7 +313,7 @@ The status lines of `bmb verify` carry `rlimit` (the sum over the whole definiti
 
 These queries were added besides the 7 queries of ADR-0020 §5. The existing queries and row formats are not changed.
 
-`surface` and `find` know the built-ins too (the system interface of ADR-0091, its types, and the `print_` functions; the methods of `Vec`, `String` and the other types of the language are in the reference). `surface std::fs::metadata` gives `{"level":"L1","path","def_kind","signature","effects","status":"built-in"}` (a parameter of a built-in has no name; a type has no `effects`), and a path above built-ins (`surface std::fs`) gives a row for each one under it. `find` gives the L0 row with `"status":"built-in"` in place of the hash. A built-in has no file, no contract and no obligations, so nothing is proved for it.
+`surface` and `find` know the built-ins too (the system interface of ADR-0091, its types, the `print_` functions, and the language's own types with their functions: `Option`, `Result`, `Box`, `Vec`, `String`, `str`, `slice`, `char`, `f64`, and `integer` for every integer type). `surface std::fs::metadata` gives `{"level":"L1","path","def_kind","signature","effects","status":"built-in"}` (a parameter of a built-in has no name; a type has no `effects`), and a path above built-ins (`surface std::fs`) gives a row for each one under it. `surface Result` shows how the two cases are opened with `match`, `surface Vec` all that a `Vec` can do, and `find push` the types that have it. `find` gives the L0 row with `"status":"built-in"` in place of the hash. A built-in has no file, no contract and no obligations, so nothing is proved for it.
 
 | Query | Result |
 | --- | --- |

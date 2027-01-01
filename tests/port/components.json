@@ -190,7 +190,7 @@
         "selfhost/escape.bmb"
       ],
       "pin": {
-        "stage0": "2744a7269e51f7ab1e18a811753e70e71447b5ba712ab96239439e42d1f22a4b",
+        "stage0": "1eeb6f4def3bce3e927ba4689f6e7e7c2c2df60ae4f3502a45747b84aff658ed",
         "port": "a85b5f3c40c419f20627ce4b13dbb9471419f10a4bcd5be1aa706fc3db10bb05"
       },
       "ledger": {
@@ -253,6 +253,13 @@
           "port_before": "e84ef032058cbbf65e369a26b392ea3339d5d07e847019302f952c0f4e354cfb",
           "port_after": "e84ef032058cbbf65e369a26b392ea3339d5d07e847019302f952c0f4e354cfb",
           "reason": "check::parse_ty reads `$`, `!` and `{error}`; its port is parse_ty_in in selfhost/incremental.bmb, changed in the same commit"
+        },
+        {
+          "stage0_before": "2744a7269e51f7ab1e18a811753e70e71447b5ba712ab96239439e42d1f22a4b",
+          "stage0_after": "1eeb6f4def3bce3e927ba4689f6e7e7c2c2df60ae4f3502a45747b84aff658ed",
+          "port_before": "a85b5f3c40c419f20627ce4b13dbb9471419f10a4bcd5be1aa706fc3db10bb05",
+          "port_after": "a85b5f3c40c419f20627ce4b13dbb9471419f10a4bcd5be1aa706fc3db10bb05",
+          "reason": "the language's own types are rows of C5's builtin_rows (query.bmb), changed in the same commit"
         }
       ]
     },

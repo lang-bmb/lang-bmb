@@ -1225,6 +1225,23 @@ fn surface_and_find_know_the_builtins() {
          {\"level\":\"L0\",\"kind\":\"def\",\"path\":\"std::io::Error\",\
          \"def_kind\":\"struct\",\"status\":\"built-in\"}\n"
     );
+    // The language's own types: how an enum is opened, what a type's functions are called with.
+    assert_eq!(
+        request(&f, &["query", "surface", "Result"]).unwrap(),
+        "{\"schema\":\"bmb.map\",\"version\":1}\n\
+         {\"level\":\"L1\",\"path\":\"Result\",\"def_kind\":\"enum\",\
+         \"signature\":\"enum Result<T, E> { Ok(T), Err(E) }, opened with \
+         `match r { Ok(v) => .., Err(e) => .. }`\",\"status\":\"built-in\"}\n"
+    );
+    let push = request(&f, &["query", "surface", "Vec::push", "Vec::len"]).unwrap();
+    for part in [
+        "\"signature\":\"fn push(&mut self, T) -> ()\",\"effects\":\"alloc\"",
+        "\"signature\":\"fn len(&self) -> usize\",\"effects\":\"pure\"",
+    ] {
+        assert!(push.contains(part), "{part}: {push}");
+    }
+    let found = request(&f, &["query", "find", "as_bytes"]).unwrap();
+    assert!(found.contains("\"String::as_bytes\"") && found.contains("\"str::as_bytes\""));
     let none = request(&f, &["query", "surface", "std::i"]).unwrap_err();
     assert!(none.contains("unknown definition `std::i`"), "{none}");
 }

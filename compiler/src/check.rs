@@ -1747,7 +1747,7 @@ fn mk(kind: TypeKind) -> Box<Type> {
     })
 }
 
-/// The built-ins as the queries show them, by path: path, kind, declaration (a parameter has no name) and effects.
+/// The built-ins as the queries show them, by path: path, kind, declaration (a parameter has no name) and effects. The language's own types are written out, each with its functions.
 pub fn builtin_rows() -> Vec<(String, &'static str, String, String)> {
     let list = |ts: &[TypeKind]| ts.iter().map(ty_str).collect::<Vec<_>>().join(", ");
     let last = |p: &str| p.rsplit("::").next().unwrap_or(p).to_string();
@@ -1771,6 +1771,25 @@ pub fn builtin_rows() -> Vec<(String, &'static str, String, String)> {
             all => format!("{kind} {} {{ {all} }}", last(&path)),
         };
         rows.push((path, kind, text, String::new()));
+    }
+    for t in [
+        "enum Option<T> { None, Some(T) }, opened with `match o { None => .., Some(v) => .. }`",
+        "enum Result<T, E> { Ok(T), Err(E) }, opened with `match r { Ok(v) => .., Err(e) => .. }`",
+        "struct Box<T>, whose value is `*b` | fn new(T) -> Box<T> !alloc",
+        "struct Vec<T>, whose elements are `v[i]` | fn new() -> Vec<T> !alloc | fn with_capacity(usize) -> Vec<T> !alloc | fn len(&self) -> usize | fn push(&mut self, T) -> () !alloc | fn pop(&mut self) -> Option<T> | fn truncate(&mut self, usize) -> () | fn clone(&self) -> Vec<T> !alloc | fn as_slice(&self) -> &[T] | fn as_mut_slice(&mut self) -> &mut [T] | fn extend_from_slice(&mut self, &[T]) -> () !alloc | fn extend_from_within(&mut self, lo..hi) -> () !alloc | fn resize(&mut self, usize, T) -> () !alloc | fn copy_within(&mut self, lo..hi, usize) -> ()",
+        "struct String, which is UTF-8 | fn new() -> String !alloc | fn with_capacity(usize) -> String !alloc | fn from(&str) -> String !alloc | fn from_utf8(Vec<u8>) -> Result<String, Vec<u8>> | fn push(&mut self, char) -> () !alloc | fn push_str(&mut self, &str) -> () !alloc | fn len(&self) -> usize | fn is_char_boundary(&self, usize) -> bool | fn clone(&self) -> String !alloc | fn as_str(&self) -> &str | fn as_bytes(&self) -> &[u8]",
+        "primitive str, a part of which is `&s[lo..hi]` | fn len(&self) -> usize | fn is_char_boundary(&self, usize) -> bool | fn as_bytes(&self) -> &[u8]",
+        "primitive slice, whose elements are `s[i]` and a part of which is `&s[lo..hi]` | fn len(&self) -> usize | fn copy_within(&mut self, lo..hi, usize) -> ()",
+        "primitive char | fn from_u32(u32) -> Option<char> | fn len_utf8(self) -> usize",
+        "primitive f64 | fn from(i32) -> f64 | fn sqrt(self) -> f64 | fn abs(self) -> f64 | fn min(self, f64) -> f64 | fn max(self, f64) -> f64 | fn is_nan(self) -> bool | fn is_finite(self) -> bool",
+        "primitive integer, `I` below | fn wrapping_add(self, I) -> I | fn wrapping_sub(self, I) -> I | fn wrapping_mul(self, I) -> I | fn saturating_add(self, I) -> I | fn saturating_sub(self, I) -> I | fn saturating_mul(self, I) -> I | fn checked_add(self, I) -> Option<I> | fn checked_sub(self, I) -> Option<I> | fn checked_mul(self, I) -> Option<I> | fn checked_div(self, I) -> Option<I> | fn checked_rem(self, I) -> Option<I> | fn rotate_left(self, u32) -> I | fn rotate_right(self, u32) -> I | fn wrapping_shl(self, u32) -> I | fn wrapping_shr(self, u32) -> I | fn checked_shl(self, u32) -> Option<I> | fn checked_shr(self, u32) -> Option<I> | fn count_ones(self) -> u32 | fn count_zeros(self) -> u32 | fn leading_zeros(self) -> u32 | fn trailing_zeros(self) -> u32 | fn leading_ones(self) -> u32 | fn trailing_ones(self) -> u32 | fn is_power_of_two(self) -> bool | fn swap_bytes(self) -> I | fn reverse_bits(self) -> I | fn to_be_bytes(self) -> [u8 | fn N] | fn to_le_bytes(self) -> [u8 | fn N] | fn from_be_bytes([u8 | fn N]) -> I | fn from_le_bytes([u8 | fn N]) -> I | fn try_from(J) -> I, used as `I::try_from(x).ok()`",
+    ] {
+        for (i, f) in t.split(" | ").enumerate() {
+            let (text, effect) = f.split_once(" !").unwrap_or((f, "pure"));
+            let word = |s: &'static str, n| s.split([' ', '(', '<', ',']).nth(n).unwrap_or(s);
+            let under = [String::new(), format!("{}::", word(t, 1))][i.min(1)].clone();
+            rows.push((under + word(f, 1), word(f, 0), text.into(), effect.into()));
+        }
     }
     rows.sort();
     rows

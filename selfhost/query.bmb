@@ -359,6 +359,7 @@ mod query {
     #[summary("Adds the rows of the built-ins (stage0 map::builtin_rows), by path: at level L1, those at path name or under it, with what a caller needs of each; at L0, those whose path is name or ends in `::name`")]
     #[effects(alloc)]
     fn builtin_rows(rows: &mut table::Table<Vec<String>>, level: &str, name: &str) -> () {
+        language(rows, level, name);
         let fs: Vec<types::FnSig> = builtins::fns();
         for i in 0..fs.len()
             invariant 0 <= i,
@@ -1003,6 +1004,95 @@ mod query {
         false
     }
 
+    #[summary("Adds the rows of the language's own types and of their functions: the texts stand in stage0's builtin_rows too")]
+    #[effects(alloc)]
+    fn language(rows: &mut table::Table<Vec<String>>, level: &str, name: &str) -> () {
+        word(rows, level, name, "Option", "enum", "enum Option<T> { None, Some(T) }, opened with `match o { None => .., Some(v) => .. }`", "");
+        word(rows, level, name, "Result", "enum", "enum Result<T, E> { Ok(T), Err(E) }, opened with `match r { Ok(v) => .., Err(e) => .. }`", "");
+        word(rows, level, name, "Box", "struct", "struct Box<T>, whose value is `*b`", "");
+        word(rows, level, name, "Box::new", "fn", "fn new(T) -> Box<T>", "alloc");
+        word(rows, level, name, "Vec", "struct", "struct Vec<T>, whose elements are `v[i]`", "");
+        word(rows, level, name, "Vec::new", "fn", "fn new() -> Vec<T>", "alloc");
+        word(rows, level, name, "Vec::with_capacity", "fn", "fn with_capacity(usize) -> Vec<T>", "alloc");
+        word(rows, level, name, "Vec::len", "fn", "fn len(&self) -> usize", "pure");
+        word(rows, level, name, "Vec::push", "fn", "fn push(&mut self, T) -> ()", "alloc");
+        word(rows, level, name, "Vec::pop", "fn", "fn pop(&mut self) -> Option<T>", "pure");
+        word(rows, level, name, "Vec::truncate", "fn", "fn truncate(&mut self, usize) -> ()", "pure");
+        word(rows, level, name, "Vec::clone", "fn", "fn clone(&self) -> Vec<T>", "alloc");
+        word(rows, level, name, "Vec::as_slice", "fn", "fn as_slice(&self) -> &[T]", "pure");
+        word(rows, level, name, "Vec::as_mut_slice", "fn", "fn as_mut_slice(&mut self) -> &mut [T]", "pure");
+        word(rows, level, name, "Vec::extend_from_slice", "fn", "fn extend_from_slice(&mut self, &[T]) -> ()", "alloc");
+        word(rows, level, name, "Vec::extend_from_within", "fn", "fn extend_from_within(&mut self, lo..hi) -> ()", "alloc");
+        word(rows, level, name, "Vec::resize", "fn", "fn resize(&mut self, usize, T) -> ()", "alloc");
+        word(rows, level, name, "Vec::copy_within", "fn", "fn copy_within(&mut self, lo..hi, usize) -> ()", "pure");
+        word(rows, level, name, "String", "struct", "struct String, which is UTF-8", "");
+        word(rows, level, name, "String::new", "fn", "fn new() -> String", "alloc");
+        word(rows, level, name, "String::with_capacity", "fn", "fn with_capacity(usize) -> String", "alloc");
+        word(rows, level, name, "String::from", "fn", "fn from(&str) -> String", "alloc");
+        word(rows, level, name, "String::from_utf8", "fn", "fn from_utf8(Vec<u8>) -> Result<String, Vec<u8>>", "pure");
+        word(rows, level, name, "String::push", "fn", "fn push(&mut self, char) -> ()", "alloc");
+        word(rows, level, name, "String::push_str", "fn", "fn push_str(&mut self, &str) -> ()", "alloc");
+        word(rows, level, name, "String::len", "fn", "fn len(&self) -> usize", "pure");
+        word(rows, level, name, "String::is_char_boundary", "fn", "fn is_char_boundary(&self, usize) -> bool", "pure");
+        word(rows, level, name, "String::clone", "fn", "fn clone(&self) -> String", "alloc");
+        word(rows, level, name, "String::as_str", "fn", "fn as_str(&self) -> &str", "pure");
+        word(rows, level, name, "String::as_bytes", "fn", "fn as_bytes(&self) -> &[u8]", "pure");
+        word(rows, level, name, "str", "primitive", "primitive str, a part of which is `&s[lo..hi]`", "");
+        word(rows, level, name, "str::len", "fn", "fn len(&self) -> usize", "pure");
+        word(rows, level, name, "str::is_char_boundary", "fn", "fn is_char_boundary(&self, usize) -> bool", "pure");
+        word(rows, level, name, "str::as_bytes", "fn", "fn as_bytes(&self) -> &[u8]", "pure");
+        word(rows, level, name, "slice", "primitive", "primitive slice, whose elements are `s[i]` and a part of which is `&s[lo..hi]`", "");
+        word(rows, level, name, "slice::len", "fn", "fn len(&self) -> usize", "pure");
+        word(rows, level, name, "slice::copy_within", "fn", "fn copy_within(&mut self, lo..hi, usize) -> ()", "pure");
+        word(rows, level, name, "char", "primitive", "primitive char", "");
+        word(rows, level, name, "char::from_u32", "fn", "fn from_u32(u32) -> Option<char>", "pure");
+        word(rows, level, name, "char::len_utf8", "fn", "fn len_utf8(self) -> usize", "pure");
+        word(rows, level, name, "f64", "primitive", "primitive f64", "");
+        word(rows, level, name, "f64::from", "fn", "fn from(i32) -> f64", "pure");
+        word(rows, level, name, "f64::sqrt", "fn", "fn sqrt(self) -> f64", "pure");
+        word(rows, level, name, "f64::abs", "fn", "fn abs(self) -> f64", "pure");
+        word(rows, level, name, "f64::min", "fn", "fn min(self, f64) -> f64", "pure");
+        word(rows, level, name, "f64::max", "fn", "fn max(self, f64) -> f64", "pure");
+        word(rows, level, name, "f64::is_nan", "fn", "fn is_nan(self) -> bool", "pure");
+        word(rows, level, name, "f64::is_finite", "fn", "fn is_finite(self) -> bool", "pure");
+        word(rows, level, name, "integer", "primitive", "primitive integer, `I` below", "");
+        word(rows, level, name, "integer::wrapping_add", "fn", "fn wrapping_add(self, I) -> I", "pure");
+        word(rows, level, name, "integer::wrapping_sub", "fn", "fn wrapping_sub(self, I) -> I", "pure");
+        word(rows, level, name, "integer::wrapping_mul", "fn", "fn wrapping_mul(self, I) -> I", "pure");
+        word(rows, level, name, "integer::saturating_add", "fn", "fn saturating_add(self, I) -> I", "pure");
+        word(rows, level, name, "integer::saturating_sub", "fn", "fn saturating_sub(self, I) -> I", "pure");
+        word(rows, level, name, "integer::saturating_mul", "fn", "fn saturating_mul(self, I) -> I", "pure");
+        word(rows, level, name, "integer::checked_add", "fn", "fn checked_add(self, I) -> Option<I>", "pure");
+        word(rows, level, name, "integer::checked_sub", "fn", "fn checked_sub(self, I) -> Option<I>", "pure");
+        word(rows, level, name, "integer::checked_mul", "fn", "fn checked_mul(self, I) -> Option<I>", "pure");
+        word(rows, level, name, "integer::checked_div", "fn", "fn checked_div(self, I) -> Option<I>", "pure");
+        word(rows, level, name, "integer::checked_rem", "fn", "fn checked_rem(self, I) -> Option<I>", "pure");
+        word(rows, level, name, "integer::rotate_left", "fn", "fn rotate_left(self, u32) -> I", "pure");
+        word(rows, level, name, "integer::rotate_right", "fn", "fn rotate_right(self, u32) -> I", "pure");
+        word(rows, level, name, "integer::wrapping_shl", "fn", "fn wrapping_shl(self, u32) -> I", "pure");
+        word(rows, level, name, "integer::wrapping_shr", "fn", "fn wrapping_shr(self, u32) -> I", "pure");
+        word(rows, level, name, "integer::checked_shl", "fn", "fn checked_shl(self, u32) -> Option<I>", "pure");
+        word(rows, level, name, "integer::checked_shr", "fn", "fn checked_shr(self, u32) -> Option<I>", "pure");
+        word(rows, level, name, "integer::count_ones", "fn", "fn count_ones(self) -> u32", "pure");
+        word(rows, level, name, "integer::count_zeros", "fn", "fn count_zeros(self) -> u32", "pure");
+        word(rows, level, name, "integer::leading_zeros", "fn", "fn leading_zeros(self) -> u32", "pure");
+        word(rows, level, name, "integer::trailing_zeros", "fn", "fn trailing_zeros(self) -> u32", "pure");
+        word(rows, level, name, "integer::leading_ones", "fn", "fn leading_ones(self) -> u32", "pure");
+        word(rows, level, name, "integer::trailing_ones", "fn", "fn trailing_ones(self) -> u32", "pure");
+        word(rows, level, name, "integer::is_power_of_two", "fn", "fn is_power_of_two(self) -> bool", "pure");
+        word(rows, level, name, "integer::swap_bytes", "fn", "fn swap_bytes(self) -> I", "pure");
+        word(rows, level, name, "integer::reverse_bits", "fn", "fn reverse_bits(self) -> I", "pure");
+        word(rows, level, name, "integer::to_be_bytes", "fn", "fn to_be_bytes(self) -> [u8", "pure");
+        word(rows, level, name, "integer::N]", "fn", "fn N]", "pure");
+        word(rows, level, name, "integer::to_le_bytes", "fn", "fn to_le_bytes(self) -> [u8", "pure");
+        word(rows, level, name, "integer::N]", "fn", "fn N]", "pure");
+        word(rows, level, name, "integer::from_be_bytes", "fn", "fn from_be_bytes([u8", "pure");
+        word(rows, level, name, "integer::N])", "fn", "fn N]) -> I", "pure");
+        word(rows, level, name, "integer::from_le_bytes", "fn", "fn from_le_bytes([u8", "pure");
+        word(rows, level, name, "integer::N])", "fn", "fn N]) -> I", "pure");
+        word(rows, level, name, "integer::try_from", "fn", "fn try_from(J) -> I, used as `I::try_from(x).ok()`", "pure");
+    }
+
     #[summary("Whether type t names one of the affected types, at any depth (the `mentions` of stage0 Model::type_impact)")]
     #[effects(alloc)]
     fn mentions(t: &ast::TypeKind, affected: &table::Table<bool>, f: usize) -> bool
@@ -1641,5 +1731,13 @@ mod query {
             }
         }
         out
+    }
+
+    #[summary("Adds the row of one built-in when the rows at level for name hold it")]
+    #[effects(alloc)]
+    fn word(rows: &mut table::Table<Vec<String>>, level: &str, name: &str, path: &str, kind: &str, text: &str, effects: &str) -> () {
+        if built_in_hit(level, path, name) {
+            map::add_row(rows, path, builtin_row(level, path, kind, text, effects));
+        }
     }
 }

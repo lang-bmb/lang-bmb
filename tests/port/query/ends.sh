@@ -7,7 +7,7 @@
 # whose answer depends on what the first argument names (`effects` of one
 # definition, of two and of a unit; `surface`, `impact` and `edges` of a
 # type), the built-ins `surface` and `find` show (one, those under a
-# path), a scope that holds no definition, two library files given as files
+# path, the language's own types), a scope that holds no definition, two library files given as files
 # of the program (`duplicates`: a definition read under two paths is one),
 # windows on answers (also one
 # that proves), a file that cannot be read, a program that does not check,
@@ -43,6 +43,9 @@ run surface std::process -- "$trust"
 run surface std::nope -- "$trust"
 run find Error -- "$trust"
 run find exit -- "$trust"
+run surface Option Result Vec String Box str slice char f64 integer -- "$trust"
+run find push -- "$trust"
+run find Result -- "$trust"
 run slice -- "$trust"
 run slice trust -- "$trust"
 run impact -- "$trust"
