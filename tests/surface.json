@@ -1592,8 +1592,8 @@
    "src": "40fab037294386db"
   },
   "tests/verify/pass/const_table.bmb": {
-   "out": "6b31b617620927d4",
-   "src": "e29297aa04e85269"
+   "out": "aaac1598c08e7279",
+   "src": "b0739cd6507192bc"
   },
   "tests/verify/pass/conversions.bmb": {
    "out": "0966e9d39d71a9ee",
