@@ -456,8 +456,14 @@ fn std_slice_agrees_with_rust() {
     let mut rng = common::scalar::Rng(0x2545_F491_4F6C_DD1D);
     let mut input = String::new();
     let mut expected = String::new();
-    for _ in 0..n {
-        let len = rng.below(12);
+    for i in 0..n {
+        // Up to sixteen keys are sorted by insertion: one line in eight is
+        // longer, so that it is sorted by parts.
+        let len = if i % 8 == 0 {
+            rng.below(400)
+        } else {
+            rng.below(12)
+        };
         let range = [3, 6, 11, 1000][rng.below(4)];
         let v: Vec<u64> = (0..len).map(|_| rng.below(range) as u64).collect();
         let text: Vec<String> = v.iter().map(|k| k.to_string()).collect();
