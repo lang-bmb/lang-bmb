@@ -88,8 +88,8 @@
         "selfhost/ast.bmb"
       ],
       "pin": {
-        "stage0": "9a108e578534deddb36f33c6eb38ac228e80964676aed8614ffb3407c510969c",
-        "port": "88f9b17d513936d656ae641b425456676a2fdcea520be1409dcd72b41f704571"
+        "stage0": "aca5bc812259bec8fc1784048521964653e6337b226f2ea510aa1deec68cecea",
+        "port": "5f562fdc831aa303778cd0fe0d1068bd308bd2f7e5d5e15b0c364cd5eb8330b0"
       },
       "ledger": {
         "session_tokens": null,
@@ -325,8 +325,8 @@
         "selfhost/examples.bmb"
       ],
       "pin": {
-        "stage0": "222d0817b75ff541aaa300f86c16d3e5ead83ed0b4258828c3bf901e6b94a9c5",
-        "port": "56469f701fefe18c55368ca46b6913efd10985ef7fb2b422533413970e54c3e5"
+        "stage0": "f96fcb930d329fb937014efa78b5a7da57ec655a2b4115cac66d7c545ea13656",
+        "port": "84bf622d1d7368f3080ffa5466d4c5b60cf99d5eb892011ae237fd74af74f58a"
       },
       "ledger": {
         "session_tokens": null,

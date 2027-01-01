@@ -639,7 +639,7 @@ pub fn examples(
     let spec_syms: Vec<(String, String)> = prog
         .defs
         .iter()
-        .filter(|(_, d)| d.f.kind == FnKind::Spec && !d.inst)
+        .filter(|(p, d)| d.f.kind == FnKind::Spec && t.fns[*p].trait_of.is_none())
         .map(|(p, _)| (p.clone(), sym(p)))
         .collect();
     let mut out = Vec::new();

@@ -459,6 +459,10 @@
    "out": "49be10e840379829",
    "src": "42ab20054ae6007e"
   },
+  "tests/check/err/clause_order.bmb": {
+   "out": "494d5af5b7bc5c8a",
+   "src": "4b4e6d1be093a4c1"
+  },
   "tests/check/err/clones.bmb": {
    "out": "73e33c5d07fb391a",
    "src": "663f9b410b5c9e39"
@@ -1300,8 +1304,8 @@
    "src": "108be7876721f40c"
   },
   "tests/verify/fail/hint_generic.bmb": {
-   "out": "64192a22a6c197c6",
-   "src": "1e881ad86ae71382"
+   "out": "02703a96547512e6",
+   "src": "a70841f4c372ac4c"
   },
   "tests/verify/fail/hint_leaves.bmb": {
    "out": "a70c9bfa34592fd4",
@@ -1546,6 +1550,10 @@
   "tests/verify/pass/const_division.bmb": {
    "out": "88b3217249827795",
    "src": "40fab037294386db"
+  },
+  "tests/verify/pass/const_table.bmb": {
+   "out": "6b31b617620927d4",
+   "src": "e29297aa04e85269"
   },
   "tests/verify/pass/conversions.bmb": {
    "out": "0966e9d39d71a9ee",

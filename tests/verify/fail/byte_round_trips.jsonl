@@ -5,4 +5,4 @@
 {"def":"brtf::other_order","status":"failed","obligations":1,"failed":1,"rlimit":4902,"rlimit_max":4902}
 {"def":"brtf::other_order_spec","status":"failed","obligations":1,"failed":1,"rlimit":1124,"rlimit_max":1124}
 {"def":"brtf::other_sign","status":"failed","obligations":1,"failed":1,"rlimit":535,"rlimit_max":535}
-{"def":"brtf::shifted_copy","status":"failed","obligations":5,"failed":1,"rlimit":3528,"rlimit_max":2416}
+{"def":"brtf::shifted_copy","status":"failed","obligations":5,"failed":1,"rlimit":3530,"rlimit_max":2418}

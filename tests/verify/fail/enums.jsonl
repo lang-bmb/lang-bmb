@@ -5,7 +5,7 @@
 {"code":"E0810","severity":"error","message":"assertion may not hold in `geo::distinct`; counterexample: n = -9223372036854775808","file":"fail/enums.bmb","line":62,"col":9,"end_line":62,"end_col":52}
 {"code":"E0802","severity":"error","message":"postcondition `is_dot` may not hold in `geo::loop_forgets`; counterexample: n = 0","file":"fail/enums.bmb","line":67,"col":17,"end_line":67,"end_col":26}
 {"code":"E0802","severity":"error","message":"postcondition `same` may not hold in `cells::swapped`; counterexample: c = Cell::Full([-9223372036854766952, -9223372036854766953])","file":"fail/enums.bmb","line":90,"col":17,"end_line":90,"end_col":27}
-{"def":"cells::swapped","status":"failed","obligations":3,"failed":1,"rlimit":2384,"rlimit_max":1980}
+{"def":"cells::swapped","status":"failed","obligations":3,"failed":1,"rlimit":2317,"rlimit_max":1913}
 {"def":"geo::after_call","status":"failed","obligations":1,"failed":1,"rlimit":2416,"rlimit_max":2416}
 {"def":"geo::distinct","status":"failed","obligations":1,"failed":1,"rlimit":701,"rlimit_max":701}
 {"def":"geo::loop_forgets","status":"failed","obligations":7,"failed":1,"rlimit":3396,"rlimit_max":1561}

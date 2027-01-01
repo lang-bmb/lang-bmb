@@ -24,6 +24,20 @@ mod hint_generic {
         0
     }
 
+    struct Pair { a: u8, b: u8 }
+
+    spec fn paired(a: &[Pair], n: usize) -> bool {
+        within::<Pair>(a, n)
+    }
+
+    // An instance for a type of a unit, whose path the instance's name has.
+    #[effects(pure)]
+    fn pairs(a: &[Pair]) -> (r: usize)
+        ensures paired(a, r),
+    {
+        0
+    }
+
     // The code of a key of any type is no definition the proof could see.
     #[effects(pure)]
     fn first<K: Key>(ks: &[K], k: &K) -> (r: usize)

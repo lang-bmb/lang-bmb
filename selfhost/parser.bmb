@@ -184,6 +184,10 @@ mod parser {
             requires d <= 256,
             decreases (256 - d) * 64 + 27,
         {
+            if self.is_kw("invariant") {
+                self.err_fix_here("E0103", "clauses must appear in the order `invariant`, `decreases`", "move `invariant` and its clauses before `decreases`");
+                self.invariant_lists(invariants, false, d)?;
+            }
             let lead: bool = self.t.is_kw(1, "invariant") || self.t.is_kw(1, "decreases");
             if !self.is_p("{") || !lead {
                 return Some(Lead { open: None, measure: None });

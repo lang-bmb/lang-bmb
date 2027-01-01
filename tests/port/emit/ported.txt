@@ -554,6 +554,7 @@ tests/verify/pass/closure_context.bmb
 tests/verify/pass/closure_facts.bmb
 tests/verify/pass/conditions.bmb
 tests/verify/pass/const_division.bmb
+tests/verify/pass/const_table.bmb
 tests/verify/pass/conversions.bmb
 tests/verify/pass/copy_within.bmb
 tests/verify/pass/default_context.bmb

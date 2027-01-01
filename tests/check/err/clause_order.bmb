@@ -1,0 +1,31 @@
+#[summary("A loop whose `decreases` is written before its `invariant`: the advice says what to move")]
+mod clause_order {
+    #[effects(pure)]
+    fn up(n: usize) -> (r: usize)
+        ensures r == n,
+    {
+        let mut i: usize = 0;
+        while i < n
+            decreases n - i,
+            invariant i <= n,
+        {
+            i = i + 1;
+        }
+        i
+    }
+
+    #[effects(pure)]
+    fn through(n: usize) -> usize {
+        let mut i: usize = 0;
+        loop
+            decreases n - i,
+            invariant i <= n,
+        {
+            if i == n {
+                break;
+            }
+            i = i + 1;
+        }
+        i
+    }
+}

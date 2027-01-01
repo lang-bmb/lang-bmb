@@ -840,12 +840,22 @@ mod encode_exec {
                 }
                 return encode_spec::whole_array(arr, len.clone());
             }
-            let mut elems: String = types::cat5("((as const (Array Int ", encode_decls::sort_of(&elem).as_str(), ")) ", encode_terms::default_of(&elem).as_str(), ")");
+            let mut vs: Vec<String> = Vec::new();
             for k in 0..items.len()
-                invariant 0 <= k && k <= items.len(),
+                invariant vs.len() == k,
             {
-                let v: String = encode_terms::scalar_of(&self.eval(&items[k], pg, f - 1));
-                elems = types::cat7("(store ", elems.as_str(), " ", encode_terms::dec(k as u64).as_str(), " ", v.as_str(), ")");
+                vs.push(encode_terms::scalar_of(&self.eval(&items[k], pg, f - 1)));
+            }
+            let base: String = if vs.len() > 0 {
+                vs[0].clone()
+            } else {
+                encode_terms::default_of(&elem)
+            };
+            let mut elems: String = types::cat5("((as const (Array Int ", encode_decls::sort_of(&elem).as_str(), ")) ", base.as_str(), ")");
+            for k in 0..vs.len()
+                invariant 0 <= k && k <= vs.len(),
+            {
+                elems = types::cat7("(store ", elems.as_str(), " ", encode_terms::dec(k as u64).as_str(), " ", vs[k].as_str(), ")");
             }
             encode_terms::Val::A(elems, len)
         }

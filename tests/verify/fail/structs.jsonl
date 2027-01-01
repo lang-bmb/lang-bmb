@@ -19,7 +19,7 @@
 {"def":"geo::branch","status":"failed","obligations":1,"failed":1,"rlimit":1240,"rlimit_max":1240}
 {"def":"geo::element_differs","status":"failed","obligations":2,"failed":1,"rlimit":1253,"rlimit_max":1139}
 {"def":"geo::local_elem","status":"failed","obligations":1,"failed":1,"rlimit":2116,"rlimit_max":2116}
-{"def":"geo::not_123","status":"failed","obligations":1,"failed":1,"rlimit":195,"rlimit_max":195}
+{"def":"geo::not_123","status":"failed","obligations":1,"failed":1,"rlimit":187,"rlimit_max":187}
 {"def":"geo::off_diag","status":"failed","obligations":1,"failed":1,"rlimit":50779,"rlimit_max":50186}
 {"def":"geo::overflow","status":"failed","obligations":1,"failed":1,"rlimit":3862,"rlimit_max":3862}
 {"def":"geo::param","status":"failed","obligations":1,"failed":1,"rlimit":377,"rlimit_max":377}

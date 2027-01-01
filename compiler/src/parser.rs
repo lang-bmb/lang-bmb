@@ -1735,6 +1735,13 @@ impl<'a> Parser<'a> {
         invariants: &mut Vec<Expr>,
         decreases: &mut Option<Expr>,
     ) -> PResult<Option<Span>> {
+        if self.is_kw("invariant") {
+            let order = "clauses must appear in the order `invariant`, `decreases`";
+            let d = Diag::new("E0103", self.span(), order);
+            let d = d.fix("move `invariant` and its clauses before `decreases`", None);
+            self.diags.push(d);
+            self.invariant_lists(invariants, false)?;
+        }
         let lead = matches!(self.peek_at(1), Tok::Ident(k) if k == "invariant" || k == "decreases");
         if !self.is_p("{") || !lead {
             return Ok(None);

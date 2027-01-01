@@ -224,4 +224,16 @@ mod u {
     {
         11
     }
+
+    struct Pair { a: i64, b: i64 }
+
+    spec fn over<T>(x: &T, r: i64) -> bool { huge(r) }
+
+    #[effects(pure)]
+    #[uses(huge, over)]
+    fn generic(p: &Pair) -> (r: i64)
+        ensures over::<Pair>(p, r),
+    {
+        11
+    }
 }

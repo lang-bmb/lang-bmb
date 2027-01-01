@@ -641,7 +641,7 @@ mod c {
 /// reason, no example, no query. A contract through a spec fn the
 /// function's proof does not read (not in `#[uses]`) has the examples of
 /// the same contract with it revealed: the contract means what its spec
-/// fns are defined to be.
+/// fns are defined to be, the instances of generic ones too.
 #[test]
 fn a_definition_without_examples_says_why() {
     let text = r#"#[summary("t")]
@@ -649,6 +649,10 @@ mod u {
     spec fn big(r: i64) -> bool { huge(r) }
 
     spec fn huge(r: i64) -> bool { r > 10 }
+
+    struct Pair { a: i64, b: i64 }
+
+    spec fn over<T>(x: &T, r: i64) -> bool { huge(r) }
 
     #[effects(pure)]
     fn first(a: Option<i64>) -> (r: i64)
@@ -686,10 +690,25 @@ mod u {
     {
         11
     }
+
+    #[effects(pure)]
+    #[uses(huge, over)]
+    fn generic(p: &Pair) -> (r: i64)
+        ensures over::<Pair>(p, r),
+    {
+        11
+    }
 }
 "#;
     let files = vec![("u.bmb".to_string(), text.to_string())];
-    let defs = ["u::first", "u::half", "u::long", "u::opaque", "u::clear"];
+    let defs = [
+        "u::first",
+        "u::half",
+        "u::long",
+        "u::opaque",
+        "u::clear",
+        "u::generic",
+    ];
     let (code, out, err) = run(&defs, &files, &[]);
     assert_eq!(code, 0, "{out}{err}");
     let all = rows(&out);
@@ -704,6 +723,7 @@ mod u {
             "parameter `a` of type `Option<i64>`: its values are not shown in full",
             "result of type `f64`: its values are not shown in full",
             "parameter `a` of type `[i64; 5]`: its values are not shown in full",
+            "",
             "",
             "",
         ]
@@ -722,7 +742,7 @@ mod u {
     };
     assert_eq!(of("u::opaque"), of("u::clear"), "{out}");
     assert!(all.iter().all(|r| r.get("summary").is_some()
-        || ["u::opaque", "u::clear"].contains(&s(r, "def"))));
+        || ["u::opaque", "u::clear", "u::generic"].contains(&s(r, "def"))));
     let shown: Vec<&Value> = all.iter().filter(|r| s(r, "kind") == "allowed").collect();
     assert!(!shown.is_empty());
     for r in shown {

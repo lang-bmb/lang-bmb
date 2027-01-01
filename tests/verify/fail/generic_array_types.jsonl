@@ -18,10 +18,10 @@
 {"def":"gtaf::pick","status":"verified","obligations":4,"failed":0,"rlimit":826,"rlimit_max":404}
 {"def":"gtaf::put","status":"verified","obligations":1,"failed":0,"rlimit":115,"rlimit_max":115}
 {"def":"gtaf::read_array","status":"failed","obligations":2,"failed":1,"rlimit":1143,"rlimit_max":956}
-{"def":"gtaf::read_nested","status":"failed","obligations":3,"failed":1,"rlimit":1016,"rlimit_max":560}
+{"def":"gtaf::read_nested","status":"failed","obligations":3,"failed":1,"rlimit":1028,"rlimit_max":564}
 {"def":"gtaf::rep","status":"verified","obligations":2,"failed":0,"rlimit":301,"rlimit_max":190}
 {"def":"gtaf::repeated","status":"failed","obligations":3,"failed":1,"rlimit":1392,"rlimit_max":968}
-{"def":"gtaf::second","status":"failed","obligations":1,"failed":1,"rlimit":1207,"rlimit_max":1207}
+{"def":"gtaf::second","status":"failed","obligations":1,"failed":1,"rlimit":1211,"rlimit_max":1211}
 {"def":"gtaf::set","status":"verified","obligations":1,"failed":0,"rlimit":103,"rlimit_max":103}
 {"def":"gtaf::setx","status":"verified","obligations":1,"failed":0,"rlimit":126,"rlimit_max":126}
 {"def":"gtaf::snd","status":"verified","obligations":3,"failed":0,"rlimit":918,"rlimit_max":644}
@@ -31,4 +31,4 @@
 {"def":"gtaf::write_in_generic_struct","status":"failed","obligations":2,"failed":1,"rlimit":1323,"rlimit_max":1115}
 {"def":"gtaf::write_in_option","status":"failed","obligations":3,"failed":1,"rlimit":1487,"rlimit_max":667}
 {"def":"gtaf::write_option","status":"failed","obligations":2,"failed":1,"rlimit":948,"rlimit_max":667}
-{"def":"gtaf::write_row","status":"failed","obligations":4,"failed":1,"rlimit":944,"rlimit_max":382}
+{"def":"gtaf::write_row","status":"failed","obligations":4,"failed":1,"rlimit":962,"rlimit_max":388}

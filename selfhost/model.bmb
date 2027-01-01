@@ -469,15 +469,6 @@ mod model {
         }
     }
 
-    #[summary("The last `::` segment of s (Rust's rsplit of `::`, first piece)")]
-    #[effects(alloc)]
-    fn last_part(s: &str) -> String {
-        match encode_decls::last_of(s, "::") {
-            None => String::from(s),
-            Some(at) => lexer::cut(s, at.saturating_add(2), s.len()),
-        }
-    }
-
     #[summary("mask[from..from + k] (the part of mask that is there)")]
     #[effects(alloc)]
     fn mask_part(mask: &[bool], from: usize, k: usize) -> Vec<bool> {
@@ -786,6 +777,19 @@ mod model {
         }
     }
 
+    #[summary("The name of a type as a value of it is written (stage0 short_name): no unit, no arguments")]
+    #[effects(alloc)]
+    fn short_name(ty: &str) -> String {
+        let s: String = match decls::first_of(ty, "<", 0) {
+            None => String::from(ty),
+            Some(at) => lexer::cut(ty, 0, at),
+        };
+        match encode_decls::last_of(s.as_str(), "::") {
+            None => s,
+            Some(at) => lexer::cut(s.as_str(), at.saturating_add(2), s.len()),
+        }
+    }
+
     #[summary("v in Rust notation from its model values (stage0 show), read from vals at at in the order model_terms wrote the terms. A recursive struct is `Name { .. }`; an enum value by show_variant; an array its first elements up to 4 and its length; a struct its fields by name")]
     #[effects(alloc)]
     fn show(v: &encode_terms::Val, t: &ast::TypeKind, tb: &lowered::Tables, vals: &[String], at: &mut usize, f: usize) -> String
@@ -798,7 +802,7 @@ mod model {
             encode_terms::Val::S(x) => { let raw: String = next(vals, at); if encode_decls::dt_struct(t, tb) { return types::cat2(encode_decls::dt_ctor_name(t).as_str(), " { .. }"); } if is_some(&encode_decls::variants(t, tb)) { return match encode_terms::parse(raw.as_str()) { None => raw, Some(px) => show_variant(&px, t, tb, f - 1), }; } raw },
             encode_terms::Val::A(elems, alen) => { let len: String = next(vals, at); let n: usize = shown_count(len.as_str()); let e: ast::TypeKind = encode_decls::elem_ty(t); let mut parts: Vec<String> = Vec::new(); for k in 0..4 invariant 0 <= k && k <= 4, { if *at < vals.len() { let x1: String = next(vals, at); if parts.len() < n { if encode_decls::dt_struct(&e, tb) { parts.push(types::cat2(encode_decls::dt_ctor_name(&e).as_str(), " { .. }")); } else if is_some(&encode_decls::variants(&e, tb)) { match encode_terms::parse(x1.as_str()) { None => parts.push(x1.clone()), Some(pv) => parts.push(show_variant(&pv, &e, tb, f - 1)), } } else { parts.push(x1.clone()); } } } } let mut s: String = types::cat2("[", encode_terms::join(parts.as_slice(), ", ").as_str()); s.push_str(types::cat4(more_of(len.as_str()).as_str(), "] (len ", len.as_str(), ")").as_str()); s },
             encode_terms::Val::Unit => String::new(),
-            encode_terms::Val::Struct(fs) => { let decl: Vec<types::FieldSig> = match lowered::struct_fields(t, tb) { None => Vec::new(), Some(d) => d, }; let name: String = match body::ref_inner(t) { None => types::text(t), Some(inner) => types::text(&inner), }; let mut shown: Vec<String> = Vec::new(); for i in 0..fs.len() invariant 0 <= i && i <= fs.len(), { if i < decl.len() { shown.push(types::cat3(decl[i].name.as_str(), ": ", show(&fs[i], &decl[i].ty, tb, vals, at, f - 1).as_str())); } } types::cat4(last_part(name.as_str()).as_str(), " { ", encode_terms::join(shown.as_slice(), ", ").as_str(), " }") },
+            encode_terms::Val::Struct(fs) => { let decl: Vec<types::FieldSig> = match lowered::struct_fields(t, tb) { None => Vec::new(), Some(d) => d, }; let name: String = match body::ref_inner(t) { None => types::text(t), Some(inner) => types::text(&inner), }; let mut shown: Vec<String> = Vec::new(); for i in 0..fs.len() invariant 0 <= i && i <= fs.len(), { if i < decl.len() { shown.push(types::cat3(decl[i].name.as_str(), ": ", show(&fs[i], &decl[i].ty, tb, vals, at, f - 1).as_str())); } } types::cat4(short_name(name.as_str()).as_str(), " { ", encode_terms::join(shown.as_slice(), ", ").as_str(), " }") },
             encode_terms::Val::Arr(elem, rlen) => { let len2: String = next(vals, at); let n2: usize = shown_count(len2.as_str()); let e2: ast::TypeKind = encode_decls::elem_ty(t); let mut parts2: Vec<String> = Vec::new(); for j in 0..4 invariant 0 <= j && j <= 4, { let ev: encode_terms::Val = encode_terms::select_val(&**elem, encode_terms::dec(j as u64).as_str(), 100000); let one: String = show(&ev, &e2, tb, vals, at, f - 1); if parts2.len() < n2 { parts2.push(one.clone()); } } let mut s2: String = types::cat2("[", encode_terms::join(parts2.as_slice(), ", ").as_str()); s2.push_str(types::cat4(more_of(len2.as_str()).as_str(), "] (len ", len2.as_str(), ")").as_str()); s2 },
         }
     }
@@ -813,7 +817,7 @@ mod model {
         }
         match encode_decls::flat_fields(t, tb) {
             None => {},
-            Some(fs) => { let short: String = last_part(types::text(&lowered::value_ty(t)).as_str()); let mut shown: Vec<String> = Vec::new(); for i in 0..fs.len() invariant 0 <= i && i <= fs.len(), { shown.push(types::cat3(fs[i].name.as_str(), ": ", show_leaves(&fs[i].ty, tb, args, at, f - 1).as_str())); } return types::cat4(short.as_str(), " { ", encode_terms::join(shown.as_slice(), ", ").as_str(), " }"); },
+            Some(fs) => { let short: String = short_name(types::text(&lowered::value_ty(t)).as_str()); let mut shown: Vec<String> = Vec::new(); for i in 0..fs.len() invariant 0 <= i && i <= fs.len(), { shown.push(types::cat3(fs[i].name.as_str(), ": ", show_leaves(&fs[i].ty, tb, args, at, f - 1).as_str())); } return types::cat4(short.as_str(), " { ", encode_terms::join(shown.as_slice(), ", ").as_str(), " }"); },
         }
         if encode_decls::is_array(t) {
             let elems: Option<encode_terms::Sexp> = take(args, at);
@@ -874,7 +878,7 @@ mod model {
         let name: String = if generic.as_str() == "Option" || generic.as_str() == "Result" {
             v.clone()
         } else {
-            types::cat3(last_part(ts.as_str()).as_str(), "::", v.as_str())
+            types::cat3(short_name(ts.as_str()).as_str(), "::", v.as_str())
         };
         if ps.len() == 0 {
             return name;
@@ -915,7 +919,7 @@ mod model {
         }
         match encode_decls::flat_fields(t, tb) {
             None => {},
-            Some(fs) => { let short: String = last_part(types::text(&lowered::value_ty(t)).as_str()); let mut at: usize = 0; let mut took: usize = 0; let mut parts: Vec<String> = Vec::new(); for i in 0..fs.len() invariant 0 <= i && i <= fs.len(), { let k: usize = encode_spec::leaf_count(&fs[i].ty, tb); let m: Vec<bool> = mask_part(mask, at, k); let h: usize = held_in(mask, at, k); if k > 0 { parts.push(types::cat3(fs[i].name.as_str(), ": ", shown_leaves(&fs[i].ty, m.as_slice(), terms, texts, from.saturating_add(took), h, ins, tb, f - 1).as_str())); } at = at.saturating_add(k); took = took.saturating_add(h); } return types::cat4(short.as_str(), " { ", encode_terms::join(parts.as_slice(), ", ").as_str(), " }"); },
+            Some(fs) => { let short: String = short_name(types::text(&lowered::value_ty(t)).as_str()); let mut at: usize = 0; let mut took: usize = 0; let mut parts: Vec<String> = Vec::new(); for i in 0..fs.len() invariant 0 <= i && i <= fs.len(), { let k: usize = encode_spec::leaf_count(&fs[i].ty, tb); let m: Vec<bool> = mask_part(mask, at, k); let h: usize = held_in(mask, at, k); if k > 0 { parts.push(types::cat3(fs[i].name.as_str(), ": ", shown_leaves(&fs[i].ty, m.as_slice(), terms, texts, from.saturating_add(took), h, ins, tb, f - 1).as_str())); } at = at.saturating_add(k); took = took.saturating_add(h); } return types::cat4(short.as_str(), " { ", encode_terms::join(parts.as_slice(), ", ").as_str(), " }"); },
         }
         if n == 1 && mask.len() == 1 && from < texts.len() {
             return texts[from].clone();

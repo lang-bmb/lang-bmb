@@ -567,7 +567,7 @@ mod examples {
             {
                 match pg.defs.nth(n) {
                     None => {},
-                    Some(at) => { if body::is_spec(pg.defs.items[at].d.kind) && !pg.defs.items[at].inst { let p: String = pg.defs.key(n); let s: String = encode_decls::sym(p.as_str()); let mut known: bool = false; for r in 0..shown.axioms.len() invariant 0 <= r && r <= shown.axioms.len(), { if shown.axioms[r].a == s { known = true; } } if !known && encode_query::has(text.as_str(), s.as_str()) { more.push(p.clone()); } } },
+                    Some(at) => { if body::is_spec(pg.defs.items[at].d.kind) && !encode_spec::of_trait(pg, pg.defs.key(n).as_str()) { let p: String = pg.defs.key(n); let s: String = encode_decls::sym(p.as_str()); let mut known: bool = false; for r in 0..shown.axioms.len() invariant 0 <= r && r <= shown.axioms.len(), { if shown.axioms[r].a == s { known = true; } } if !known && encode_query::has(text.as_str(), s.as_str()) { more.push(p.clone()); } } },
                 }
             }
             let before: usize = shown.axioms.len();

@@ -5718,13 +5718,11 @@ impl<'p, 'q> Enc<'p, 'q> {
             }
             ExprKind::Array(items) => {
                 let elem = elem_ty(&self.ty(e));
-                let mut arr = format!(
-                    "((as const (Array Int {})) {})",
-                    sort_of(&elem),
-                    default_of(&elem)
-                );
-                for (k, it) in items.iter().enumerate() {
-                    let v = self.eval(it).s();
+                let vals: Vec<String> = items.iter().map(|it| self.eval(it).s()).collect();
+                // The fill is the one of specifications: one array, one term.
+                let base = vals.first().map_or(default_of(&elem), |v| v);
+                let mut arr = format!("((as const (Array Int {})) {base})", sort_of(&elem));
+                for (k, v) in vals.iter().enumerate() {
                     arr = format!("(store {arr} {k} {v})");
                 }
                 Val::A {
@@ -9043,15 +9041,23 @@ pub(crate) fn contract_specs(p: &Program, t: &Tables, path: &str) -> BTreeSet<St
     out
 }
 
+/// The name of a type as a value of it is written: no unit, no arguments.
+fn short_name(ty: &str) -> &str {
+    let head = ty.split('<').next().unwrap_or(ty);
+    head.rsplit("::").next().unwrap_or(head)
+}
+
 /// The generic definition of an instance (`unit::f<i64>` is `unit::f`), or
 /// the path itself.
 fn generic_of(path: &str) -> &str {
-    match path.rfind("::") {
-        Some(i) if path.ends_with('>') => {
-            path[i + 2..].find('<').map_or(path, |j| &path[..i + 2 + j])
+    let mut deep = 0;
+    for (i, c) in path.char_indices().rev() {
+        deep += i32::from(c == '>') - i32::from(c == '<');
+        if deep == 0 {
+            return if c == '<' { &path[..i] } else { path };
         }
-        _ => path,
     }
+    path
 }
 
 /// The spec fns definition `path` reveals: its default context (ADR-0095
@@ -12592,7 +12598,7 @@ fn shown_leaves(
     }
     if let Some(fs) = flat_fields(t, tb) {
         let name = crate::check::ty_str(value_ty(t));
-        let short = name.rsplit("::").next().unwrap_or(&name).to_string();
+        let short = short_name(&name).to_string();
         let (mut at, mut took) = (0, 0);
         let mut parts = Vec::new();
         for (f, ft) in &fs {
@@ -13451,7 +13457,7 @@ fn show_variant(x: &smt::Sexp, t: &TypeKind, tb: &Tables) -> String {
     let name = if matches!(ts.split('<').next(), Some("Option" | "Result")) {
         v.to_string()
     } else {
-        format!("{}::{v}", ts.rsplit("::").next().unwrap_or(&ts))
+        format!("{}::{v}", short_name(&ts))
     };
     if ps.is_empty() {
         return name;
@@ -13494,8 +13500,7 @@ fn show_leaves<'a>(
     it: &mut impl Iterator<Item = &'a smt::Sexp>,
 ) -> String {
     if let Some(fs) = flat_fields(t, tb) {
-        let short = crate::check::ty_str(value_ty(t));
-        let short = short.rsplit("::").next().unwrap_or(&short).to_string();
+        let short = short_name(&crate::check::ty_str(value_ty(t))).to_string();
         let shown: Vec<String> = fs
             .iter()
             .map(|(n, ft)| format!("{n}: {}", show_leaves(ft, tb, it)))
@@ -13652,7 +13657,7 @@ fn show(v: &Val, t: &TypeKind, tb: &Tables, it: &mut impl Iterator<Item = String
                 TypeKind::Ref { inner, .. } => crate::check::ty_str(&inner.kind),
                 t => crate::check::ty_str(t),
             };
-            let short = name.rsplit("::").next().unwrap_or(&name).to_string();
+            let short = short_name(&name).to_string();
             let shown: Vec<String> = fs
                 .iter()
                 .zip(&decl)
