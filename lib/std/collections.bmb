@@ -930,14 +930,18 @@ mod collections {
     fn shift_in<T>(v: &mut Vec<T>, i: usize, x: T) -> ()
         requires i <= v.len(),
         ensures inserted_at::<T>(v.as_slice(), old(v).as_slice(), i, &x),
-        decreases v.len() - i,
     {
-        if i == v.len() {
-            v.push(x);
-        } else {
-            let y: T = std::mem::replace(&mut v[i], x);
-            shift_in::<T>(v, i + 1, y);
+        let n: usize = v.len();
+        let mut y: T = x;
+        let mut j: usize = i;
+        while j < n
+            invariant i <= j, j <= n, v.len() == n, n == old(v).len(), j == i ==> y == x, i < j ==> y == old(v)[j - 1] && v[i] == x, forall|a: usize| a < i ==> #[trigger] v[a] == old(v)[a], forall|m: usize| i < m && m < j ==> #[trigger] v[m] == old(v)[m - 1], forall|b: usize| j <= b && b < n ==> #[trigger] v[b] == old(v)[b],
+            decreases n - j,
+        {
+            y = std::mem::replace(&mut v[j], y);
+            j = j + 1;
         }
+        v.push(y);
     }
 
     #[effects(pure)]
