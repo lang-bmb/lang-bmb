@@ -1,0 +1,45 @@
+#[summary("The value of a spec fn is in the type of its result only once that is proved: a proof that rests on it says so, and names the spec fn")]
+mod value_range {
+    spec fn at_most(a: usize, b: usize) -> bool {
+        a <= b
+    }
+
+    spec fn gap(n: usize) -> usize
+        decreases n,
+    {
+        if n == 0 {
+            7
+        } else {
+            gap(n - 1)
+        }
+    }
+
+    proof fn gap_is(n: usize)
+        ensures gap(n) == 7,
+        decreases n,
+    {
+        if n > 0 {
+            gap_is(n - 1);
+        }
+    }
+
+    #[uses(at_most)]
+    proof fn least(n: usize)
+        ensures at_most(0, gap(n)),
+    {}
+
+    #[uses(at_most)]
+    proof fn least_known(n: usize)
+        ensures at_most(0, gap(n)),
+    {
+        gap_is(n);
+    }
+
+    proof fn more(n: usize)
+        ensures gap(n) < 7,
+    {}
+
+    proof fn sums(n: usize, m: usize)
+        ensures gap(n) + 2 * gap(m) >= 0, n + m >= 0,
+    {}
+}

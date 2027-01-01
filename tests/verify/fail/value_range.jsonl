@@ -1,0 +1,9 @@
+{"code":"E0811","severity":"error","message":"postcondition `at_most` may not hold in `value_range::least`: solver could not decide (a model exists for the instantiated definitions only); unconfirmed counterexample: n = 41; the failure rests on the value of `value_range::gap`, not known to be in its type: state its bounds by a lemma that ensures them","file":"fail/value_range.bmb","line":28,"col":17,"end_line":28,"end_col":35,"obligation":"E0802"}
+{"code":"E0811","severity":"error","message":"postcondition `gap(n) < 7` may not hold in `value_range::more`: solver could not decide (a model exists for the instantiated definitions only); unconfirmed counterexample: n = 0","file":"fail/value_range.bmb","line":39,"col":17,"end_line":39,"end_col":27,"obligation":"E0802"}
+{"code":"E0811","severity":"error","message":"postcondition `gap(n) + 2 * gap(m) >= 0` may not hold in `value_range::sums`: solver could not decide (a model exists for the instantiated definitions only); unconfirmed counterexample: n = 14683, m = 2; the failure rests on the value of `value_range::gap`, not known to be in its type: state its bounds by a lemma that ensures them","file":"fail/value_range.bmb","line":43,"col":17,"end_line":43,"end_col":41,"obligation":"E0802"}
+{"def":"value_range::gap","status":"verified","obligations":1,"failed":0,"rlimit":146,"rlimit_max":146}
+{"def":"value_range::gap_is","status":"verified","obligations":3,"failed":0,"rlimit":2043,"rlimit_max":1517}
+{"def":"value_range::least","status":"failed","obligations":1,"failed":1,"rlimit":5554029,"rlimit_max":5000159}
+{"def":"value_range::least_known","status":"verified","obligations":1,"failed":0,"rlimit":323,"rlimit_max":323}
+{"def":"value_range::more","status":"failed","obligations":1,"failed":1,"rlimit":5502222,"rlimit_max":5000136}
+{"def":"value_range::sums","status":"failed","obligations":2,"failed":1,"rlimit":5506015,"rlimit_max":5000145}

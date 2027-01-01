@@ -27,6 +27,15 @@ mod out {
         ensures pieces(x, t, n),
     {}
 
+    spec fn cold(t: i16) -> bool {
+        t < 0 || t >= 0
+    }
+
+    #[uses(cold)]
+    proof fn colder(n: i16)
+        ensures cold(2 * n),
+    {}
+
     #[uses(some, step)]
     proof fn field(s: St)
         ensures some(step(s)),

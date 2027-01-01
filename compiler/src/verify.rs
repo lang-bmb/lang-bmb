@@ -11567,7 +11567,7 @@ fn verify_pass(
                                 msg.push_str(&format!("; counterexample: {cex}"));
                             }
                             if !cex.is_empty() && !bounded_found && !refining {
-                                msg.push_str(&outside(sol, &axiom_parts, &q, ground, &prog));
+                                msg.push_str(&outside(sol, &axiom_parts, &q, ground, &prog, false));
                             }
                             if bounded_found {
                                 msg.push_str(&format!(
@@ -11603,9 +11603,9 @@ fn verify_pass(
                     };
                     if !cex.is_empty() {
                         msg.push_str(&format!("; unconfirmed counterexample: {cex}"));
-                        if !REFINE.with(|r| r.borrow().is_some()) {
-                            msg.push_str(&outside(sol, &axiom_parts, &q, ground, &prog));
-                        }
+                    }
+                    if !REFINE.with(|r| r.borrow().is_some()) {
+                        msg.push_str(&outside(sol, &axiom_parts, &q, ground, &prog, true));
                     }
                     let mut d = Diag::new("E0811", o.span, msg).of_obligation(o.code);
                     if bounded_none {
@@ -12122,26 +12122,29 @@ fn param_bounds(p: &AxiomParts) -> Vec<(String, String)> {
 /// proved once the bounds of some parameters are dropped from the
 /// definitions, so that these hold for every integer, the failure rests on
 /// an application out there. The text names a least set of such parameters
-/// and of their bounds; it is empty when there is none.
+/// and of their bounds. A proof does not know either that the value of a
+/// spec fn is in its type: when an undecided one is proved once the values
+/// have theirs, the text names a least set of such functions. It is empty
+/// when neither proves it.
 fn outside(
     sol: &mut Solver,
     parts: &[AxiomParts],
     q: &str,
     ground: impl Fn(&[AxiomParts], &str) -> Option<(String, String, bool)>,
     prog: &Prog,
+    undecided: bool,
 ) -> String {
     let owner = |p: &AxiomParts| {
-        p.sym
-            .trim_matches('|')
-            .split('.')
-            .next()
-            .unwrap()
-            .to_string()
+        let name = p.sym.trim_matches('|').split('.').next();
+        name.unwrap().to_string()
     };
     // Each definition's function and its bounds.
     let of: Vec<_> = parts.iter().map(|p| (owner(p), param_bounds(p))).collect();
-    // What is open is a parameter, by its name, or a single bound.
+    // What is open is a parameter, by its name, a single bound, or that the
+    // values of a spec fn are in its type, as the assertions that say it.
     let mut proves = |open: &[(String, String)]| {
+        let typed = open.iter().filter(|(_, x)| x.starts_with("(assert"));
+        let q = &(typed.map(|(_, x)| x.as_str()).collect::<String>() + q);
         let mut parts = parts.to_vec();
         for (p, (f, bounds)) in parts.iter_mut().zip(&of) {
             let dropped =
@@ -12165,12 +12168,28 @@ fn outside(
             to.push(x);
         }
     };
-    let (mut open, mut sides) = (Vec::new(), Vec::new());
+    let (mut open, mut sides, mut apps) = (Vec::new(), Vec::new(), Vec::new());
     for (f, bounds) in &of {
         bounds.iter().for_each(|(n, _)| put(&mut open, f, n));
     }
-    if open.is_empty() || !proves(&open) {
-        return String::new();
+    let valued = open.is_empty() || !proves(&open);
+    if valued {
+        let (_, inst, _) = ground(parts, q).unwrap_or_default();
+        let e = smt::parse(&format!("({inst}{q})")).unwrap_or(smt::Sexp::List(vec![]));
+        collect_apps(&e, parts, &BTreeSet::new(), &mut apps);
+        apps.retain(|(_, v, b)| !v.is_empty() && !v.iter().any(|a| mentions_any(a, b)));
+        let mut values: BTreeMap<String, String> = BTreeMap::new();
+        for (p, args, _) in apps {
+            let value = smt::Sexp::List([vec![smt::Sexp::Atom(p.sym.clone())], args].concat());
+            if let Some(TypeKind::Int(t)) = prog.t.fns.get(&owner(p)).map(|sig| &sig.ret) {
+                let typed = format!("(assert {})", range_int(*t, &smt::print(&value)));
+                values.entry(owner(p)).or_default().push_str(&typed);
+            }
+        }
+        open = values.into_iter().collect();
+        if !undecided || open.is_empty() || !proves(&open) {
+            return String::new();
+        }
     }
     let mut least = |mut open: Vec<(String, String)>| {
         for x in open.clone() {
@@ -12194,8 +12213,9 @@ fn outside(
             let missing: Vec<String> = sides
                 .iter()
                 .filter(|(g, b)| g == f && b.contains(&format!("|{x}!p")))
-                .map(|(_, b)| b[4..b.len() - 1].replace("!p", "").replace('|', ""))
-                .map(|b| format!("`{}`", b.replacen(' ', " <= ", 1)))
+                .map(|(_, b)| b[4..].replace("(- ", "-").replace("!p", ""))
+                .map(|b| b.replace(['|', ')'], "").replacen(' ', " <= ", 1))
+                .map(|b| format!("`{b}`"))
                 .collect();
             let named = prog
                 .defs
@@ -12205,6 +12225,9 @@ fn outside(
                     let i = d.f.params.iter().position(|p| p.name.name == *x)?;
                     Some(crate::check::ty_str(&sig.params[i]))
                 });
+            if valued {
+                return format!("the value of `{f}`");
+            }
             format!(
                 "`{f}` applied outside the type of its parameter `{x}: {}` (not known: {})",
                 named.unwrap_or_default(),
@@ -12212,10 +12235,11 @@ fn outside(
             )
         })
         .collect();
-    format!(
-        "; the failure rests on {}, where its value is unknown: state the bounds of what is passed",
-        each.join(" and on ")
-    )
+    let why = [
+        "where its value is unknown: state the bounds of what is passed",
+        "not known to be in its type: state its bounds by a lemma that ensures them",
+    ][valued as usize];
+    format!("; the failure rests on {}, {why}", each.join(" and on "))
 }
 
 /// Instances of the definitions for the applications occurring in `text`, to

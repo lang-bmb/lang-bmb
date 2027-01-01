@@ -1341,8 +1341,8 @@
    "src": "602888977f9d5d0c"
   },
   "tests/verify/fail/outside_params.bmb": {
-   "out": "7a862e1e7264b4d8",
-   "src": "284ecb162a106cd0"
+   "out": "a46e460691f3ed3e",
+   "src": "035f99ca8421b967"
   },
   "tests/verify/fail/outside_undecided.bmb": {
    "out": "3f40aa9ea7111ef3",
@@ -1443,6 +1443,10 @@
   "tests/verify/fail/utf8_facts.bmb": {
    "out": "063c665e1be73eea",
    "src": "c31ac972e27306c6"
+  },
+  "tests/verify/fail/value_range.bmb": {
+   "out": "8eb1d0f67cd78fca",
+   "src": "91c6548ee2ba0e65"
   },
   "tests/verify/fail/vec_many.bmb": {
    "out": "1853e024c83ce6bc",

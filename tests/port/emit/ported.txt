@@ -533,6 +533,7 @@ tests/verify/fail/traits.bmb
 tests/verify/fail/tries.bmb
 tests/verify/fail/unread_facts_refute.bmb
 tests/verify/fail/utf8_facts.bmb
+tests/verify/fail/value_range.bmb
 tests/verify/fail/vec_many.bmb
 tests/verify/fail/vec_recursion.bmb
 tests/verify/fail/vecs.bmb
