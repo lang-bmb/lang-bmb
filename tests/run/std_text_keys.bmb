@@ -19,7 +19,7 @@ mod text_keys {
         let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::<String>::new();
         let mut a: usize = 0;
         while a < s.len()
-            invariant a <= s.len(), after_space(s, a), counts.keys.len() <= a, seen.keys.len() <= a,
+            invariant a <= s.len(), after_space(s, a), counts.size <= a, seen.map.size <= a,
             decreases s.len() - a,
         {
             let mut b: usize = a;

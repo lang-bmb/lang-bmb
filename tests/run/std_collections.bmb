@@ -6,7 +6,7 @@ mod uses_collections {
         let mut counts: std::collections::BTreeMap<u64, u64> = std::collections::BTreeMap::<u64, u64>::new();
         let mut seen: std::collections::BTreeSet<u64> = std::collections::BTreeSet::<u64>::new();
         for i in 0..xs.len()
-            invariant counts.keys.len() <= i, seen.keys.len() <= i,
+            invariant counts.size <= i, seen.map.size <= i,
         {
             let c: u64 = match counts.get(&xs[i]) {
                 None => 0,

@@ -36,7 +36,7 @@ mod tdiff {
     }
 
     spec fn rooms(m: &std::collections::BTreeMap<String, u64>, s: &std::collections::BTreeSet<String>) -> bool {
-        m.keys.len() < 1000000 && s.keys.len() < 1000000
+        m.size < 1000000 && s.map.size < 1000000
     }
 
     #[effects(io)]
@@ -57,7 +57,7 @@ mod tdiff {
     }
 
     #[effects(alloc, io, nondet)]
-    #[uses(rooms, stop, within, std::collections::empty_map, std::collections::empty_set, std::collections::key_pos, std::collections::map_grew, std::collections::map_room, std::collections::map_shrank, std::collections::map_size, std::collections::room_set, std::collections::set_grew, std::collections::set_shrank, std::collections::set_size)]
+    #[uses(rooms, std::collections::empty_map, std::collections::map_grew, std::collections::set_grew)]
     fn main() -> () {
         let mut m: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::<String, u64>::new();
         let mut s: std::collections::BTreeSet<String> = std::collections::BTreeSet::<String>::new();

@@ -15,7 +15,7 @@ mod mv {
     fn main() -> () {
         let mut m: std::collections::BTreeMap<u64, Vec<u64>> = std::collections::BTreeMap::<u64, Vec<u64>>::new();
         for i in 0..4
-            invariant m.keys.len() <= i,
+            invariant m.size <= i,
         {
             let mut v: Vec<u64> = Vec::new();
             for j in 0..i
