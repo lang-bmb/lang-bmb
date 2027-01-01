@@ -520,7 +520,7 @@
         "selfhost/codegen_text.bmb"
       ],
       "pin": {
-        "stage0": "3f9bc43a3a25428f0882122b78467807f768f8c5d8d4ba9fa60115aac5ed0dde",
+        "stage0": "b4062c4fa2f03bf19d3c90ae4bc633ce1538ebff03a10af3db0cf26b5715c148",
         "port": "2159435fef5582a75340d1671cfacebb41fad98e2051fb87fea49732825ef5ba"
       },
       "ledger": {
@@ -567,6 +567,13 @@
           "port_before": "92f560fb2b2401d514f2b28093d19b34e84f5fea6fad110455f672fd7f4876fa",
           "port_after": "92f560fb2b2401d514f2b28093d19b34e84f5fea6fad110455f672fd7f4876fa",
           "reason": "the order of two statements in elem_ptr changed on the Rust side only; the IR is the same and the port already evaluates the base before the index"
+        },
+        {
+          "stage0_before": "3f9bc43a3a25428f0882122b78467807f768f8c5d8d4ba9fa60115aac5ed0dde",
+          "stage0_after": "b4062c4fa2f03bf19d3c90ae4bc633ce1538ebff03a10af3db0cf26b5715c148",
+          "port_before": "2159435fef5582a75340d1671cfacebb41fad98e2051fb87fea49732825ef5ba",
+          "port_after": "2159435fef5582a75340d1671cfacebb41fad98e2051fb87fea49732825ef5ba",
+          "reason": "stage0's text.rs was only formatted after the pin that came with the port's sha256 text"
         }
       ]
     },

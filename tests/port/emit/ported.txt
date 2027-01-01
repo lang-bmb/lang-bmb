@@ -5,6 +5,7 @@ compiler/tests/data/retry.bmb
 compiler/tests/data/std_collections_diff.bmb
 compiler/tests/data/std_intern_diff.bmb
 compiler/tests/data/std_num_diff.bmb
+compiler/tests/data/std_sha256_diff.bmb
 compiler/tests/data/std_slice_diff.bmb
 compiler/tests/data/std_str_diff.bmb
 compiler/tests/data/std_text_keys_diff.bmb
