@@ -500,12 +500,17 @@
    "kind": "result changed",
    "name": "tests/run/std_text_keys.bmb",
    "reason": "the proofs of std::collections in smaller steps: the program reads the library's new lemmas, and the language is the same"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_json.bmb",
+   "reason": "std::json::push_string passes four plain bytes at a time: the program reads the library's new definitions, and the language is the same"
   }
  ],
  "programs": {
   "lib/std": {
-   "out": "41cd92e5520c7525",
-   "src": "34dfbfdddf811524"
+   "out": "8a53d01425341f2a",
+   "src": "f07e98dcb3ebcbe0"
   },
   "tests/check/err/arith_methods.bmb": {
    "out": "0316b2e9f7cbdc81",
@@ -1168,7 +1173,7 @@
    "src": "95ba6f81a6925d5c"
   },
   "tests/run/std_json.bmb": {
-   "out": "9f1e524e1369735e",
+   "out": "965d476ceae1fff8",
    "src": "c9f0ce07ea273fde"
   },
   "tests/run/std_moved_values.bmb": {
