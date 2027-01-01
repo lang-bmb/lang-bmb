@@ -970,7 +970,7 @@ fn std_json_agrees_with_rust() {
 
 /// `std::sha256` by the processor's SHA instructions and by the proved
 /// body, which code generation chooses between when a program runs: both
-/// against the compiler's own SHA-256, over messages of every length up to
+/// against Python's `hashlib`, over messages of every length up to
 /// 300 bytes and random ones up to four kilobytes. The second program is the
 /// first told that the processor has no such instructions. On a processor
 /// without them both are the proved body. `BMB_SOUND_ITERS` sets the random
@@ -1007,17 +1007,22 @@ fn std_sha256_instructions_agree() {
     .unwrap();
     let mut rng = common::scalar::Rng(0x6A09_E667_BB67_AE85);
     let mut input = String::new();
-    let mut expected = String::new();
     for k in 0..300 + n {
         let len = if k < 300 { k } else { rng.below(4096) };
         let v: Vec<u8> = (0..len).map(|_| b' ' + rng.below(95) as u8).collect();
         input.push_str(std::str::from_utf8(&v).unwrap());
         input.push('\n');
-        for b in bmb::sha256::digest(&v) {
-            expected.push_str(&format!("{b} "));
-        }
-        expected.push('\n');
     }
+    fs::write(dir.join("in"), &input).unwrap();
+    let hashed = "import hashlib,sys\nfor m in open(sys.argv[1],'rb').read().split(b'\\n')[:-1]: print(*hashlib.sha256(m).digest(), '')";
+    let reference = Command::new("python3")
+        .args(["-c", hashed])
+        .arg(dir.join("in"))
+        .output()
+        .unwrap();
+    assert!(reference.status.success());
+    let expected = String::from_utf8(reference.stdout).unwrap();
+    assert_eq!(expected.lines().count(), 300 + n);
     for name in ["diff", "slow"] {
         let exe = dir.join(name);
         let built = Command::new("clang")
@@ -1027,7 +1032,6 @@ fn std_sha256_instructions_agree() {
             .status()
             .unwrap();
         assert!(built.success());
-        fs::write(dir.join("in"), &input).unwrap();
         let run = Command::new(&exe)
             .stdin(fs::File::open(dir.join("in")).unwrap())
             .output()
