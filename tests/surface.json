@@ -540,12 +540,17 @@
    "kind": "result changed",
    "name": "tests/run/std_text_keys.bmb",
    "reason": "std::num writes two digits a step, std::slice stops at a part of equal keys, std::collections moves keys in a loop: the program reads the library's new definitions, and the language is the same"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_json.bmb",
+   "reason": "std::json has the new function `quote`: the program reads the library's new definitions, and the language is the same"
   }
  ],
  "programs": {
   "lib/std": {
-   "out": "af2dd2aad22c2e0b",
-   "src": "d3203f82b6eda05f"
+   "out": "ab0dc329ded5db3b",
+   "src": "705e80a5255c1f3e"
   },
   "tests/check/err/arith_methods.bmb": {
    "out": "0316b2e9f7cbdc81",
@@ -1208,7 +1213,7 @@
    "src": "95ba6f81a6925d5c"
   },
   "tests/run/std_json.bmb": {
-   "out": "8cc3477afd1edbdd",
+   "out": "4d2156a3d611233a",
    "src": "c9f0ce07ea273fde"
   },
   "tests/run/std_moved_values.bmb": {
