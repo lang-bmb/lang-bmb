@@ -1,0 +1,42 @@
+#[summary("std::sha256 differential test: prints the digest of each line of standard input as 32 numbers (tests/stdlib.rs)")]
+mod diff {
+    #[effects(alloc, io, nondet)]
+    fn main() -> () {
+        let mut n: u64 = 0;
+        while n < 100000
+            decreases 100000 - n,
+        {
+            let mut line: String = String::new();
+            n = n + 1;
+            match std::io::read_line(&mut line) {
+                Ok(k) => {
+                    if k == 0 {
+                        n = 100000;
+                    } else if line.len() < 100000 {
+                        show(line.as_bytes());
+                    }
+                }
+                Err(e) => {
+                    n = 100000;
+                }
+            }
+        }
+    }
+
+    #[effects(alloc, io)]
+    #[uses(std::sha256::msg_ok)]
+    fn show(line: &[u8]) -> ()
+        requires line.len() < 100000,
+    {
+        let n: usize = line.len();
+        let end: usize = if n > 0 && line[n - 1] == b'\n' { n - 1 } else { n };
+        let d: [u8; 32] = std::sha256::digest(&line[0..end]);
+        let mut out: String = String::new();
+        for i in 0..d.len() {
+            std::num::push_u64(&mut out, d[i] as u64);
+            out.push_str(" ");
+        }
+        out.push_str("\n");
+        print_str(out.as_str());
+    }
+}

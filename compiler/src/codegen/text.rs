@@ -509,3 +509,107 @@ impl Gen<'_> {
         self.option(e, &ok, &x)
     }
 }
+
+/// `std::sha256::compress` as a call reaches it: the processor's SHA
+/// instructions when it has them (`cpuid` leaf 1 ecx: SSSE3 and SSE4.1, leaf
+/// 7 ebx: SHA; asked once, `@bmb.sha`: 0 not yet, 1 has, 2 has not), else the
+/// proved body. That the two agree is tested, not proved
+/// (`std_sha256_instructions_agree`, `tests/stdlib.rs`). `%k` holds the
+/// round constants (the function's own precondition).
+pub(super) const SHA256: &str = "@bmb.sha = internal global i8 0
+declare <4 x i32> @llvm.x86.sha256msg1(<4 x i32>, <4 x i32>)
+declare <4 x i32> @llvm.x86.sha256msg2(<4 x i32>, <4 x i32>)
+declare <4 x i32> @llvm.x86.sha256rnds2(<4 x i32>, <4 x i32>, <4 x i32>)
+declare <4 x i32> @llvm.bswap.v4i32(<4 x i32>)
+define internal i8 @bmb_sha_ask() {
+  %top = call { i32, i32, i32, i32 } asm \"cpuid\", \"={ax},={bx},={cx},={dx},{ax},{cx}\"(i32 0, i32 0)
+  %max = extractvalue { i32, i32, i32, i32 } %top, 0
+  %deep = icmp uge i32 %max, 7
+  br i1 %deep, label %look, label %done
+look:
+  %one = call { i32, i32, i32, i32 } asm \"cpuid\", \"={ax},={bx},={cx},={dx},{ax},{cx}\"(i32 1, i32 0)
+  %c = extractvalue { i32, i32, i32, i32 } %one, 2
+  %cm = and i32 %c, 524800
+  %sse = icmp eq i32 %cm, 524800
+  %seven = call { i32, i32, i32, i32 } asm \"cpuid\", \"={ax},={bx},={cx},={dx},{ax},{cx}\"(i32 7, i32 0)
+  %b = extractvalue { i32, i32, i32, i32 } %seven, 1
+  %bm = and i32 %b, 536870912
+  %sha = icmp ne i32 %bm, 0
+  %both = and i1 %sse, %sha
+  br label %done
+done:
+  %has = phi i1 [ false, %0 ], [ %both, %look ]
+  %r = select i1 %has, i8 1, i8 2
+  store atomic i8 %r, ptr @bmb.sha monotonic, align 1
+  ret i8 %r
+}
+define internal void @bmb_sha256_compress(ptr noalias %out, ptr readonly %k, i64 %kn, ptr readonly %p, i64 %pn, ptr readonly %m, i64 %mn, i64 %blk, ptr readonly %h) {
+  %known = load atomic i8, ptr @bmb.sha monotonic, align 1
+  %new = icmp eq i8 %known, 0
+  br i1 %new, label %ask, label %go
+ask:
+  %asked = call i8 @bmb_sha_ask()
+  br label %go
+go:
+  %has = phi i8 [ %known, %0 ], [ %asked, %ask ]
+  %yes = icmp eq i8 %has, 1
+  br i1 %yes, label %fast, label %slow
+fast:
+  %at = shl i64 %blk, 6
+  %b = getelementptr inbounds i8, ptr %p, i64 %at
+  call void @bmb_sha256_block(ptr %out, ptr %k, ptr %b, ptr %h)
+  ret void
+slow:
+  call void @\"std::sha256::compress\"(ptr %out, ptr %k, i64 %kn, ptr %p, i64 %pn, ptr %m, i64 %mn, i64 %blk, ptr %h)
+  ret void
+}
+define internal void @bmb_sha256_block(ptr noalias %out, ptr readonly %k, ptr readonly %b, ptr readonly %h) \"target-features\"=\"+ssse3,+sse4.1,+sha\" {
+  %h4 = getelementptr inbounds i8, ptr %h, i64 16
+  %lo = load <4 x i32>, ptr %h, align 4
+  %hi = load <4 x i32>, ptr %h4, align 4
+  %s0 = shufflevector <4 x i32> %lo, <4 x i32> %hi, <4 x i32> <i32 5, i32 4, i32 1, i32 0>
+  %t0 = shufflevector <4 x i32> %lo, <4 x i32> %hi, <4 x i32> <i32 7, i32 6, i32 3, i32 2>
+  %b1 = getelementptr inbounds i8, ptr %b, i64 16
+  %b2 = getelementptr inbounds i8, ptr %b, i64 32
+  %b3 = getelementptr inbounds i8, ptr %b, i64 48
+  %r0 = load <4 x i32>, ptr %b, align 1
+  %r1 = load <4 x i32>, ptr %b1, align 1
+  %r2 = load <4 x i32>, ptr %b2, align 1
+  %r3 = load <4 x i32>, ptr %b3, align 1
+  %m0 = call <4 x i32> @llvm.bswap.v4i32(<4 x i32> %r0)
+  %m1 = call <4 x i32> @llvm.bswap.v4i32(<4 x i32> %r1)
+  %m2 = call <4 x i32> @llvm.bswap.v4i32(<4 x i32> %r2)
+  %m3 = call <4 x i32> @llvm.bswap.v4i32(<4 x i32> %r3)
+  br label %round
+round:
+  %i = phi i64 [ 0, %0 ], [ %j, %round ]
+  %s = phi <4 x i32> [ %s0, %0 ], [ %s1, %round ]
+  %t = phi <4 x i32> [ %t0, %0 ], [ %t1, %round ]
+  %w0 = phi <4 x i32> [ %m0, %0 ], [ %w1, %round ]
+  %w1 = phi <4 x i32> [ %m1, %0 ], [ %w2, %round ]
+  %w2 = phi <4 x i32> [ %m2, %0 ], [ %w3, %round ]
+  %w3 = phi <4 x i32> [ %m3, %0 ], [ %w4, %round ]
+  %kp = getelementptr inbounds i32, ptr %k, i64 %i
+  %kv = load <4 x i32>, ptr %kp, align 4
+  %x = add <4 x i32> %w0, %kv
+  %y = shufflevector <4 x i32> %x, <4 x i32> poison, <4 x i32> <i32 2, i32 3, i32 0, i32 0>
+  %t1 = call <4 x i32> @llvm.x86.sha256rnds2(<4 x i32> %t, <4 x i32> %s, <4 x i32> %x)
+  %s1 = call <4 x i32> @llvm.x86.sha256rnds2(<4 x i32> %s, <4 x i32> %t1, <4 x i32> %y)
+  %n0 = call <4 x i32> @llvm.x86.sha256msg1(<4 x i32> %w0, <4 x i32> %w1)
+  %n1 = shufflevector <4 x i32> %w2, <4 x i32> %w3, <4 x i32> <i32 1, i32 2, i32 3, i32 4>
+  %n2 = add <4 x i32> %n0, %n1
+  %w4 = call <4 x i32> @llvm.x86.sha256msg2(<4 x i32> %n2, <4 x i32> %w3)
+  %j = add nuw nsw i64 %i, 4
+  %more = icmp ult i64 %j, 64
+  br i1 %more, label %round, label %done
+done:
+  %s2 = add <4 x i32> %s1, %s0
+  %t2 = add <4 x i32> %t1, %t0
+  %ol = shufflevector <4 x i32> %s2, <4 x i32> %t2, <4 x i32> <i32 3, i32 2, i32 7, i32 6>
+  %oh = shufflevector <4 x i32> %s2, <4 x i32> %t2, <4 x i32> <i32 1, i32 0, i32 5, i32 4>
+  %o4 = getelementptr inbounds i8, ptr %out, i64 16
+  store <4 x i32> %ol, ptr %out, align 4
+  store <4 x i32> %oh, ptr %o4, align 4
+  ret void
+}
+";

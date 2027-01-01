@@ -16,7 +16,7 @@ mod intern {
 
         #[summary("The number of `s`: its own if it came before, else the next one (rustc's `Symbol::intern`)")]
         #[effects(alloc)]
-        #[uses(appended, sound, std::collections::placed, std::collections::put, std::collections::at, std::collections::has, std::collections::has_key, std::collections::maps)]
+        #[uses(appended, sound, std::collections::at, std::collections::has, std::collections::has_key, std::collections::maps, std::collections::placed, std::collections::put)]
         fn intern(self: &mut Interner, s: &str) -> (r: usize)
             ensures named(self, r, s), grew(self, old(self)),
         {
@@ -121,17 +121,6 @@ mod intern {
         others_keep::<K>(m, n, before, k);
     }
 
-    #[summary("The keys of `m` but `k` are mapped to their numbers")]
-    spec fn others<K: Ord>(m: &std::collections::BTreeMap<K, usize>, names: &[K], k: &K) -> bool {
-        forall|c: usize, i: usize| c < m.parts.len() && i < m.parts[c].keys.len() && #[trigger] m.parts[c].keys[i] != *k ==> 0 <= m.parts[c].vals[i] && m.parts[c].vals[i] < names.len() && names[m.parts[c].vals[i]] == m.parts[c].keys[i]
-    }
-
-    #[uses(consistent, others, std::collections::kept, std::collections::twin)]
-    proof fn others_keep<K: Ord>(m: &std::collections::BTreeMap<K, usize>, n: &std::collections::BTreeMap<K, usize>, before: &[K], k: &K)
-        requires std::collections::map_sound::<K, usize>(m), std::collections::kept::<K, usize>(n.parts.as_slice(), m.parts.as_slice(), k), consistent::<K>(n, before),
-        ensures others::<K>(m, before, k),
-    {}
-
     spec fn insert_pre<K: Ord>(m: &std::collections::BTreeMap<K, usize>, n: &std::collections::BTreeMap<K, usize>, names: &[K], before: &[K], k: &K) -> bool {
         std::collections::map_sound::<K, usize>(m) && std::collections::maps::<K, usize>(m, k, before.len()) && std::collections::kept::<K, usize>(n.parts.as_slice(), m.parts.as_slice(), k) && consistent::<K>(n, before) && appended::<K>(names, before, k)
     }
@@ -148,6 +137,17 @@ mod intern {
     spec fn named(t: &Interner, r: usize, s: &str) -> bool {
         r < t.names.len() && t.names[r] == s
     }
+
+    #[summary("The keys of `m` but `k` are mapped to their numbers")]
+    spec fn others<K: Ord>(m: &std::collections::BTreeMap<K, usize>, names: &[K], k: &K) -> bool {
+        forall|c: usize, i: usize| c < m.parts.len() && i < m.parts[c].keys.len() && #[trigger] m.parts[c].keys[i] != *k ==> 0 <= m.parts[c].vals[i] && m.parts[c].vals[i] < names.len() && names[m.parts[c].vals[i]] == m.parts[c].keys[i]
+    }
+
+    #[uses(consistent, others, std::collections::kept, std::collections::twin)]
+    proof fn others_keep<K: Ord>(m: &std::collections::BTreeMap<K, usize>, n: &std::collections::BTreeMap<K, usize>, before: &[K], k: &K)
+        requires std::collections::map_sound::<K, usize>(m), std::collections::kept::<K, usize>(n.parts.as_slice(), m.parts.as_slice(), k), consistent::<K>(n, before),
+        ensures others::<K>(m, before, k),
+    {}
 
     #[summary("`out` is `before` with the name of `i` after it")]
     spec fn pushed_name(out: &str, before: &str, t: &Interner, i: usize) -> bool {

@@ -497,39 +497,6 @@ mod collections {
         forall|c: usize, i: usize| c < q.len() && i < q[c].keys.len() && #[trigger] q[c].keys[i] != *k ==> twin::<K, V>(p, q, c, i)
     }
 
-    #[uses(full, removed_at, same_rest, shrunk, strictly)]
-    proof fn key_gone_parted<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K)
-        requires parted::<K, V>(w), c < w.len(), shrunk::<K, V>(v, w, c, i), w[c].keys.len() > 1, w[c].keys[i] == *k,
-        ensures parted::<K, V>(v),
-    {}
-
-    #[uses(removed_at, same_rest, shrunk)]
-    proof fn key_gone_ranked<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K)
-        requires ranked::<K, V>(w), parted::<K, V>(w), c < w.len(), shrunk::<K, V>(v, w, c, i), w[c].keys.len() > 1, w[c].keys[i] == *k,
-        ensures ranked::<K, V>(v),
-    {}
-
-    #[uses(full, has, removed_at, same_rest, shrunk, strictly)]
-    proof fn key_gone_lost<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K)
-        requires ranked::<K, V>(w), parted::<K, V>(w), c < w.len(), shrunk::<K, V>(v, w, c, i), w[c].keys.len() > 1, w[c].keys[i] == *k,
-        ensures !has::<K, V>(v, k),
-    {}
-
-    #[uses(full, removed_at, same_rest, shrunk, stays, twin)]
-    proof fn key_gone_kept<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K)
-        requires parted::<K, V>(w), c < w.len(), shrunk::<K, V>(v, w, c, i), w[c].keys.len() > 1, w[c].keys[i] == *k,
-        ensures kept::<K, V>(v, w, k),
-    {
-        assert(stays::<K>(v[c].keys.as_slice(), w[c].keys.as_slice(), i));
-        assert(stays::<V>(v[c].vals.as_slice(), w[c].vals.as_slice(), i));
-    }
-
-    #[uses(full, removed_at, same_rest, shrunk, twin)]
-    proof fn key_gone_old<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K)
-        requires parted::<K, V>(w), c < w.len(), shrunk::<K, V>(v, w, c, i), w[c].keys.len() > 1, w[c].keys[i] == *k,
-        ensures kept::<K, V>(w, v, k),
-    {}
-
     #[summary("What is left when key `i` of part `c` has gone")]
     #[uses(gone)]
     proof fn key_gone<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K)
@@ -542,6 +509,39 @@ mod collections {
         key_gone_kept::<K, V>(v, w, c, i, k);
         key_gone_old::<K, V>(v, w, c, i, k);
     }
+
+    #[uses(full, removed_at, same_rest, shrunk, stays, twin)]
+    proof fn key_gone_kept<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K)
+        requires parted::<K, V>(w), c < w.len(), shrunk::<K, V>(v, w, c, i), w[c].keys.len() > 1, w[c].keys[i] == *k,
+        ensures kept::<K, V>(v, w, k),
+    {
+        assert(stays::<K>(v[c].keys.as_slice(), w[c].keys.as_slice(), i));
+        assert(stays::<V>(v[c].vals.as_slice(), w[c].vals.as_slice(), i));
+    }
+
+    #[uses(full, has, removed_at, same_rest, shrunk, strictly)]
+    proof fn key_gone_lost<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K)
+        requires ranked::<K, V>(w), parted::<K, V>(w), c < w.len(), shrunk::<K, V>(v, w, c, i), w[c].keys.len() > 1, w[c].keys[i] == *k,
+        ensures !has::<K, V>(v, k),
+    {}
+
+    #[uses(full, removed_at, same_rest, shrunk, twin)]
+    proof fn key_gone_old<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K)
+        requires parted::<K, V>(w), c < w.len(), shrunk::<K, V>(v, w, c, i), w[c].keys.len() > 1, w[c].keys[i] == *k,
+        ensures kept::<K, V>(w, v, k),
+    {}
+
+    #[uses(full, removed_at, same_rest, shrunk, strictly)]
+    proof fn key_gone_parted<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K)
+        requires parted::<K, V>(w), c < w.len(), shrunk::<K, V>(v, w, c, i), w[c].keys.len() > 1, w[c].keys[i] == *k,
+        ensures parted::<K, V>(v),
+    {}
+
+    #[uses(removed_at, same_rest, shrunk)]
+    proof fn key_gone_ranked<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K)
+        requires ranked::<K, V>(w), parted::<K, V>(w), c < w.len(), shrunk::<K, V>(v, w, c, i), w[c].keys.len() > 1, w[c].keys[i] == *k,
+        ensures ranked::<K, V>(v),
+    {}
 
     #[summary("`r` is the keys in order")]
     spec fn keys_of<K: Ord, V>(r: &[K], p: &[Part<K, V>]) -> bool {
@@ -588,6 +588,18 @@ mod collections {
 
     spec fn lens<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], n: usize) -> bool {
         forall|b: usize| b < n ==> #[trigger] v[b].keys.len() == w[b].keys.len()
+    }
+
+    #[summary("How many keys a part takes: more when there are many parts, since a new part moves the ones after it")]
+    #[effects(pure)]
+    fn limit(parts: usize) -> (r: usize)
+        ensures r >= 2,
+    {
+        if parts < 1024 {
+            128
+        } else {
+            512
+        }
     }
 
     #[effects(pure)]
@@ -913,6 +925,12 @@ mod collections {
         total::<K, V>(p, c + 1) == total::<K, V>(p, c) + p[c].keys.len()
     }
 
+    #[uses(at)]
+    proof fn stood<K: Ord, V>(p: &[Part<K, V>], c: usize, i: usize, k: &K)
+        requires c < p.len(), i < p[c].keys.len(), p[c].keys[i] == *k,
+        ensures at::<K, V>(p, k, p[c].vals[i]),
+    {}
+
     spec fn strictly<K: Ord>(v: &[K]) -> bool {
         forall|i: usize, j: usize| i < j && j < v.len() ==> #[trigger] v[i] < #[trigger] v[j]
     }
@@ -1180,22 +1198,4 @@ mod collections {
     spec fn was_at<T>(r: &Option<T>, w: &[T], p: usize) -> bool {
         p < w.len() && *r == Some(w[p])
     }
-
-    #[summary("How many keys a part takes: more when there are many parts, since a new part moves the ones after it")]
-    #[effects(pure)]
-    fn limit(parts: usize) -> (r: usize)
-        ensures r >= 2,
-    {
-        if parts < 1024 {
-            128
-        } else {
-            512
-        }
-    }
-
-    #[uses(at)]
-    proof fn stood<K: Ord, V>(p: &[Part<K, V>], c: usize, i: usize, k: &K)
-        requires c < p.len(), i < p[c].keys.len(), p[c].keys[i] == *k,
-        ensures at::<K, V>(p, k, p[c].vals[i]),
-    {}
 }

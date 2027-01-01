@@ -506,7 +506,25 @@ fn std_slice_agrees_with_rust() {
 #[test]
 fn std_collections_agree_with_rust() {
     let keys: Vec<u64> = (0..40).collect();
-    collections_diff("std_collections_diff.bmb", &keys, 0x5DEE_CE66_D1B5_4A32);
+    collections_diff(
+        "std_collections_diff.bmb",
+        &keys,
+        2000,
+        0x5DEE_CE66_D1B5_4A32,
+    );
+}
+
+/// The same over many keys, so that the map has many parts: a part is cut
+/// when it is full, and goes when its last key does.
+#[test]
+fn std_collections_in_many_parts_agree_with_rust() {
+    let keys: Vec<u64> = (0..6000).collect();
+    collections_diff(
+        "std_collections_diff.bmb",
+        &keys,
+        30_000,
+        0x4A32_D1B5_CE66_5DEE,
+    );
 }
 
 /// The same with text keys (`BTreeMap<String, u64>`): the
@@ -523,7 +541,7 @@ fn std_collections_text_keys_agree_with_rust() {
     .iter()
     .map(|k| k.to_string())
     .collect();
-    collections_diff("std_text_keys_diff.bmb", &keys, 0x1B5_4A32_5DEE_CE66);
+    collections_diff("std_text_keys_diff.bmb", &keys, 2000, 0x1B5_4A32_5DEE_CE66);
 }
 
 /// `std::intern` against an interner over Rust's `BTreeMap` (rustc's
@@ -602,12 +620,17 @@ fn std_intern_agrees_with_rust() {
 
 /// Builds `tests/data/{file}`, feeds it random operations on `keys` and
 /// compares its output with Rust's `BTreeMap` and `BTreeSet` doing the same.
-fn collections_diff<K: Ord + Clone + std::fmt::Display>(file: &str, keys: &[K], seed: u64) {
+fn collections_diff<K: Ord + Clone + std::fmt::Display>(
+    file: &str,
+    keys: &[K],
+    ops: usize,
+    seed: u64,
+) {
     use std::collections::{BTreeMap, BTreeSet};
     let n: usize = std::env::var("BMB_SOUND_ITERS")
         .ok()
         .and_then(|v| v.parse().ok())
-        .map_or(2000, |k: usize| k * 500);
+        .map_or(ops, |k: usize| k * ops / 4);
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/data")
         .join(file);
@@ -652,6 +675,13 @@ fn collections_diff<K: Ord + Clone + std::fmt::Display>(file: &str, keys: &[K], 
                 expected.push_str(flag(s.contains(&k)));
             }
         }
+    }
+    // Most of the keys go, in ascending order, so whole parts of a large
+    // map go with their last key.
+    for k in &keys[..keys.len() * 9 / 10] {
+        input.push_str(&format!("r {k}\n"));
+        expected.push_str(&opt(m.remove(k)));
+        expected.push_str(flag(s.remove(k)));
     }
     for v in m.values() {
         expected.push_str(&format!("{v}\n"));
@@ -942,6 +972,80 @@ fn std_json_agrees_with_rust() {
             got == want,
             "std::json differs on {text:?}:\n{got}\nwant\n{want}"
         );
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// `std::sha256` by the processor's SHA instructions and by the proved
+/// body, which code generation chooses between when a program runs: both
+/// against the compiler's own SHA-256, over messages of every length up to
+/// 300 bytes and random ones up to four kilobytes. The second program is the
+/// first told that the processor has no such instructions. On a processor
+/// without them both are the proved body. `BMB_SOUND_ITERS` sets the random
+/// messages (default 300).
+#[test]
+fn std_sha256_instructions_agree() {
+    let n: usize = std::env::var("BMB_SOUND_ITERS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .map_or(300, |k: usize| k * 75);
+    let src =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/std_sha256_diff.bmb");
+    let dir = cli::fresh_dir();
+    let ll = dir.join("diff.ll");
+    let out = Command::new(common::bmb())
+        .arg("emit-llvm")
+        .arg(&src)
+        .arg("-o")
+        .arg(&ll)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let ir = fs::read_to_string(&ll).unwrap();
+    let asked = "@bmb.sha = internal global i8 0";
+    assert!(ir.contains(asked), "the instructions are not offered");
+    fs::write(
+        dir.join("slow.ll"),
+        ir.replace(asked, "@bmb.sha = internal global i8 2"),
+    )
+    .unwrap();
+    let mut rng = common::scalar::Rng(0x6A09_E667_BB67_AE85);
+    let mut input = String::new();
+    let mut expected = String::new();
+    for k in 0..300 + n {
+        let len = if k < 300 { k } else { rng.below(4096) };
+        let v: Vec<u8> = (0..len).map(|_| b' ' + rng.below(95) as u8).collect();
+        input.push_str(std::str::from_utf8(&v).unwrap());
+        input.push('\n');
+        for b in bmb::sha256::digest(&v) {
+            expected.push_str(&format!("{b} "));
+        }
+        expected.push('\n');
+    }
+    for name in ["diff", "slow"] {
+        let exe = dir.join(name);
+        let built = Command::new("clang")
+            .args(["-O2", "-Wno-override-module", "-o"])
+            .arg(&exe)
+            .arg(dir.join(format!("{name}.ll")))
+            .status()
+            .unwrap();
+        assert!(built.success());
+        fs::write(dir.join("in"), &input).unwrap();
+        let run = Command::new(&exe)
+            .stdin(fs::File::open(dir.join("in")).unwrap())
+            .output()
+            .unwrap();
+        assert!(run.status.success());
+        let got = String::from_utf8(run.stdout).unwrap();
+        assert_eq!(got.lines().count(), expected.lines().count(), "{name}");
+        for (k, (g, e)) in got.lines().zip(expected.lines()).enumerate() {
+            assert_eq!(g, e, "{name}: std::sha256 differs on message {k}");
+        }
     }
     let _ = fs::remove_dir_all(&dir);
 }

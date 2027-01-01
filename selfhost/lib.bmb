@@ -180,6 +180,7 @@ mod lib {
         push_runtime(&mut out, "text_grow", codegen_text::text_grow().as_str());
         push_runtime(&mut out, "text_utf8", codegen_text::text_utf8().as_str());
         push_runtime(&mut out, "vec_more", codegen_text::vec_more().as_str());
+        push_runtime(&mut out, "sha256", codegen_text::sha256().as_str());
         push_runtime(&mut out, "sys_args", codegen_text::sys_args().as_str());
         push_runtime(&mut out, "sys_child", codegen_text::sys_child().as_str());
         push_runtime(&mut out, "sys_clock", codegen_text::sys_clock().as_str());

@@ -3794,6 +3794,11 @@ impl<'p> Gen<'p> {
             // Input and output (ADR-0091 §2): a `Result` through the
             // caller's memory.
             (sys::wrapper(&target), self.t.fns[&target].ret.clone())
+        } else if target == "std::sha256::compress" {
+            (
+                "@bmb_sha256_compress".into(),
+                self.t.fns[&target].ret.clone(),
+            )
         } else if csub.is_empty() {
             (fn_sym(&target), self.t.fns[&target].ret.clone())
         } else {
@@ -4220,6 +4225,7 @@ pub fn runtime_texts() -> Vec<(&'static str, String)> {
         ("text_grow", text::TEXT_GROW.to_string()),
         ("text_utf8", text::TEXT_UTF8.to_string()),
         ("vec_more", VEC_MORE.to_string()),
+        ("sha256", text::SHA256.to_string()),
     ];
     texts.extend(sys::texts());
     texts
@@ -4524,6 +4530,9 @@ pub fn emit_with(
     }
     if ir.contains("@bmb_utf8_valid(") {
         ir.push_str(text::TEXT_UTF8);
+    }
+    if ir.contains("@bmb_sha256_compress(") {
+        ir.push_str(text::SHA256);
     }
 
     let extra: Vec<TypeKind> = used_types.into_values().collect();

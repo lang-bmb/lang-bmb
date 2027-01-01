@@ -23,6 +23,9 @@ The language surface carries its own version, apart from the compiler crate's.
 - `std::utf8::from_utf8_lossy` gives the text of any bytes, as Rust's `String::from_utf8_lossy`: what is not UTF-8 becomes U+FFFD, one for each longest beginning of a character. The contract says exactly which text. `std::utf8::valid_up_to` takes about two thirds of the time on text that mixes ASCII with other characters.
 - `std::fs::remove_dir` removes a directory that is empty, as Rust's does, and is an error for one that is not (ADR-0206). A program could make directories and not take them away.
 - `std::io::read` reads at most so many bytes of what has come and waits only when nothing has, and `std::io::flush` sends what was printed (ADR-0209). A program that answers over a connection that stays open could not be written.
+- `std::collections::BTreeMap` and `BTreeSet` keep their keys in parts of a few hundred, so a new key no longer moves every later one (ADR-0210). Against Rust's, 20,000 random keys went from 8.4 times the time to 1.2. The contracts say which keys there are and what they map to; a specification that named `m.keys` or `m.vals` names `m.size`, `has_key` or `maps`.
+- `std::sha256` uses the processor's SHA instructions where it has them (ADR-0211): from 6.4 times the time of Rust's to 1.3. The contract is the same.
+- `std::slice::sort_indices` sorts by partition, from 3.3 times the time of Rust's to 1.1 on random keys; `std::utf8` passes runs of ASCII 128 bytes at a time, from 3.3 to 0.6. The contracts are the same.
 
 ### Compiler
 
