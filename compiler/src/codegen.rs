@@ -3795,10 +3795,7 @@ impl<'p> Gen<'p> {
             // caller's memory.
             (sys::wrapper(&target), self.t.fns[&target].ret.clone())
         } else if target == "std::sha256::compress_run" {
-            (
-                "@bmb_sha256_run".into(),
-                self.t.fns[&target].ret.clone(),
-            )
+            ("@bmb_sha256_run".into(), self.t.fns[&target].ret.clone())
         } else if csub.is_empty() {
             (fn_sym(&target), self.t.fns[&target].ret.clone())
         } else {
