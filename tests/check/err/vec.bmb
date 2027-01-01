@@ -101,4 +101,9 @@ mod vs {
         v.push(3);
         v
     }
+
+    #[effects(alloc)]
+    fn not_a_vec() -> () {
+        let h: Holder = Vec::new();
+    }
 }
