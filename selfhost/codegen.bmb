@@ -663,8 +663,8 @@ mod codegen {
                 self.used.insert(types::text(&ret).as_str(), ret.clone());
                 self.wants.push(Want { key: key.clone(), callee: target.clone(), sub: csub.clone() });
                 fn_sym(key.as_str())
-            } else if target == "std::sha256::compress" {
-                String::from("@bmb_sha256_compress")
+            } else if target == "std::sha256::compress_run" {
+                String::from("@bmb_sha256_run")
             } else {
                 fn_sym(target.as_str())
             };
@@ -4065,7 +4065,7 @@ mod codegen {
         if called.has("bmb_utf8_valid") {
             ir.push_str(codegen_text::text_utf8().as_str());
         }
-        if called.has("bmb_sha256_compress") {
+        if called.has("bmb_sha256_run") {
             ir.push_str(codegen_text::sha256().as_str());
         }
         match &main {
