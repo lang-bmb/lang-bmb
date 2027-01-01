@@ -540,6 +540,11 @@ mod collections {
         forall|c: usize, i: usize| c < q.len() && i < q[c].keys.len() && #[trigger] q[c].keys[i] != *k ==> twin::<K, V>(p, q, c, i)
     }
 
+    #[summary("Every key of part `c` of `q` has its value in `p`")]
+    spec fn kept_here<K: Ord, V>(p: &[Part<K, V>], q: &[Part<K, V>], c: usize) -> bool {
+        forall|j: usize| j < q[c].keys.len() && #[trigger] q[c].keys[j] == q[c].keys[j] ==> twin::<K, V>(p, q, c, j)
+    }
+
     #[summary("What is left when key `i` of part `c` has gone")]
     proof fn key_gone<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K)
         requires ranked::<K, V>(w), parted::<K, V>(w), c < w.len(), shrunk::<K, V>(v, w, c, i), w[c].keys.len() > 1, w[c].keys[i] == *k,
@@ -883,6 +888,11 @@ mod collections {
         p < w.len() && v.len() == w.len() && v[p] == x && (forall|i: usize| i < w.len() && i != p ==> #[trigger] v[i] == w[i])
     }
 
+    #[summary("Each part of `w` but `c` is in `v`, where it was")]
+    spec fn rest_lands<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize) -> bool {
+        forall|b: usize| b < w.len() && b != c ==> #[trigger] w[b] == v[b]
+    }
+
     spec fn same_keys<K: Ord>(v: &[K], w: &[K]) -> bool {
         v.len() == w.len() && (forall|i: usize| i < v.len() ==> #[trigger] v[i] == w[i])
     }
@@ -1101,13 +1111,22 @@ mod collections {
         c < w.len() && same_rest::<K, V>(v, w, c) && inserted_at::<K>(v[c].keys.as_slice(), w[c].keys.as_slice(), i, k) && inserted_at::<V>(v[c].vals.as_slice(), w[c].vals.as_slice(), i, &x)
     }
 
-    #[uses(full, same_rest, twin)]
+    #[uses(full, kept_here, lands, same_rest, tucked, twin)]
+    proof fn tucked_here<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K, x: V)
+        requires tucked::<K, V>(v, w, c, i, k, x), full::<K, V>(&w[c]),
+        ensures kept_here::<K, V>(v, w, c),
+    {
+        landed::<K>(v[c].keys.as_slice(), w[c].keys.as_slice(), i, k);
+        landed::<V>(v[c].vals.as_slice(), w[c].vals.as_slice(), i, &x);
+    }
+
+    #[uses(full, kept, kept_here, rest_lands, same_rest, tucked, twin)]
     proof fn tucked_kept<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K, x: V)
         requires tucked::<K, V>(v, w, c, i, k, x), parted::<K, V>(w),
         ensures kept::<K, V>(v, w, k),
     {
-        landed::<K>(v[c].keys.as_slice(), w[c].keys.as_slice(), i, k);
-        landed::<V>(v[c].vals.as_slice(), w[c].vals.as_slice(), i, &x);
+        assert(rest_lands::<K, V>(v, w, c));
+        tucked_here::<K, V>(v, w, c, i, k, x);
     }
 
     #[uses(full, inserted_at, same_rest, shifted, twin)]

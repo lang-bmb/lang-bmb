@@ -480,12 +480,32 @@
    "kind": "result changed",
    "name": "tests/run/std_text_keys.bmb",
    "reason": "the proofs of std::collections in smaller steps: the program reads the library's new lemmas, and the language is the same"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_collections.bmb",
+   "reason": "the proofs of std::collections in smaller steps: the program reads the library's new lemmas, and the language is the same"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_intern.bmb",
+   "reason": "the proofs of std::collections in smaller steps: the program reads the library's new lemmas, and the language is the same"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_moved_values.bmb",
+   "reason": "the proofs of std::collections in smaller steps: the program reads the library's new lemmas, and the language is the same"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_text_keys.bmb",
+   "reason": "the proofs of std::collections in smaller steps: the program reads the library's new lemmas, and the language is the same"
   }
  ],
  "programs": {
   "lib/std": {
-   "out": "eab70b0f8db01763",
-   "src": "d0ff6544b3f4a618"
+   "out": "41cd92e5520c7525",
+   "src": "34dfbfdddf811524"
   },
   "tests/check/err/arith_methods.bmb": {
    "out": "0316b2e9f7cbdc81",
@@ -1140,11 +1160,11 @@
    "src": "9d001a639e87afcb"
   },
   "tests/run/std_collections.bmb": {
-   "out": "6b407277df9dc434",
+   "out": "fce801e9af996587",
    "src": "0395880defff613d"
   },
   "tests/run/std_intern.bmb": {
-   "out": "20a333dc29d23161",
+   "out": "2a285af725282d3d",
    "src": "95ba6f81a6925d5c"
   },
   "tests/run/std_json.bmb": {
@@ -1152,7 +1172,7 @@
    "src": "c9f0ce07ea273fde"
   },
   "tests/run/std_moved_values.bmb": {
-   "out": "5c467315220f2fef",
+   "out": "aa300b77cdaaefd7",
    "src": "c78467082742aabc"
   },
   "tests/run/std_num.bmb": {
@@ -1168,7 +1188,7 @@
    "src": "f685a34c5a94f9b4"
   },
   "tests/run/std_text_keys.bmb": {
-   "out": "4e065c9a4ca8dd99",
+   "out": "3a43ce4a44495651",
    "src": "bf4eba7f807a2070"
   },
   "tests/run/strings.bmb": {
