@@ -382,14 +382,14 @@ mod prove {
             } else {
                 None
             };
-            let d2: diag::Diag = diag::Diag { code: String::from("E0811"), span: o.span, message: msg, fix: None, obligation: Some(o.code.clone()), bounded: bound };
+            let d2: diag::Diag = diag::Diag { code: String::from("E0811"), span: o.span, message: msg, fix: None, obligation: Some(o.code.clone()), bounded: bound, first: None };
             let hint2: Vec<String> = hidden_predicates(pg, cx.axioms.as_slice(), types::cat2(pl.q.as_str(), pl.relevant.as_str()).as_str(), unit);
             diags.push(with_range(with_hint(d2, hint2.as_slice(), has_nonlinear_product(types::cat2(pl.q.as_str(), pl.relevant.as_str()).as_str())), o.code.as_str()));
             return v;
         }
         match limit_of(&last, opts.who) {
             None => { diags.push(diag::new("E0812", o.span, types::cat2("solver error: ", last.text.as_str()).as_str())); v.broken = true; },
-            Some(why4) => { msg.push_str(types::cat3(": solver could not decide (", why4.as_str(), ")").as_str()); let bound2: Option<diag::Bound> = if bounded_none { Some(diag::Bound { b: 8, l: 4 }) } else { None }; diags.push(diag::Diag { code: String::from("E0811"), span: o.span, message: msg.clone(), fix: None, obligation: Some(o.code.clone()), bounded: bound2 }); },
+            Some(why4) => { msg.push_str(types::cat3(": solver could not decide (", why4.as_str(), ")").as_str()); let bound2: Option<diag::Bound> = if bounded_none { Some(diag::Bound { b: 8, l: 4 }) } else { None }; diags.push(diag::Diag { code: String::from("E0811"), span: o.span, message: msg.clone(), fix: None, obligation: Some(o.code.clone()), bounded: bound2, first: None }); },
         }
         v
     }
@@ -429,7 +429,7 @@ mod prove {
         };
         match reason {
             None => { diags.push(diag::new("E0812", o.span, types::cat2("solver error: ", a.text.as_str()).as_str())); v.broken = true; },
-            Some(why2) => { msg.push_str(types::cat3(": solver could not decide (", why2.as_str(), ")").as_str()); diags.push(diag::Diag { code: String::from("E0811"), span: o.span, message: msg.clone(), fix: None, obligation: Some(o.code.clone()), bounded: None }); },
+            Some(why2) => { msg.push_str(types::cat3(": solver could not decide (", why2.as_str(), ")").as_str()); diags.push(diag::Diag { code: String::from("E0811"), span: o.span, message: msg.clone(), fix: None, obligation: Some(o.code.clone()), bounded: None, first: None }); },
         }
         v
     }
@@ -578,7 +578,7 @@ mod prove {
         let mut msg: String = types::cat4(o.msg.as_str(), " in `", path, "`: solver could not decide (`f64` operations are uninterpreted here; no IEEE 754 counterexample: ");
         msg.push_str(why);
         msg.push_str(")");
-        let d: diag::Diag = diag::Diag { code: String::from("E0811"), span: o.span, message: msg, fix: None, obligation: Some(o.code.clone()), bounded: None };
+        let d: diag::Diag = diag::Diag { code: String::from("E0811"), span: o.span, message: msg, fix: None, obligation: Some(o.code.clone()), bounded: None, first: None };
         diag::fix(d, "outside `by (bit_vector)` the `f64` operations are uninterpreted (ADR-0061 §5): prove the `f64` fact the obligation needs with `assert(e) by (bit_vector);` before it", None)
     }
 
@@ -1280,7 +1280,7 @@ mod prove {
                         None => None,
                         Some(f) => Some(diag::Fix { message: shown(&ck.names, f.message.as_str()), replacement: f.replacement.clone() }),
                     };
-                    diags.items[i] = diag::Diag { code: d.code.clone(), span: d.span, message: shown(&ck.names, d.message.as_str()), fix: fix, obligation: d.obligation.clone(), bounded: d.bounded };
+                    diags.items[i] = diag::Diag { code: d.code.clone(), span: d.span, message: shown(&ck.names, d.message.as_str()), fix: fix, obligation: d.obligation.clone(), bounded: d.bounded, first: d.first };
                 }
             }
         }

@@ -16,8 +16,8 @@
 {"code":"E0401","severity":"error","message":"expected `&mut [i64]`, found `[i64; 1]`","file":"err/types.bmb","line":62,"col":27,"end_line":62,"end_col":30}
 {"code":"E0304","severity":"error","message":"unknown function `nowhere`","file":"err/types.bmb","line":65,"col":29,"end_line":65,"end_col":39,"fix":{"message":"no `nowhere` in unit `types`; other units are reached by full path `unit::nowhere`"}}
 {"code":"E0301","severity":"error","message":"unknown name `y`","file":"err/types.bmb","line":68,"col":31,"end_line":68,"end_col":32}
-{"code":"E0303","severity":"error","message":"`x` hides a visible name of this function","file":"err/types.bmb","line":75,"col":13,"end_line":75,"end_col":14,"fix":{"message":"choose a new name"}}
-{"code":"E0303","severity":"error","message":"`z` is bound elsewhere in this function with type `i64`","file":"err/types.bmb","line":79,"col":13,"end_line":79,"end_col":14,"fix":{"message":"choose a new name: a name has one type in a function"}}
+{"code":"E0303","severity":"error","message":"`x` hides a visible name of this function","file":"err/types.bmb","line":75,"col":13,"end_line":75,"end_col":14,"first_line":74,"fix":{"message":"choose a new name"}}
+{"code":"E0303","severity":"error","message":"`z` is bound elsewhere in this function with type `i64`","file":"err/types.bmb","line":79,"col":13,"end_line":79,"end_col":14,"first_line":77,"fix":{"message":"choose a new name: a name has one type in a function"}}
 {"code":"E0401","severity":"error","message":"expected `&mut [i64]`, found `[i64; 2]`","file":"err/types.bmb","line":86,"col":13,"end_line":86,"end_col":14,"fix":{"message":"pass `&mut x`","replacement":"&mut x"}}
 {"code":"E0401","severity":"error","message":"expected `i64`, found `()`","file":"err/types.bmb","line":90,"col":27,"end_line":92,"end_col":6}
 {"code":"E0401","severity":"error","message":"expected `bool`, found `i64`","file":"err/types.bmb","line":96,"col":12,"end_line":96,"end_col":13}

@@ -584,6 +584,8 @@ pub struct Diag {
     /// counterexample (`|integer| <= b`, unbounded lengths `<= l`, ADR-0108
     /// §1). Not a proof.
     pub bounded: Option<(i64, usize)>,
+    /// For E0303: where the name that is hidden is bound.
+    pub first: Option<Span>,
 }
 
 impl Diag {
@@ -596,6 +598,7 @@ impl Diag {
             fix: None,
             obligation: None,
             bounded: None,
+            first: None,
         }
     }
     /// The undecided obligation's own code (E0811's `obligation`).
@@ -663,6 +666,10 @@ fn render(d: &Diag, sm: &SourceMap) -> String {
     }
     if let Some((b, l)) = d.bounded {
         s.push_str(&format!(",\"bounded\":{{\"b\":{b},\"l\":{l}}}"));
+    }
+    if let Some(f) = d.first {
+        let at = sm.line_col(f.file, f.lo).0;
+        s.push_str(&format!(",\"first_line\":{at}"));
     }
     if let Some(f) = &d.fix {
         s.push_str(&format!(",\"fix\":{{\"message\":{}", json_str(&f.message)));

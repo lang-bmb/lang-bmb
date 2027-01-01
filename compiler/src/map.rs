@@ -660,6 +660,26 @@ impl Scope {
     }
 }
 
+/// The rows of the built-ins `shown` takes, by path: `surface` shows what a
+/// caller needs of one (L1), `find` that it is there (L0).
+fn builtin_rows(level: &str, shown: impl Fn(&str) -> bool) -> Vec<(String, J)> {
+    let all = crate::check::builtin_rows().into_iter();
+    all.filter(|b| shown(&b.0))
+        .map(|(path, kind, text, effects)| {
+            let mut row = vec![("level", J::S(level.into()))];
+            row.extend((level == "L0").then(|| ("kind", J::S("def".into()))));
+            row.push(("path", J::S(path.clone())));
+            row.push(("def_kind", J::S(kind.into())));
+            if level == "L1" {
+                row.push(("signature", J::S(text)));
+                row.extend((kind == "fn").then_some(("effects", J::S(effects))));
+            }
+            row.push(("status", J::S("built-in".into())));
+            (path, J::O(row))
+        })
+        .collect()
+}
+
 /// Whether `path` is `prefix` or under it (`prefix::..`).
 fn under(path: &str, prefix: &str) -> bool {
     path.strip_prefix(prefix)
@@ -1789,7 +1809,13 @@ impl<'p> Model<'p> {
                 }
                 Self::lines(self.type_impact(ty.unwrap(), change))
             }
-            "surface" => Self::lines([self.l1(&def(0)?)]),
+            "surface" => match (args.first(), def(0)) {
+                (Some(p), Err(e)) => match builtin_rows("L1", |b| under(b, p)) {
+                    none if none.is_empty() => return Err(e),
+                    rows => Self::lines(rows.into_iter().map(|(_, j)| j)),
+                },
+                (_, d) => Self::lines([self.l1(&d?)]),
+            },
             "edges" => {
                 let start = match ty {
                     Some(ty) => ty.path.clone(),
@@ -1839,6 +1865,7 @@ impl<'p> Model<'p> {
                         .filter(|ty| hit(&ty.path))
                         .map(|ty| (ty.path.clone(), Self::l0_type(ty))),
                 );
+                rows.extend(builtin_rows("L0", hit));
                 rows.sort_by(|a, b| a.0.cmp(&b.0));
                 Self::lines(rows.into_iter().map(|(_, j)| j))
             }

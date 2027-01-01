@@ -1430,7 +1430,7 @@ mod body {
             }
             match &d.ret.name {
                 None => {},
-                Some(n) => { types::add(&mut cx.reserved, n.name.as_str()); },
+                Some(n) => { types::add(&mut cx.reserved, n.name.as_str()); cx.all_names.insert(n.name.as_str(), n.span); },
             }
             match &d.measure {
                 None => {},
@@ -2074,23 +2074,17 @@ mod body {
         #[effects(alloc)]
         fn declare(self: &mut Body, cx: &mut FnCtx, name: &ast::Ident, ty: ast::TypeKind, mutable: bool, is_param: bool) -> () {
             let one: Vec<String> = single(name.name.as_str());
-            let hides: bool = is_some_local(&lookup(cx, name.name.as_str())) || types::has(cx.reserved.as_slice(), name.name.as_str()) || is_some(&lookup_const(&self.consts, one.as_slice(), cx.mod_path.as_str()));
+            let hides: bool = is_some_local(&lookup(cx, name.name.as_str())) || types::has(cx.reserved.as_slice(), name.name.as_str());
+            let mut first: Option<source::Span> = None;
             let mut other: Option<ast::TypeKind> = None;
-            if types::has(cx.all_names.as_slice(), name.name.as_str()) {
-                match self.locals.find(cx.path.as_str()) {
-                    None => {},
-                    Some(u) => { match self.locals.items[u].find(name.name.as_str()) { None => {}, Some(k) => { if !types::same(&self.locals.items[u].items[k], &ty) { other = Some(self.locals.items[u].items[k].clone()); } }, } },
-                }
+            match cx.all_names.find(name.name.as_str()) {
+                None => {},
+                Some(a) => { first = Some(cx.all_names.items[a]); match self.locals.find(cx.path.as_str()) { None => {}, Some(u) => { match self.locals.items[u].find(name.name.as_str()) { None => {}, Some(k) => { if !types::same(&self.locals.items[u].items[k], &ty) { other = Some(self.locals.items[u].items[k].clone()); } }, } }, } },
             }
-            if hides {
-                self.c.help("E0303", name.span, types::cat3("`", name.name.as_str(), "` hides a visible name of this function").as_str(), "choose a new name");
-            } else {
-                match other {
-                    None => {},
-                    Some(t) => self.c.help("E0303", name.span, types::cat5("`", name.name.as_str(), "` is bound elsewhere in this function with type `", types::text(&t).as_str(), "`").as_str(), "choose a new name: a name has one type in a function"),
-                }
+            match lookup_const(&self.consts, one.as_slice(), cx.mod_path.as_str()) {
+                None => { if hides { self.hidden(name.span, types::cat3("`", name.name.as_str(), "` hides a visible name of this function").as_str(), "choose a new name", first); } else { match other { None => cx.all_names.insert(name.name.as_str(), name.span), Some(t) => self.hidden(name.span, types::cat5("`", name.name.as_str(), "` is bound elsewhere in this function with type `", types::text(&t).as_str(), "`").as_str(), "choose a new name: a name has one type in a function", first), } } },
+                Some(c) => self.c.help("E0303", name.span, types::cat5("`", name.name.as_str(), "` hides the constant `", c.as_str(), "`").as_str(), "choose a new name"),
             }
-            types::add(&mut cx.all_names, name.name.as_str());
             if !self.locals.has(cx.path.as_str()) {
                 self.locals.insert(cx.path.as_str(), table::new::<ast::TypeKind>());
             }
@@ -2711,6 +2705,14 @@ mod body {
                     self.c.help("E0410", found[i].span, types::cat3("`", found[i].root.as_str(), "` is changed here while an earlier operand still refers to it").as_str(), "compute this operand into a `let` before the expression");
                 }
             }
+        }
+
+        #[summary("E0303 at span, with help fix; first is where the name it speaks of is bound")]
+        #[effects(alloc)]
+        fn hidden(self: &mut Body, span: source::Span, msg: &str, fix: &str, first: Option<source::Span>) -> () {
+            let mut d: diag::Diag = diag::fix(diag::new("E0303", span, msg), fix, None);
+            d.first = first;
+            self.c.diags.push(d);
         }
 
         #[summary("Whether t holds only values (ADR-0052 §2): integers, bool, char, and arrays·structs·enums of them")]
@@ -6060,8 +6062,8 @@ mod body {
         }
     }
 
-    #[summary("Context while checking one function. scopes has the innermost last, all_names is the names bound so far, reserved is the names the body may not bind (the result name of ensures), loops is the enclosing loops (innermost last), needs is the position that first required each effect")]
-    struct FnCtx { path: String, mod_path: String, effect: types::Effects, scopes: Vec<Vec<Local>>, all_names: Vec<String>, reserved: Vec<String>, forall_depth: usize, ret: ast::TypeKind, loops: Vec<LoopCx>, for_vars: Vec<String>, ghost: bool, needs: Vec<Need>, own: types::Effects, trigger_depth: usize }
+    #[summary("Context while checking one function. scopes has the innermost last, all_names is the names bound so far, each with where it was bound last, reserved is the names the body may not bind (the result name of ensures), loops is the enclosing loops (innermost last), needs is the position that first required each effect")]
+    struct FnCtx { path: String, mod_path: String, effect: types::Effects, scopes: Vec<Vec<Local>>, all_names: table::Table<source::Span>, reserved: Vec<String>, forall_depth: usize, ret: ast::TypeKind, loops: Vec<LoopCx>, for_vars: Vec<String>, ghost: bool, needs: Vec<Need>, own: types::Effects, trigger_depth: usize }
 
     #[summary("Result of method_target: names no function, reported here, the function found")]
     enum Found { No, Reported, Target(MethodTarget) }
@@ -9663,7 +9665,7 @@ mod body {
         let mut scopes: Vec<Vec<Local>> = Vec::new();
         let first: Vec<Local> = Vec::new();
         scopes.push(first);
-        let all_names: Vec<String> = Vec::new();
+        let all_names: table::Table<source::Span> = table::new::<source::Span>();
         let reserved: Vec<String> = Vec::new();
         let loops: Vec<LoopCx> = Vec::new();
         let for_vars: Vec<String> = Vec::new();

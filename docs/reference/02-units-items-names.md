@@ -109,7 +109,7 @@ The `f` of `x.f(..)` is first a function of the inherent `impl` of the type of `
 
 ## Local names
 
-- A local name (`let`, a binding of a pattern, a `for` variable) cannot shadow a name visible at that position: a parameter, a local of an outer block, the result name (the `r` of `-> (r: T)`), a `const` of the unit where it is used. Shadowing is an E0303 error (`tests/check/err/types.bmb`, `tests/check/err/consts.bmb`, `tests/check/err/match.bmb`). Two parameters with the same name are also an E0303 error.
+- A local name (`let`, a binding of a pattern, a `for` variable) cannot shadow a name visible at that position: a parameter, a local of an outer block, the result name (the `r` of `-> (r: T)`), a `const` of the unit where it is used. Shadowing is an E0303 error, which says the line of the name that is hidden, or names the constant (`tests/check/err/types.bmb`, `tests/check/err/consts.bmb`, `tests/check/err/match.bmb`). Two parameters with the same name are also an E0303 error.
 - Positions whose scopes do not overlap (sibling blocks, two `for`s, different `match` arms) can use the same name again. But in one function one name has one type. A different type is an E0303 error (ADR-0095 A3, accepted forms `tests/run/scopes.bmb`).
 - A local name may coincide with the name of a function, type or unit. They are told apart by position.
 - A `for` variable is visible only inside the loop. Using it after the loop is an E0301 error (`tests/check/err/ranges.bmb`).

@@ -1418,7 +1418,7 @@ struct FnCtx {
     scopes: Vec<BTreeMap<String, Local>>,
     /// Every local name bound so far in the function (its type is in
     /// `Checker::locals`: one name has one type in a function).
-    all_names: BTreeSet<String>,
+    all_names: BTreeMap<String, Span>,
     /// Names the body may not bind although they are not in scope there
     /// (the result name of the `ensures`).
     reserved: BTreeSet<String>,
@@ -1747,11 +1747,73 @@ fn mk(kind: TypeKind) -> Box<Type> {
     })
 }
 
-/// The system built-ins (ADR-0091 §2): path, parameters,
-/// result and effects. Slice (a): the process's exit, standard error and
-/// arguments.
+/// The built-ins as the queries show them, by path: path, kind, declaration (a parameter has no name) and effects.
+pub fn builtin_rows() -> Vec<(String, &'static str, String, String)> {
+    let list = |ts: &[TypeKind]| ts.iter().map(ty_str).collect::<Vec<_>>().join(", ");
+    let last = |p: &str| p.rsplit("::").next().unwrap_or(p).to_string();
+    let mut rows = Vec::new();
+    for (path, params, ret, effect) in system_builtins() {
+        let text = format!("fn {}({}) -> {}", last(path), list(&params), ty_str(&ret));
+        rows.push((path.to_string(), "fn", text, effect.text()));
+    }
+    for (path, t) in system_types() {
+        let (kind, parts): (_, Vec<String>) = match &t.kind {
+            // Its fields are the runtime's (E0436).
+            _ if path == CHILD => ("struct", Vec::new()),
+            AdtKind::Struct(fs) => {
+                let field = |(n, t): &(String, TypeKind)| format!("{n}: {}", ty_str(t));
+                ("struct", fs.iter().map(field).collect())
+            }
+            AdtKind::Enum(vs) => ("enum", vs.iter().map(|v| v.0.clone()).collect()),
+        };
+        let text = match parts.join(", ") {
+            none if none.is_empty() => format!("{kind} {}", last(&path)),
+            all => format!("{kind} {} {{ {all} }}", last(&path)),
+        };
+        rows.push((path, kind, text, String::new()));
+    }
+    rows.sort();
+    rows
+}
+
+/// The built-ins: path, parameters, result and effects. First the printing
+/// ones, then the system interface (ADR-0091 §2): a closed list under Rust's
+/// paths, implemented by the IR runtime.
 fn system_builtins() -> Vec<(&'static str, Vec<TypeKind>, TypeKind, Effects)> {
+    let bytes = TypeKind::Ref {
+        mutable: false,
+        inner: mk(TypeKind::Slice(mk(TypeKind::Int(IntTy::U8)))),
+    };
+    let int = TypeKind::Int;
     vec![
+        (
+            "print_i64",
+            vec![int(IntTy::I64)],
+            TypeKind::Unit,
+            Effects::IO,
+        ),
+        (
+            "print_u64",
+            vec![int(IntTy::U64)],
+            TypeKind::Unit,
+            Effects::IO,
+        ),
+        ("print_bytes", vec![bytes], TypeKind::Unit, Effects::IO),
+        // `print_str(s)` (ADR-0050 §2): the bytes of `s`, as `print_bytes`.
+        (
+            "print_str",
+            vec![text::str_ref()],
+            TypeKind::Unit,
+            Effects::IO,
+        ),
+        // `print_f64(x, decimals)` (ADR-0061 §6): Rust's
+        // `println!("{:.N}", x)`, `decimals <= 65535` (Rust panics above).
+        (
+            "print_f64",
+            vec![TypeKind::F64, int(IntTy::U32)],
+            TypeKind::Unit,
+            Effects::IO,
+        ),
         // `std::process::exit(code)`: ends the process with `code` (the low
         // byte is what a parent sees, as in Rust); no destructor runs.
         (
@@ -2173,127 +2235,25 @@ fn array_elem_ok(e: &TypeKind) -> bool {
 
 impl<'a> Checker<'a> {
     pub fn new(diags: &'a mut Diags) -> Self {
-        let mut fns = BTreeMap::new();
-        fns.insert(
-            "print_i64".to_string(),
-            FnSig {
-                path: "print_i64".into(),
-                kind: FnKind::Exec,
-                params: vec![TypeKind::Int(IntTy::I64)],
-                ret: TypeKind::Unit,
-                effect: Effects::IO,
-                vacuous: false,
-                builtin: true,
-                in_impl: false,
-                trait_of: None,
-                default: false,
-                span: Span::default(),
-                generics: Vec::new(),
-                impl_generics: 0,
-            },
-        );
-        fns.insert(
-            "print_bytes".to_string(),
-            FnSig {
-                path: "print_bytes".into(),
-                kind: FnKind::Exec,
-                params: vec![TypeKind::Ref {
-                    mutable: false,
-                    inner: mk(TypeKind::Slice(mk(TypeKind::Int(IntTy::U8)))),
-                }],
-                ret: TypeKind::Unit,
-                effect: Effects::IO,
-                vacuous: false,
-                builtin: true,
-                in_impl: false,
-                trait_of: None,
-                default: false,
-                span: Span::default(),
-                generics: Vec::new(),
-                impl_generics: 0,
-            },
-        );
-        // `print_str(s)` (ADR-0050 §2): the bytes of `s`, as `print_bytes`.
-        fns.insert(
-            "print_str".to_string(),
-            FnSig {
-                path: "print_str".into(),
-                kind: FnKind::Exec,
-                params: vec![text::str_ref()],
-                ret: TypeKind::Unit,
-                effect: Effects::IO,
-                vacuous: false,
-                builtin: true,
-                in_impl: false,
-                trait_of: None,
-                default: false,
-                span: Span::default(),
-                generics: Vec::new(),
-                impl_generics: 0,
-            },
-        );
-        // The system interface (ADR-0091): a closed list of
-        // built-ins under Rust's paths, implemented by the IR runtime.
-        for (path, params, ret, effect) in system_builtins() {
-            fns.insert(
-                path.to_string(),
-                FnSig {
-                    path: path.into(),
-                    kind: FnKind::Exec,
-                    params,
-                    ret,
-                    effect,
-                    vacuous: false,
-                    builtin: true,
-                    // The `Child`'s methods are the functions of an `impl` of
-                    // the system type (ADR-0051: `c.wait()`).
-                    in_impl: path.starts_with("std::process::Child::"),
-                    trait_of: None,
-                    default: false,
-                    span: Span::default(),
-                    generics: Vec::new(),
-                    impl_generics: 0,
-                },
-            );
-        }
-        // `print_f64(x, decimals)` (ADR-0061 §6): Rust's
-        // `println!("{:.N}", x)`, `decimals <= 65535` (Rust panics above).
-        fns.insert(
-            "print_f64".to_string(),
-            FnSig {
-                path: "print_f64".into(),
-                kind: FnKind::Exec,
-                params: vec![TypeKind::F64, TypeKind::Int(IntTy::U32)],
-                ret: TypeKind::Unit,
-                effect: Effects::IO,
-                vacuous: false,
-                builtin: true,
-                in_impl: false,
-                trait_of: None,
-                default: false,
-                span: Span::default(),
-                generics: Vec::new(),
-                impl_generics: 0,
-            },
-        );
-        fns.insert(
-            "print_u64".to_string(),
-            FnSig {
-                path: "print_u64".into(),
-                kind: FnKind::Exec,
-                params: vec![TypeKind::Int(IntTy::U64)],
-                ret: TypeKind::Unit,
-                effect: Effects::IO,
-                vacuous: false,
-                builtin: true,
-                in_impl: false,
-                trait_of: None,
-                default: false,
-                span: Span::default(),
-                generics: Vec::new(),
-                impl_generics: 0,
-            },
-        );
+        let sig = |(path, params, ret, effect): (&str, _, _, _)| FnSig {
+            path: path.into(),
+            kind: FnKind::Exec,
+            params,
+            ret,
+            effect,
+            vacuous: false,
+            builtin: true,
+            // The `Child`'s methods are the functions of an `impl` of the
+            // system type (ADR-0051: `c.wait()`).
+            in_impl: path.starts_with("std::process::Child::"),
+            trait_of: None,
+            default: false,
+            span: Span::default(),
+            generics: Vec::new(),
+            impl_generics: 0,
+        };
+        let fns = system_builtins().into_iter().map(|b| (b.0.into(), sig(b)));
+        let fns = fns.collect();
         Checker {
             diags,
             fns,
@@ -5057,7 +5017,7 @@ impl<'a> Checker<'a> {
             mod_path: mod_path.to_string(),
             effect: sig.effect,
             scopes: vec![BTreeMap::new()],
-            all_names: BTreeSet::new(),
+            all_names: BTreeMap::new(),
             reserved: BTreeSet::new(),
             forall_depth: 0,
             trigger_depth: 0,
@@ -5154,6 +5114,7 @@ impl<'a> Checker<'a> {
         if let Some(n) = &f.ret.name {
             // The result name stays reserved: the body cannot rebind it.
             cx.reserved.insert(n.name.clone());
+            cx.all_names.insert(n.name.clone(), n.span);
         }
         if let Some(d) = &f.decreases {
             self.in_contract = true;
@@ -5613,11 +5574,10 @@ impl<'a> Checker<'a> {
         // A name may not hide a visible one (a parameter, an outer local,
         // the result); disjoint scopes may reuse a name with its type
         // (ADR-0095 A3): the locals' table has one type per name.
-        let hides = Self::lookup(cx, &name.name).is_some()
-            || cx.reserved.contains(&name.name)
-            || crate::consts::lookup(&self.consts, std::slice::from_ref(&name.name), &cx.mod_path)
-                .is_some();
-        let other = if cx.all_names.contains(&name.name) {
+        let value =
+            crate::consts::lookup(&self.consts, std::slice::from_ref(&name.name), &cx.mod_path);
+        let hides = Self::lookup(cx, &name.name).is_some() || cx.reserved.contains(&name.name);
+        let other = if cx.all_names.contains_key(&name.name) {
             self.locals
                 .get(&cx.path)
                 .and_then(|m| m.get(&name.name))
@@ -5626,30 +5586,31 @@ impl<'a> Checker<'a> {
         } else {
             None
         };
-        if hides {
-            self.diags.push(
-                Diag::new(
-                    "E0303",
-                    name.span,
-                    format!("`{}` hides a visible name of this function", name.name),
-                )
-                .fix("choose a new name", None),
-            );
-        } else if let Some(t) = other {
-            self.diags.push(
-                Diag::new(
-                    "E0303",
-                    name.span,
-                    format!(
-                        "`{}` is bound elsewhere in this function with type `{}`",
-                        name.name,
-                        ty_str(&t)
-                    ),
-                )
-                .fix("choose a new name: a name has one type in a function", None),
-            );
+        let first = cx.all_names.get(&name.name).copied();
+        let said = if let Some(c) = value {
+            let message = format!("`{}` hides the constant `{c}`", name.name);
+            Some((message, "choose a new name", None))
+        } else if hides {
+            let message = format!("`{}` hides a visible name of this function", name.name);
+            Some((message, "choose a new name", first))
+        } else {
+            let message = |t| {
+                let (n, t) = (&name.name, ty_str(t));
+                format!("`{n}` is bound elsewhere in this function with type `{t}`")
+            };
+            let help = "choose a new name: a name has one type in a function";
+            other.as_ref().map(|t| (message(t), help, first))
+        };
+        match said {
+            Some((message, help, first)) => {
+                let mut d = Diag::new("E0303", name.span, message).fix(help, None);
+                d.first = first;
+                self.diags.push(d);
+            }
+            None => {
+                cx.all_names.insert(name.name.clone(), name.span);
+            }
         }
-        cx.all_names.insert(name.name.clone());
         self.locals
             .entry(cx.path.clone())
             .or_default()
@@ -5793,7 +5754,7 @@ impl<'a> Checker<'a> {
             mod_path: mp.to_string(),
             effect: Effects::PURE,
             scopes: vec![BTreeMap::new()],
-            all_names: BTreeSet::new(),
+            all_names: BTreeMap::new(),
             reserved: BTreeSet::new(),
             forall_depth: 0,
             trigger_depth: 0,

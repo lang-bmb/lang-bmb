@@ -2985,7 +2985,7 @@ mod parser {
             let d0: diag::Diag = diag::new("E0240", span, "a `where` clause is not used: bounds are written next to the type parameter");
             match gspan {
                 None => self.diags.push(diag::fix(d0, "write each bound next to its type parameter: `<T: Copy + Ord>`; bounds on other types are not supported", None)),
-                Some(g2) => { if ok { let between: String = lexer::cut(self.text.as_str(), g2.hi as usize, lo.lo as usize); let mut r: String = fmt::generics_str(gs.as_slice()); r.push_str(trim_end(between.as_str()).as_str()); let d1: diag::Diag = diag::fix(d0, "write each bound next to its type parameter", Some(r)); self.diags.push(diag::Diag { code: d1.code, span: g2.to(span), message: d1.message, fix: d1.fix, obligation: d1.obligation, bounded: d1.bounded }); } else { self.diags.push(diag::fix(d0, "write each bound next to its type parameter: `<T: Copy + Ord>`; bounds on other types are not supported", None)); } },
+                Some(g2) => { if ok { let between: String = lexer::cut(self.text.as_str(), g2.hi as usize, lo.lo as usize); let mut r: String = fmt::generics_str(gs.as_slice()); r.push_str(trim_end(between.as_str()).as_str()); let d1: diag::Diag = diag::fix(d0, "write each bound next to its type parameter", Some(r)); self.diags.push(diag::Diag { code: d1.code, span: g2.to(span), message: d1.message, fix: d1.fix, obligation: d1.obligation, bounded: d1.bounded, first: None }); } else { self.diags.push(diag::fix(d0, "write each bound next to its type parameter: `<T: Copy + Ord>`; bounds on other types are not supported", None)); } },
             }
         }
 

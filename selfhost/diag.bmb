@@ -4,7 +4,7 @@ mod diag {
 
     struct Code { code: String, text: String }
 
-    struct Diag { code: String, span: source::Span, message: String, fix: Option<Fix>, obligation: Option<String>, bounded: Option<Bound> }
+    struct Diag { code: String, span: source::Span, message: String, fix: Option<Fix>, obligation: Option<String>, bounded: Option<Bound>, first: Option<source::Span> }
 
     struct Diags { items: Vec<Diag>, aliases: Vec<Diag> }
 
@@ -309,7 +309,7 @@ mod diag {
     #[summary("Attaches a fix to d: a description and, if any, the replacement text")]
     #[effects(alloc)]
     fn fix(d: Diag, message: &str, replacement: Option<String>) -> Diag {
-        Diag { code: d.code, span: d.span, message: d.message, fix: Some(Fix { message: String::from(message), replacement: replacement }), obligation: d.obligation, bounded: d.bounded }
+        Diag { code: d.code, span: d.span, message: d.message, fix: Some(Fix { message: String::from(message), replacement: replacement }), obligation: d.obligation, bounded: d.bounded, first: d.first }
     }
 
     #[summary("Section of the reference document: code prefix and title")]
@@ -332,7 +332,7 @@ mod diag {
 
     #[effects(alloc)]
     fn new(code: &str, span: source::Span, message: &str) -> Diag {
-        Diag { code: String::from(code), span: span, message: String::from(message), fix: None, obligation: None, bounded: None }
+        Diag { code: String::from(code), span: span, message: String::from(message), fix: None, obligation: None, bounded: None, first: None }
     }
 
     #[summary("Inserts x into ord: the position after the last row that is not after x (one step of a stable insertion sort)")]
@@ -442,6 +442,10 @@ mod diag {
         match &d.bounded {
             None => {},
             Some(k) => { s.push_str(",\"bounded\":{\"b\":"); std::num::push_i64(&mut s, k.b); s.push_str(",\"l\":"); std::num::push_u64(&mut s, k.l as u64); s.push_str("}"); },
+        }
+        match &d.first {
+            None => {},
+            Some(at) => { let p: source::Pos = sm.line_col(at.file, at.lo); s.push_str(",\"first_line\":"); std::num::push_u64(&mut s, p.line as u64); },
         }
         match &d.fix {
             None => {},

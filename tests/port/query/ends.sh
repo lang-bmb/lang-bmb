@@ -6,7 +6,8 @@
 # path, direction, depth, edge kind, effect, text, change), the queries
 # whose answer depends on what the first argument names (`effects` of one
 # definition, of two and of a unit; `surface`, `impact` and `edges` of a
-# type), a scope that holds no definition, two library files given as files
+# type), the built-ins `surface` and `find` show (one, those under a
+# path), a scope that holds no definition, two library files given as files
 # of the program (`duplicates`: a definition read under two paths is one),
 # windows on answers (also one
 # that proves), a file that cannot be read, a program that does not check,
@@ -37,6 +38,11 @@ run --cache made --limit 2 --limit 3 --offset 1 units -- "$trust"
 run nosuch -- "$trust"
 run surface -- "$trust"
 run surface trust::nope -- "$trust"
+run surface std::fs::metadata print_f64 -- "$trust"
+run surface std::process -- "$trust"
+run surface std::nope -- "$trust"
+run find Error -- "$trust"
+run find exit -- "$trust"
 run slice -- "$trust"
 run slice trust -- "$trust"
 run impact -- "$trust"

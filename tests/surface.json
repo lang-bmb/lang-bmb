@@ -405,6 +405,21 @@
    "kind": "result changed",
    "name": "tests/verify/pass/pushed_char.bmb",
    "reason": "std::bytes::find looks at 32 positions at once by the first and the last byte of the text and has three helper functions, so the hashes and the proof costs of what stands on it differ; its contract, what checks and what is proved are the same."
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/check/err/consts.bmb",
+   "reason": "E0303 on a local that hides a constant names the constant: an agent repeated the error ten times without finding the first binding"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/check/err/match.bmb",
+   "reason": "E0303 says the line where the hidden name is bound (`first_line`): an agent repeated the error ten times without finding the first binding"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/check/err/types.bmb",
+   "reason": "E0303 says the line where the hidden name is bound (`first_line`): an agent repeated the error ten times without finding the first binding"
   }
  ],
  "programs": {
@@ -449,7 +464,7 @@
    "src": "663f9b410b5c9e39"
   },
   "tests/check/err/consts.bmb": {
-   "out": "3073ad2bd4fb07c4",
+   "out": "540cbb265f5797f4",
    "src": "896343227037f2a9"
   },
   "tests/check/err/conversions.bmb": {
@@ -549,7 +564,7 @@
    "src": "29fa06f26be4b2c8"
   },
   "tests/check/err/match.bmb": {
-   "out": "b256951dd3ab0206",
+   "out": "81a7146350fdb53d",
    "src": "0364a2708b979af4"
   },
   "tests/check/err/mem_moves.bmb": {
@@ -677,7 +692,7 @@
    "src": "e255d71d07d5f48f"
   },
   "tests/check/err/types.bmb": {
-   "out": "c529e56926d47267",
+   "out": "c668075256e60483",
    "src": "ecfddca6e416b4de"
   },
   "tests/check/err/unsupported.bmb": {

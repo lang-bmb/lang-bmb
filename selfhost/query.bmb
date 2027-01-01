@@ -234,7 +234,10 @@ mod query {
             None => {},
             Some(st) => { return Ok(map::l1_type(&cx.ix.types.items[st])); },
         }
-        let sd: usize = def_at(cx, args)?;
+        let sd: usize = match def_at(cx, args) {
+            Ok(at) => at,
+            Err(why) => { if args.len() > 0 { let mut built: table::Table<Vec<String>> = table::new::<Vec<String>>(); builtin_rows(&mut built, "L1", args[0].as_str()); if built.len() > 0 { return Ok(map::rows_text(&built)); } } return Err(why); },
+        };
         let sh: identity::Hashes = map::ident(idn, pr, types::cat2("0:", cx.ix.defs.items[sd].path.as_str()).as_str());
         let sk: usize = cx.ix.defs.items[sd].at;
         if sk >= idn.defs.len() {
@@ -318,6 +321,82 @@ mod query {
             return i == s.len();
         }
         s.as_bytes()[i] < 128 || s.as_bytes()[i] >= 192
+    }
+
+    #[summary("Whether the rows at level for name hold the built-in at path")]
+    #[effects(alloc)]
+    fn built_in_hit(level: &str, path: &str, name: &str) -> bool {
+        if level == "L0" {
+            return hit(path, name);
+        }
+        map::under(path, name)
+    }
+
+    #[summary("The row of one built-in: its kind and, at level L1, its declaration text and its effects (a function's)")]
+    #[effects(alloc)]
+    fn builtin_row(level: &str, path: &str, kind: &str, text: &str, effects: &str) -> String {
+        let mut row: String = String::from("{\"level\":");
+        std::json::push_string(&mut row, level);
+        if level == "L0" {
+            row.push_str(",\"kind\":\"def\"");
+        }
+        row.push_str(",\"path\":");
+        std::json::push_string(&mut row, path);
+        row.push_str(",\"def_kind\":");
+        std::json::push_string(&mut row, kind);
+        if level == "L1" {
+            row.push_str(",\"signature\":");
+            std::json::push_string(&mut row, text);
+            if effects.len() > 0 {
+                row.push_str(",\"effects\":");
+                std::json::push_string(&mut row, effects);
+            }
+        }
+        row.push_str(",\"status\":\"built-in\"}\n");
+        row
+    }
+
+    #[summary("Adds the rows of the built-ins (stage0 map::builtin_rows), by path: at level L1, those at path name or under it, with what a caller needs of each; at L0, those whose path is name or ends in `::name`")]
+    #[effects(alloc)]
+    fn builtin_rows(rows: &mut table::Table<Vec<String>>, level: &str, name: &str) -> () {
+        let fs: Vec<types::FnSig> = builtins::fns();
+        for i in 0..fs.len()
+            invariant 0 <= i,
+        {
+            if built_in_hit(level, fs[i].path.as_str(), name) {
+                let mut text: String = types::cat3("fn ", fmt::last_seg(fs[i].path.as_str()).as_str(), "(");
+                for p in 0..fs[i].params.len()
+                    invariant 0 <= p,
+                {
+                    if p > 0 {
+                        text.push_str(", ");
+                    }
+                    text.push_str(types::text(&fs[i].params[p]).as_str());
+                }
+                text.push_str(") -> ");
+                text.push_str(types::text(&fs[i].ret).as_str());
+                let effects: String = types::e_text(fs[i].effect);
+                map::add_row(rows, fs[i].path.as_str(), builtin_row(level, fs[i].path.as_str(), "fn", text.as_str(), effects.as_str()));
+            }
+        }
+        let ts: Vec<types::Adt> = builtins::adts();
+        for i in 0..ts.len()
+            invariant 0 <= i,
+        {
+            if built_in_hit(level, ts[i].path.as_str(), name) {
+                let mut kind: String = String::from("struct");
+                let mut parts: String = String::new();
+                match &ts[i].kind {
+                    types::AdtKind::Struct(fields) => { for k in 0..fields.len() invariant 0 <= k, { if ts[i].path != "std::process::Child" { if parts.len() > 0 { parts.push_str(", "); } parts.push_str(types::cat3(fields[k].name.as_str(), ": ", types::text(&fields[k].ty).as_str()).as_str()); } } },
+                    types::AdtKind::Enum(vs) => { kind = String::from("enum"); for k in 0..vs.len() invariant 0 <= k, { if parts.len() > 0 { parts.push_str(", "); } parts.push_str(vs[k].name.as_str()); } },
+                }
+                let mut text: String = types::cat3(kind.as_str(), " ", fmt::last_seg(ts[i].path.as_str()).as_str());
+                if parts.len() > 0 {
+                    text.push_str(types::cat3(" { ", parts.as_str(), " }").as_str());
+                }
+                map::add_row(rows, ts[i].path.as_str(), builtin_row(level, ts[i].path.as_str(), kind.as_str(), text.as_str(), ""));
+            }
+        }
     }
 
     #[summary("The change `impact` is asked about, the second argument (stage0 Model::query): iface when there is none, and a message unless it is body or iface")]
@@ -776,6 +855,7 @@ mod query {
                 Some(ta) => { if hit(cx.ix.types.items[ta].path.as_str(), name) { let trow: String = map::l0_row(cx.ix.types.items[ta].path.as_str(), cx.ix.types.items[ta].kind.as_str(), cx.ix.types.items[ta].hash.as_str(), &cx.ix.types.items[ta].display); map::add_row(&mut rows, cx.ix.types.items[ta].path.as_str(), trow); } },
             }
         }
+        builtin_rows(&mut rows, "L0", name);
         map::rows_text(&rows)
     }
 

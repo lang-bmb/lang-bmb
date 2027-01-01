@@ -1199,6 +1199,36 @@ fn a_window_shows_whole_rows_and_says_what_it_left_out() {
 
 /// `overview` (ADR-0127): one row per unit of the scope, the lists of the
 /// L0 row as counts.
+/// A built-in has no file in the program: `surface` and `find` know it all the
+/// same, one by its path or all under a path.
+#[test]
+fn surface_and_find_know_the_builtins() {
+    let f = files(&[("a.bmb", A), ("b.bmb", B)]);
+    assert_eq!(
+        request(&f, &["query", "surface", "std::fs::write_new"]).unwrap(),
+        "{\"schema\":\"bmb.map\",\"version\":1}\n\
+         {\"level\":\"L1\",\"path\":\"std::fs::write_new\",\"def_kind\":\"fn\",\
+         \"signature\":\"fn write_new(&str, &[u8]) -> Result<(), std::io::Error>\",\
+         \"effects\":\"alloc, io\",\"status\":\"built-in\"}\n"
+    );
+    let under = request(&f, &["query", "surface", "std::io", "print_i64"]).unwrap();
+    for part in [
+        "\"signature\":\"struct Error { code: i32, message: String }\",\"status\"",
+        "\"path\":\"std::io::read_line\"",
+        "\"signature\":\"fn print_i64(i64) -> ()\",\"effects\":\"io\"",
+    ] {
+        assert!(under.contains(part), "{part}: {under}");
+    }
+    assert_eq!(
+        request(&f, &["query", "find", "Error"]).unwrap(),
+        "{\"schema\":\"bmb.map\",\"version\":1}\n\
+         {\"level\":\"L0\",\"kind\":\"def\",\"path\":\"std::io::Error\",\
+         \"def_kind\":\"struct\",\"status\":\"built-in\"}\n"
+    );
+    let none = request(&f, &["query", "surface", "std::i"]).unwrap_err();
+    assert!(none.contains("unknown definition `std::i`"), "{none}");
+}
+
 #[test]
 fn overview_lists_units_with_counts() {
     let f = files(&[("a.bmb", A), ("b.bmb", B)]);
