@@ -581,13 +581,6 @@
           "port_before": "2159435fef5582a75340d1671cfacebb41fad98e2051fb87fea49732825ef5ba",
           "port_after": "2159435fef5582a75340d1671cfacebb41fad98e2051fb87fea49732825ef5ba",
           "reason": "stage0's text.rs was only formatted after the pin that came with the port's sha256 text"
-        },
-        {
-          "stage0_before": "b4062c4fa2f03bf19d3c90ae4bc633ce1538ebff03a10af3db0cf26b5715c148",
-          "stage0_after": "b4062c4fa2f03bf19d3c90ae4bc633ce1538ebff03a10af3db0cf26b5715c148",
-          "port_before": "2159435fef5582a75340d1671cfacebb41fad98e2051fb87fea49732825ef5ba",
-          "port_after": "2159435fef5582a75340d1671cfacebb41fad98e2051fb87fea49732825ef5ba",
-          "reason": "a merge: both sides were pinned with their port"
         }
       ]
     },
