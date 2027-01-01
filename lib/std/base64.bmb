@@ -305,12 +305,12 @@ mod base64 {
     }
 
     spec fn enc_upto(s: &[u8], t: &[u8], g: usize) -> bool {
-        t.len() == 4 * g && (forall|i: usize| i < 4 * g ==> #[trigger] t[i] == enc_at(s, i) && sym(t[i]))
+        4 * g <= t.len() && (forall|i: usize| i < 4 * g ==> #[trigger] t[i] == enc_at(s, i) && sym(t[i]))
     }
 
     #[summary("The base64 encoding of `s` (RFC 4648 §4, with padding). It is canonical and decodes back to `s`")]
     #[effects(alloc)]
-    #[uses(dec_byte, dec_len, enc_len, kept, pads, round_trip, sym, val)]
+    #[uses(enc_len)]
     fn encode(s: &[u8]) -> (r: Vec<u8>)
         requires fits(s),
         ensures encoded(s, r.as_slice()), well_formed(r.as_slice()), decodes(r.as_slice(), s),
@@ -318,17 +318,21 @@ mod base64 {
         let n: usize = s.len();
         let full: usize = n / 3;
         let abc: [u8; 64] = letters();
-        let mut t: Vec<u8> = Vec::with_capacity((n + 2) / 3 * 4);
-        for g in 0..full
-            invariant full * 3 <= n, enc_upto(s, t.as_slice(), g), dec_upto(t.as_slice(), s, 3 * g),
+        let mut t: Vec<u8> = Vec::new();
+        t.resize((n + 2) / 3 * 4, b'=');
+        let mut g: usize = 0;
+        while full - g >= 2
+            invariant g <= full, full == n / 3, t.len() == enc_len(n), enc_upto(s, t.as_slice(), g), dec_upto(t.as_slice(), s, 3 * g),
+            decreases full - g,
         {
-            push_group(&abc, &mut t, s, g);
+            put_next(&abc, t.as_mut_slice(), s, g);
+            put_next(&abc, t.as_mut_slice(), s, g + 1);
+            g = g + 2;
         }
-        if n - 3 * full == 1 {
-            push_one(&mut t, s, full);
-        } else if n - 3 * full == 2 {
-            push_two(&mut t, s, full);
+        if g < full {
+            put_next(&abc, t.as_mut_slice(), s, g);
         }
+        put_rest(t.as_mut_slice(), s, full);
         t
     }
 
@@ -383,11 +387,11 @@ mod base64 {
     }
 
     spec fn groups_done(t: &[u8], g: usize) -> bool {
-        t.len() == 4 * g
+        g < t.len() / 4
     }
 
     spec fn grown(t: &[u8], u: &[u8], g: usize) -> bool {
-        u.len() == 4 * g && t.len() == 4 * g + 4 && kept(t, u)
+        t.len() == u.len() && (forall|k: usize| k < 4 * g && k < t.len() ==> #[trigger] t[k] == u[k])
     }
 
     spec fn is_d0(x: u8, y: u8, r: u8) -> bool {
@@ -557,34 +561,6 @@ mod base64 {
         }
     }
 
-    #[summary("Appends the encoding of the whole group `g` of `s`")]
-    #[effects(alloc)]
-    #[uses(at0, d0, d1, d2, dec_byte, e0, e1, e2, e3, enc_at, kept)]
-    fn push_group(a: &[u8], t: &mut Vec<u8>, s: &[u8], g: usize) -> ()
-        requires is_letters(a), fits(s), group_in(s, g), groups_done(t.as_slice(), g),
-        ensures grown(t.as_slice(), old(t).as_slice(), g), enc_c(s, t.as_slice(), g, 0), enc_c(s, t.as_slice(), g, 1), enc_c(s, t.as_slice(), g, 2), enc_c(s, t.as_slice(), g, 3), dec_b(s, t.as_slice(), g, 0), dec_b(s, t.as_slice(), g, 1), dec_b(s, t.as_slice(), g, 2), syms4(t.as_slice(), g),
-    {
-        let b0: u8 = s[3 * g];
-        let b1: u8 = s[3 * g + 1];
-        let b2: u8 = s[3 * g + 2];
-        let four: [u8; 4] = [letter(a, field0(b0)), letter(a, field1(b0, b1)), letter(a, field2(b1, b2)), letter(a, field3(b2))];
-        t.extend_from_slice(&four);
-    }
-
-    #[summary("Appends the encoding of the last group `g` of `s`, of one byte")]
-    #[effects(alloc)]
-    #[uses(at0, d0, d1, d2, dec_byte, e0, e1, enc_at, kept, sym, val, vz)]
-    fn push_one(t: &mut Vec<u8>, s: &[u8], g: usize) -> ()
-        requires fits(s), tail_at(s, g, 1), groups_done(t.as_slice(), g),
-        ensures grown(t.as_slice(), old(t).as_slice(), g), enc_c(s, t.as_slice(), g, 0), enc_c(s, t.as_slice(), g, 1), enc_c(s, t.as_slice(), g, 2), enc_c(s, t.as_slice(), g, 3), dec_b(s, t.as_slice(), g, 0), last1(t.as_slice(), g),
-    {
-        let c0: u8 = s[3 * g];
-        t.push(char_of(field0(c0)));
-        t.push(char_of(field1(c0, 0)));
-        t.push(b'=');
-        t.push(b'=');
-    }
-
     #[summary("Appends the three bytes the characters of group `g`, of the values `x0` to `x3`, encode")]
     #[effects(alloc)]
     #[uses(dec_byte, kept)]
@@ -594,21 +570,6 @@ mod base64 {
     {
         let three: [u8; 3] = [byte0(x0, x1), byte1(x1, x2), byte2(x2, x3)];
         v.extend_from_slice(&three);
-    }
-
-    #[summary("Appends the encoding of the last group `g` of `s`, of two bytes")]
-    #[effects(alloc)]
-    #[uses(at0, d0, d1, d2, dec_byte, e0, e1, e2, enc_at, kept, sym, val, vz)]
-    fn push_two(t: &mut Vec<u8>, s: &[u8], g: usize) -> ()
-        requires fits(s), tail_at(s, g, 2), groups_done(t.as_slice(), g),
-        ensures grown(t.as_slice(), old(t).as_slice(), g), enc_c(s, t.as_slice(), g, 0), enc_c(s, t.as_slice(), g, 1), enc_c(s, t.as_slice(), g, 2), enc_c(s, t.as_slice(), g, 3), dec_b(s, t.as_slice(), g, 0), dec_b(s, t.as_slice(), g, 1), last2(t.as_slice(), g),
-    {
-        let d0: u8 = s[3 * g];
-        let d1: u8 = s[3 * g + 1];
-        t.push(char_of(field0(d0)));
-        t.push(char_of(field1(d0, d1)));
-        t.push(char_of(field2(d1, 0)));
-        t.push(b'=');
     }
 
     #[summary("Appends the three bytes the characters of group `g` encode, when all four are in the alphabet, `=` left out")]
@@ -643,6 +604,76 @@ mod base64 {
         } else {
             !syms4(t, g)
         }
+    }
+
+    #[summary("Appends the encoding of the whole group `g` of `s`")]
+    #[effects(pure)]
+    #[uses(at0, d0, d1, d2, dec_byte, e0, e1, e2, e3, enc_at, kept)]
+    fn put_group(a: &[u8], t: &mut [u8], s: &[u8], g: usize) -> ()
+        requires is_letters(a), fits(s), group_in(s, g), groups_done(t, g),
+        ensures grown(t, old(t), g), enc_c(s, t, g, 0), enc_c(s, t, g, 1), enc_c(s, t, g, 2), enc_c(s, t, g, 3), dec_b(s, t, g, 0), dec_b(s, t, g, 1), dec_b(s, t, g, 2), syms4(t, g),
+    {
+        let b0: u8 = s[3 * g];
+        let b1: u8 = s[3 * g + 1];
+        let b2: u8 = s[3 * g + 2];
+        t[4 * g] = letter(a, field0(b0));
+        t[4 * g + 1] = letter(a, field1(b0, b1));
+        t[4 * g + 2] = letter(a, field2(b1, b2));
+        t[4 * g + 3] = letter(a, field3(b2));
+    }
+
+    #[summary("Writes group `g` after those before it")]
+    #[effects(pure)]
+    #[uses(dec_byte, round_trip, sym)]
+    fn put_next(a: &[u8], t: &mut [u8], s: &[u8], g: usize) -> ()
+        requires is_letters(a), fits(s), group_in(s, g), groups_done(t, g), enc_upto(s, t, g), dec_upto(t, s, 3 * g),
+        ensures t.len() == old(t).len(), enc_upto(s, t, g + 1), dec_upto(t, s, 3 * (g + 1)),
+    {
+        put_group(a, t, s, g);
+    }
+
+    #[summary("Appends the encoding of the last group `g` of `s`, of one byte")]
+    #[effects(pure)]
+    #[uses(at0, d0, d1, d2, dec_byte, e0, e1, enc_at, kept, sym, val, vz)]
+    fn put_one(t: &mut [u8], s: &[u8], g: usize) -> ()
+        requires fits(s), tail_at(s, g, 1), groups_done(t, g),
+        ensures grown(t, old(t), g), enc_c(s, t, g, 0), enc_c(s, t, g, 1), enc_c(s, t, g, 2), enc_c(s, t, g, 3), dec_b(s, t, g, 0), last1(t, g),
+    {
+        let c0: u8 = s[3 * g];
+        t[4 * g] = char_of(field0(c0));
+        t[4 * g + 1] = char_of(field1(c0, 0));
+        t[4 * g + 2] = b'=';
+        t[4 * g + 3] = b'=';
+    }
+
+    #[summary("Writes the group after the `full` whole ones, when `s` has one: the encoding is complete")]
+    #[effects(pure)]
+    #[uses(dec_byte, dec_len, enc_len, kept, pads, round_trip, sym, val)]
+    fn put_rest(t: &mut [u8], s: &[u8], full: usize) -> ()
+        requires fits(s), full == s.len() / 3, t.len() == enc_len(s.len()), enc_upto(s, t, full), dec_upto(t, s, 3 * full),
+        ensures t.len() == old(t).len(), encoded(s, t), well_formed(t), decodes(t, s),
+    {
+        let n: usize = s.len();
+        if n - 3 * full == 1 {
+            put_one(t, s, full);
+        } else if n - 3 * full == 2 {
+            put_two(t, s, full);
+        }
+    }
+
+    #[summary("Appends the encoding of the last group `g` of `s`, of two bytes")]
+    #[effects(pure)]
+    #[uses(at0, d0, d1, d2, dec_byte, e0, e1, e2, enc_at, kept, sym, val, vz)]
+    fn put_two(t: &mut [u8], s: &[u8], g: usize) -> ()
+        requires fits(s), tail_at(s, g, 2), groups_done(t, g),
+        ensures grown(t, old(t), g), enc_c(s, t, g, 0), enc_c(s, t, g, 1), enc_c(s, t, g, 2), enc_c(s, t, g, 3), dec_b(s, t, g, 0), dec_b(s, t, g, 1), last2(t, g),
+    {
+        let d0: u8 = s[3 * g];
+        let d1: u8 = s[3 * g + 1];
+        t[4 * g] = char_of(field0(d0));
+        t[4 * g + 1] = char_of(field1(d0, d1));
+        t[4 * g + 2] = char_of(field2(d1, 0));
+        t[4 * g + 3] = b'=';
     }
 
     spec fn room(v: &[u8]) -> bool {
