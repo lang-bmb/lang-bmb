@@ -7,8 +7,7 @@ mod app {
         requires s.len() <= 1000000,
         ensures same(&r, s.as_bytes()),
     {
-        let mut t: String = String::new();
-        std::json::push_string(&mut t, s);
+        let t: String = std::json::quote(s);
         proof {
             std::json::reads_back(t.as_bytes(), 0, s.as_bytes());
         }
