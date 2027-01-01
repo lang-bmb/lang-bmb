@@ -1,0 +1,27 @@
+#[summary("Methods that Result and Option do not have: the advice is a match (E0404)")]
+mod rm {
+    #[effects(pure)]
+    fn good(r: Result<u8, u8>) -> bool {
+        r.is_ok()
+    }
+
+    #[effects(pure)]
+    fn there(o: Option<u8>) -> bool {
+        o.is_some()
+    }
+
+    #[effects(pure)]
+    fn or(o: Option<u8>) -> u8 {
+        o.unwrap_or(0)
+    }
+
+    #[effects(pure)]
+    fn other(r: Result<u8, u8>) -> u8 {
+        r.map_err(1)
+    }
+
+    #[effects(pure)]
+    fn sure(o: Option<u8>) -> u8 {
+        o.unwrap()
+    }
+}

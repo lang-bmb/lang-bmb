@@ -1,0 +1,21 @@
+#[summary("Standard output sent at once, and a read of no bytes, which does not wait (ADR-0209)")]
+mod io_read {
+    #[effects(alloc, io, nondet)]
+    fn main() -> () {
+        print_str("ask");
+        std::io::flush();
+        let mut buf: Vec<u8> = Vec::new();
+        buf.push(7);
+        match std::io::read(&mut buf, 0) {
+            Ok(n) => {
+                print_u64(n as u64);
+            }
+            Err(e) => {
+                print_str("error");
+            }
+        }
+        print_u64(buf.len() as u64);
+        std::io::flush();
+        std::io::flush();
+    }
+}
