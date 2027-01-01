@@ -47,8 +47,8 @@ mod sha256 {
         x.rotate_right(6) ^ x.rotate_right(11) ^ x.rotate_right(25)
     }
 
-    spec fn block(p: &[u8], blk: usize) -> bool {
-        64 * blk + 64 <= p.len()
+    spec fn blocks(p: &[u8]) -> bool {
+        p.len() >= 64 && p.len() % 64 == 0
     }
 
     #[summary("The function Σ0 (FIPS 180-4 §4.1.2)")]
@@ -93,11 +93,11 @@ mod sha256 {
         e & f ^ !e & g
     }
 
-    #[summary("The compression of block `blk` of the padded message `p` (§6.2.2)")]
+    #[summary("The compression of block `blk` of the padded message of `msg`, which is `p` (§6.2.2)")]
     #[effects(pure)]
-    #[uses(compressed, rounds, sched)]
+    #[uses(compressed, near, rounds, sched)]
     fn compress(k: &[u32], p: &[u8], msg: &[u8], blk: usize, h: State) -> (r: State)
-        requires ktab(k), padded(msg, p), block(p, blk),
+        requires ktab(k), near(blk / 2), part(msg, 64 * blk, p), p.len() == 64,
         ensures is_compressed(msg, blk, h, r),
     {
         let words: usize = 16;
@@ -106,7 +106,7 @@ mod sha256 {
         for t in 0..words
             invariant scheduled(&w, msg, blk, t),
         {
-            w[t] = load(p, msg, 64 * blk + 4 * t);
+            w[t] = load(p, msg, blk, 4 * t);
         }
         for u in words..total
             invariant scheduled(&w, msg, blk, u),
@@ -120,6 +120,22 @@ mod sha256 {
             s = step(s, k[v], w[v]);
         }
         add(h, s)
+    }
+
+    #[summary("The hash value after the blocks of `p`, one or more, which are those of the padded message of `msg` from block `first` on; `h` is the one before them")]
+    #[effects(pure)]
+    #[uses(chain, near, part)]
+    fn compress_run(k: &[u32], p: &[u8], msg: &[u8], first: usize, h: State) -> (r: State)
+        requires ktab(k), blocks(p), near(first), near(p.len() / 64), part(msg, 64 * first, p), chained(msg, first, h),
+        ensures chained(msg, first + p.len() / 64, r),
+    {
+        let mut s: State = h;
+        for b in 0..p.len() / 64
+            invariant ktab(k), blocks(p), near(first), near(p.len() / 64), part(msg, 64 * first, p), chained(msg, first + b, s),
+        {
+            s = compress(k, &p[64 * b..64 * b + 64], msg, first + b, s);
+        }
+        s
     }
 
     #[summary("The hash value `h` after block `blk` (compression, FIPS 180-4 §6.2.2 steps 2-4)")]
@@ -137,20 +153,19 @@ mod sha256 {
 
     #[summary("The SHA-256 digest of `msg` (FIPS 180-4 §6.2)")]
     #[effects(alloc)]
-    #[uses(chain, padlen)]
+    #[uses(chain, near, pad_byte, padlen, part)]
     fn digest(msg: &[u8]) -> (r: [u8; 32])
         requires msg_ok(msg),
         ensures hashed(msg, &r),
     {
-        let p: Vec<u8> = pad(msg);
         let k: [u32; 64] = constants();
         let mut h: State = initial();
-        let blocks: usize = p.len() / 64;
-        for blk in 0..blocks
-            invariant padded(msg, p.as_slice()), ktab(&k), blocks * 64 == p.len(), chained(msg, blk, h),
-        {
-            h = compress(&k, p.as_slice(), msg, blk, h);
+        let full: usize = msg.len() / 64;
+        if full >= 1 {
+            h = compress_run(&k, &msg[0..64 * full], msg, 0, h);
         }
+        let p: Vec<u8> = pad(msg, 64 * full);
+        h = compress_run(&k, p.as_slice(), msg, full, h);
         output(h)
     }
 
@@ -399,12 +414,12 @@ mod sha256 {
         }
     }
 
-    #[summary("The word at byte `i` of the padded message `p` of `msg`")]
+    #[summary("The word at byte `i` of `p`, which is the padded message of `msg` from block `blk` on")]
     #[effects(pure)]
-    #[uses(word)]
-    fn load(p: &[u8], msg: &[u8], i: usize) -> (r: u32)
-        requires padded(msg, p), word_in(p, i),
-        ensures word_at(msg, i, r),
+    #[uses(near, part, word)]
+    fn load(p: &[u8], msg: &[u8], blk: usize, i: usize) -> (r: u32)
+        requires near(blk / 2), part(msg, 64 * blk, p), word_in(p, i), p.len() == 64,
+        ensures word_at(msg, 64 * blk + i, r),
     {
         join(p[i] as u32, p[i + 1] as u32, p[i + 2] as u32, p[i + 3] as u32)
     }
@@ -425,6 +440,10 @@ mod sha256 {
     #[summary("Messages shorter than 2^61 bytes: their length in bits fits 64 bits (padding, FIPS 180-4 §5.1.1)")]
     spec fn msg_ok(msg: &[u8]) -> bool {
         msg.len() < 2305843009213693952
+    }
+
+    spec fn near(blk: usize) -> bool {
+        blk <= 36028797018963968
     }
 
     #[effects(pure)]
@@ -504,36 +523,36 @@ mod sha256 {
         r
     }
 
-    #[summary("The padded message (§5.1.1): `msg`, the byte 0x80, zeros, and the length in bits as a big-endian 64-bit number")]
+    #[summary("The padded message (§5.1.1) from `from` on: the rest of `msg`, the byte 0x80, zeros, and the length in bits as a big-endian 64-bit number")]
     #[effects(alloc)]
     #[uses(len_byte, pad_byte, padlen)]
-    fn pad(msg: &[u8]) -> (r: Vec<u8>)
-        requires msg_ok(msg),
-        ensures padded(msg, r.as_slice()),
+    fn pad(msg: &[u8], from: usize) -> (r: Vec<u8>)
+        requires msg_ok(msg), from <= msg.len(),
+        ensures part(msg, from, r.as_slice()), from + r.len() == padlen(msg.len()),
     {
         let n: usize = msg.len();
         let total: usize = (n + 72) / 64 * 64;
-        let mut p: Vec<u8> = Vec::with_capacity(total);
-        p.extend_from_slice(msg);
+        let mut p: Vec<u8> = Vec::with_capacity(total - from);
+        p.extend_from_slice(&msg[from..n]);
         p.push(0x80);
-        p.resize(total - 8, 0);
+        p.resize(total - from - 8, 0);
         let bits: u64 = n as u64 * 8;
         p.push((bits >> 56) as u8);
-        assert(pad_upto(msg, p.as_slice(), p.len()));
+        assert(part(msg, from, p.as_slice()));
         p.push((bits >> 48 & 0xff) as u8);
-        assert(pad_upto(msg, p.as_slice(), p.len()));
+        assert(part(msg, from, p.as_slice()));
         p.push((bits >> 40 & 0xff) as u8);
-        assert(pad_upto(msg, p.as_slice(), p.len()));
+        assert(part(msg, from, p.as_slice()));
         p.push((bits >> 32 & 0xff) as u8);
-        assert(pad_upto(msg, p.as_slice(), p.len()));
+        assert(part(msg, from, p.as_slice()));
         p.push((bits >> 24 & 0xff) as u8);
-        assert(pad_upto(msg, p.as_slice(), p.len()));
+        assert(part(msg, from, p.as_slice()));
         p.push((bits >> 16 & 0xff) as u8);
-        assert(pad_upto(msg, p.as_slice(), p.len()));
+        assert(part(msg, from, p.as_slice()));
         p.push((bits >> 8 & 0xff) as u8);
-        assert(pad_upto(msg, p.as_slice(), p.len()));
+        assert(part(msg, from, p.as_slice()));
         p.push((bits & 0xff) as u8);
-        assert(pad_upto(msg, p.as_slice(), p.len()));
+        assert(part(msg, from, p.as_slice()));
         p
     }
 
@@ -550,17 +569,14 @@ mod sha256 {
         }
     }
 
-    spec fn pad_upto(msg: &[u8], p: &[u8], n: usize) -> bool {
-        p.len() == n && (forall|i: usize| i < n ==> #[trigger] p[i] == pad_byte(msg, i))
-    }
-
-    spec fn padded(msg: &[u8], p: &[u8]) -> bool {
-        p.len() == padlen(msg.len()) && (forall|i: usize| i < p.len() ==> #[trigger] p[i] == pad_byte(msg, i))
-    }
-
     #[summary("The padded length: the least multiple of 64 holding the message, the byte 0x80 and the 8-byte length (padding, FIPS 180-4 §5.1.1)")]
     spec fn padlen(n: usize) -> usize {
         (n + 72) / 64 * 64
+    }
+
+    #[summary("`p` is the padded message of `msg` from `from` on, as far as it goes")]
+    spec fn part(msg: &[u8], from: usize, p: &[u8]) -> bool {
+        forall|i: usize| i < p.len() ==> #[trigger] p[i] == pad_byte(msg, from + i)
     }
 
     #[summary("One round of the working variables (compression, FIPS 180-4 §6.2.2 step 3)")]

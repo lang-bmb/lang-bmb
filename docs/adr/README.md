@@ -262,3 +262,4 @@ appears as (a), (b), (c), or as (i), (ii), (iii) where the record already used L
 | [0209](0209-a-program-can-read-what-has-come-and-send-what-it-printed.md) | A program can read what has come, and send what it printed | Accepted |
 | [0210](0210-the-sorted-map-in-parts.md) | The sorted map keeps its keys in parts, and its contracts speak of keys and values | Accepted |
 | [0211](0211-sha-instructions-behind-a-proved-function.md) | The processor's SHA instructions stand in for a proved function | Accepted |
+| [0212](0212-sha-stand-in-takes-a-run-of-blocks.md) | The SHA stand-in takes a run of blocks | Accepted |
