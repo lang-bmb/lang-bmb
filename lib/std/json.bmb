@@ -1,5 +1,8 @@
 #[summary("JSON (RFC 8259) reading and writing: parses text into a node array (simdjson's tape), tracks nesting with a stack, and writes strings by the same rules as serde_json. The y_ and n_ verdicts of JSONTestSuite and the values are the same as Python json (ADR-0092 §2)")]
 mod json {
+    #[summary("1 for a byte a JSON string escapes, 0 for any other")]
+    const ESCAPED: [u8; 256] = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
     #[summary("A parsed JSON text: its nodes in order, the first the whole value (simdjson's tape), and the length of the text")]
     #[invariant(doc_sound)]
     struct Doc { nodes: Vec<Node>, len: usize }
@@ -575,6 +578,10 @@ mod json {
         requires fits(v, t, open, d, a), fit_from(v, t, a, b), a <= b,
         ensures fits(v, t, open, d, b),
     {}
+
+    spec fn four_plain(t: &[u8], j: usize) -> bool {
+        j + 4 <= t.len() && !escapes(t[j]) && !escapes(t[j + 1]) && !escapes(t[j + 2]) && !escapes(t[j + 3])
+    }
 
     #[summary("RFC 8259 §6 `frac`: where it ends when there is one at `j`, `j` when there is none, 0 when it has no digit")]
     spec fn frac_to(t: &[u8], j: usize) -> usize {
@@ -1497,6 +1504,16 @@ mod json {
         }
     }
 
+    #[summary("Whether the four bytes from `j` on stand in a JSON string as they are")]
+    #[effects(pure)]
+    #[uses(escapes)]
+    fn plain4(t: &[u8], j: usize) -> (r: bool)
+        requires j + 4 <= t.len(),
+        ensures r ==> four_plain(t, j),
+    {
+        ESCAPED[t[j] as usize] == 0 && ESCAPED[t[j + 1] as usize] == 0 && ESCAPED[t[j + 2] as usize] == 0 && ESCAPED[t[j + 3] as usize] == 0
+    }
+
     #[summary("The character the `\\u` escape or the pair at `j` stands for")]
     spec fn point(t: &[u8], j: usize) -> u32 {
         if high(unit(t, j)) {
@@ -1603,6 +1620,16 @@ mod json {
             invariant quote_inv(out.as_str(), l, a, j, s), l == old(out).len(), kept(out.as_bytes(), old(out).as_bytes()), pending(out.as_bytes(), l, s.as_bytes(), a, j),
             decreases s.len() - j,
         {
+            if s.len() - j >= 4 && plain4(s.as_bytes(), j) {
+                proof {
+                    quote_next(s.as_bytes(), j);
+                    quote_next(s.as_bytes(), j + 1);
+                    quote_next(s.as_bytes(), j + 2);
+                    quote_next(s.as_bytes(), j + 3);
+                }
+                j = j + 4;
+                continue;
+            }
             let b: u8 = s.as_bytes()[j];
             proof {
                 quote_next(s.as_bytes(), j);
