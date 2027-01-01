@@ -68,6 +68,11 @@ mod num {
         48 <= c && c <= 57
     }
 
+    #[summary("`t` is `u` and the digit `d`")]
+    spec fn digit_more(t: &[u8], u: &[u8], d: u64) -> bool {
+        t.len() == u.len() + 1 && same(t, u, 0, u.len()) && t[u.len()] == 48 + d
+    }
+
     #[summary("The bytes of `s` from `a` to `n` are decimal digits")]
     spec fn digits(s: &[u8], a: usize, n: usize) -> bool {
         a <= n && n <= s.len() && (forall|k: usize| a <= k && k < n ==> digit(#[trigger] s[k]))
@@ -310,6 +315,19 @@ mod num {
         scan_hex(s, a)
     }
 
+    #[summary("Appends the digit `d`")]
+    #[effects(alloc)]
+    #[uses(same)]
+    fn push_digit(s: &mut String, d: u64) -> ()
+        requires d < 10,
+        ensures digit_more(s.as_bytes(), old(s).as_bytes(), d),
+    {
+        match char::from_u32(48 + d as u32) {
+            None => {},
+            Some(c) => s.push(c),
+        }
+    }
+
     #[summary("Appends `x` in decimal, `-` first when it is negative (Rust's `write!(s, \"{x}\")`). The magnitude of a negative `x` is written as `(0 - (x + 1)) + 1`: `-x` overflows at `i64::MIN`, `-(x + 1)` does not")]
     #[effects(alloc)]
     #[uses(dig, is_dec, same, width)]
@@ -331,14 +349,15 @@ mod num {
         ensures wrote(s.as_bytes(), old(s).as_bytes(), x), grew(s.as_bytes(), old(s).as_bytes()),
         decreases x,
     {
-        if x >= 10 {
-            push_u64(s, x / 10);
+        if x < 10 {
+            push_digit(s, x);
+            return;
         }
-        let d: u32 = (x % 10) as u32;
-        match char::from_u32(48 + d) {
-            None => {},
-            Some(c) => s.push(c),
+        if x >= 100 {
+            push_u64(s, x / 100);
         }
+        push_digit(s, x / 10 % 10);
+        push_digit(s, x % 10);
     }
 
     #[summary("Appends `x` in lowercase hexadecimal (Rust's `write!(s, \"{x:x}\")`)")]
