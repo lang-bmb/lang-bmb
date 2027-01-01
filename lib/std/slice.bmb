@@ -5,8 +5,26 @@ mod slice {
         n <= r.len() && (forall|b: usize| j < b && b < n ==> keys[x] < keys[#[trigger] r[b]])
     }
 
+    #[summary("The positions `r[a..b]` are below those of `v[k..n]`")]
+    spec fn ahead(r: &[usize], a: usize, b: usize, v: &[usize], k: usize, n: usize) -> bool {
+        forall|i: usize, j: usize| a <= i && i < b && k <= j && j < n ==> #[trigger] r[i] < #[trigger] v[j]
+    }
+
     spec fn ascending<T: Copy + Ord>(v: &[T]) -> bool {
         forall|i: usize, j: usize| i < j && j < v.len() ==> #[trigger] v[i] <= #[trigger] v[j]
+    }
+
+    #[summary("Puts the later part back from `b`, after place `n`")]
+    #[effects(pure)]
+    fn back<T: Ord>(keys: &[T], v: &mut [usize], b: &[usize], lo: usize, hi: usize, n: usize, lf: bool, l: usize, hf: bool, h: usize) -> ()
+        requires lo <= n, n < hi, hi <= v.len(), v[n] < keys.len(), within::<T>(keys, v, lo, n, lf, l, true, v[n]), rising(v, lo, n), within::<T>(keys, b, 0, hi - 1 - n, true, v[n], hf, h), rising(b, 0, hi - 1 - n),
+        ensures outer(v, old(v), lo, hi), v[n] == old(v)[n], within::<T>(keys, v, lo, n, lf, l, true, v[n]), rising(v, lo, n), within::<T>(keys, v, n + 1, hi, true, v[n], hf, h), rising(v, n + 1, hi),
+    {
+        for k in n + 1..hi
+            invariant outer(v, old(v), n + 1, hi), forall|q: usize| n < q && q < k ==> #[trigger] v[q] == b[q - 1 - n],
+        {
+            v[k] = b[k - 1 - n];
+        }
     }
 
     #[summary("Position `x` comes before position `y` in a stable sort by `keys`: a smaller key, or the same key and a smaller position")]
@@ -73,9 +91,35 @@ mod slice {
         forall|i: usize, j: usize| i < j && j < r.len() ==> #[trigger] r[i] != #[trigger] r[j]
     }
 
+    #[summary("The first `n` keys go down")]
+    spec fn falling<T: Ord>(keys: &[T], n: usize) -> bool {
+        forall|a: usize, b: usize| a < b && b < n ==> #[trigger] keys[b] < #[trigger] keys[a]
+    }
+
+    #[summary("Whether every key is below the one before it: a scan that ends at the first that is not")]
+    #[effects(pure)]
+    #[uses(falling)]
+    fn falls<T: Ord>(keys: &[T]) -> (r: bool)
+        ensures r ==> falling::<T>(keys, keys.len()),
+    {
+        for i in 1..keys.len()
+            invariant falling::<T>(keys, i),
+        {
+            if !(keys[i] < keys[i - 1]) {
+                return false;
+            }
+        }
+        true
+    }
+
     #[summary("Every position of `r` comes before those of `a` from `i` on")]
     spec fn first<T: Ord>(keys: &[T], r: &[usize], a: &[usize], i: usize) -> bool {
         forall|p: usize, q: usize| p < r.len() && i <= q && q < a.len() ==> before::<T>(keys, #[trigger] r[p], #[trigger] a[q])
+    }
+
+    #[summary("`r[a..b]` without the place `j` is in stable order, what is after `j` comes after `x`, and what is before it has smaller positions than `x`")]
+    spec fn gap<T: Ord>(keys: &[T], r: &[usize], a: usize, j: usize, b: usize, x: usize) -> bool {
+        (forall|i: usize, k: usize| a <= i && i < k && k < b && i != j && k != j ==> before::<T>(keys, #[trigger] r[i], #[trigger] r[k])) && (forall|i: usize| a <= i && i < j ==> #[trigger] r[i] < x) && (forall|i: usize| j < i && i < b ==> keys[x] < keys[#[trigger] r[i]])
     }
 
     #[summary("The positions `lo..hi` as they are, when their keys never go down")]
@@ -92,6 +136,28 @@ mod slice {
             out.push(i);
         }
         out
+    }
+
+    #[effects(pure)]
+    #[uses(before)]
+    fn insert<T: Ord>(keys: &[T], v: &mut [usize], lo: usize, hi: usize, lf: bool, l: usize, hf: bool, h: usize) -> ()
+        requires lo <= hi, within::<T>(keys, v, lo, hi, lf, l, hf, h), limits::<T>(keys, lf, l, hf, h), rising(v, lo, hi),
+        ensures outer(v, old(v), lo, hi), placed::<T>(keys, v, lo, hi), within::<T>(keys, v, lo, hi, lf, l, hf, h),
+    {
+        for k in lo..hi
+            invariant outer(v, old(v), lo, hi), placed::<T>(keys, v, lo, k), within::<T>(keys, v, lo, hi, lf, l, hf, h), rising(v, k, hi), ahead(v, lo, k, v, k, hi),
+        {
+            let x: usize = v[k];
+            let mut j: usize = k;
+            while j > lo && keys[x] < keys[v[j - 1]]
+                invariant lo <= j, j <= k, k < hi, x < keys.len(), lf ==> before::<T>(keys, l, x), hf ==> before::<T>(keys, x, h), outer(v, old(v), lo, hi), within::<T>(keys, v, lo, hi, lf, l, hf, h), rising(v, k + 1, hi), ahead(v, lo, k + 1, v, k + 1, hi), forall|q: usize| k < q && q < hi ==> x < #[trigger] v[q], gap::<T>(keys, v, lo, j, k + 1, x),
+                decreases j,
+            {
+                v[j] = v[j - 1];
+                j = j - 1;
+            }
+            v[j] = x;
+        }
     }
 
     #[summary("The positions `lo..hi` in stable order by `keys`, by insertion: each new position moves back past every position with a larger key")]
@@ -123,6 +189,11 @@ mod slice {
     #[summary("The keys of `lo..hi` never go down")]
     spec fn level<T: Ord>(keys: &[T], lo: usize, hi: usize) -> bool {
         forall|a: usize, b: usize| lo <= a && a < b && b < hi ==> #[trigger] keys[a] <= #[trigger] keys[b]
+    }
+
+    #[summary("The limits are positions of `keys`")]
+    spec fn limits<T: Ord>(keys: &[T], lf: bool, l: usize, hf: bool, h: usize) -> bool {
+        (lf ==> l < keys.len()) && (hf ==> h < keys.len())
     }
 
     #[summary("Merges two ordered lists of positions, every position of `a` below every one of `b`: a position of `b` goes first only when its key is smaller, so equal keys stay in order")]
@@ -176,6 +247,22 @@ mod slice {
         out
     }
 
+    #[summary("The one of the places `a`, `b`, `c` of `v` whose position is between the others' in stable order. Keys alone would do for the contract, but where many are equal they pick a place at an end")]
+    #[effects(pure)]
+    fn middle<T: Ord>(keys: &[T], v: &[usize], lo: usize, hi: usize, a: usize, b: usize, c: usize) -> (m: usize)
+        requires within::<T>(keys, v, lo, hi, false, 0, false, 0), lo <= a, a < hi, lo <= b, b < hi, lo <= c, c < hi,
+        ensures lo <= m, m < hi,
+    {
+        let ab: bool = precedes::<T>(keys, v[a], v[b]);
+        if ab == precedes::<T>(keys, v[b], v[c]) {
+            b
+        } else if ab == precedes::<T>(keys, v[a], v[c]) {
+            c
+        } else {
+            a
+        }
+    }
+
     spec fn order_of<T: Ord>(r: &[usize], keys: &[T]) -> bool {
         sorted_order::<T>(r, keys)
     }
@@ -195,9 +282,83 @@ mod slice {
         n <= r.len() && (forall|a: usize| a < n && a != j ==> #[trigger] r[a] < x)
     }
 
+    #[summary("`r` is `o` but for `a..b`")]
+    spec fn outer(r: &[usize], o: &[usize], a: usize, b: usize) -> bool {
+        r.len() == o.len() && (forall|i: usize| i < r.len() && (i < a || b <= i) ==> #[trigger] r[i] == o[i])
+    }
+
     #[summary("`x` is not in `v` before `a` nor from `b`")]
     spec fn outside<T: Copy + Ord>(v: &[T], x: T, a: usize, b: usize) -> bool {
         a <= b && b <= v.len() && (forall|k: usize| k < a ==> #[trigger] v[k] < x) && (forall|m: usize| b <= m && m < v.len() ==> x < #[trigger] v[m])
+    }
+
+    #[effects(pure)]
+    #[uses(before)]
+    fn part<T: Ord>(keys: &[T], v: &mut [usize], b: &mut [usize], lo: usize, hi: usize, m: usize, lf: bool, l: usize, hf: bool, h: usize) -> (c: usize)
+        requires lo <= m, m < hi, hi <= b.len(), within::<T>(keys, v, lo, hi, lf, l, hf, h), limits::<T>(keys, lf, l, hf, h), rising(v, lo, hi),
+        ensures lo <= c, c < hi, v[c] < keys.len(), outer(v, old(v), lo, hi), b.len() == old(b).len(), lf ==> before::<T>(keys, l, v[c]), hf ==> before::<T>(keys, v[c], h), within::<T>(keys, v, lo, c, lf, l, true, v[c]), within::<T>(keys, v, c + 1, hi, true, v[c], hf, h), rising(v, lo, c), rising(v, c + 1, hi),
+    {
+        let p: usize = v[m];
+        let mut n: usize = lo;
+        for k in lo..m
+            invariant lo <= n, n <= k, p == v[m], p < keys.len(), b.len() == old(b).len(), outer(v, old(v), lo, hi), within::<T>(keys, v, lo, n, lf, l, true, p), rising(v, lo, n), ahead(v, lo, n, v, k, hi), within::<T>(keys, b, 0, k - n, true, p, hf, h), rising(b, 0, k - n), ahead(b, 0, k - n, v, k, hi), within::<T>(keys, v, k, hi, lf, l, hf, h), rising(v, k, hi),
+        {
+            let x: usize = v[k];
+            let up: bool = keys[p] < keys[x];
+            v[n] = x;
+            b[k - n] = x;
+            n = n + (if up { 0 } else { 1 });
+        }
+        for k in m + 1..hi
+            invariant lo <= n, n < k, m < k, p < keys.len(), b.len() == old(b).len(), outer(v, old(v), lo, hi), lf ==> before::<T>(keys, l, p), hf ==> before::<T>(keys, p, h), forall|q: usize| k <= q && q < hi ==> p < #[trigger] v[q], within::<T>(keys, v, lo, n, lf, l, true, p), rising(v, lo, n), ahead(v, lo, n, v, k, hi), within::<T>(keys, b, 0, k - 1 - n, true, p, hf, h), rising(b, 0, k - 1 - n), ahead(b, 0, k - 1 - n, v, k, hi), within::<T>(keys, v, k, hi, lf, l, hf, h), rising(v, k, hi),
+        {
+            let x: usize = v[k];
+            let down: bool = keys[x] < keys[p];
+            v[n] = x;
+            b[k - 1 - n] = x;
+            n = n + (if down { 1 } else { 0 });
+        }
+        v[n] = p;
+        back::<T>(keys, v, b, lo, hi, n, lf, l, hf, h);
+        n
+    }
+
+    #[summary("A place near the middle of `v[lo..hi]` in stable order, by three or nine of them")]
+    #[effects(pure)]
+    fn pivot<T: Ord>(keys: &[T], v: &[usize], lo: usize, hi: usize) -> (m: usize)
+        requires within::<T>(keys, v, lo, hi, false, 0, false, 0), lo < hi,
+        ensures lo <= m, m < hi,
+    {
+        let n: usize = hi - lo;
+        if n < 128 {
+            middle::<T>(keys, v, lo, hi, lo, lo + n / 2, hi - 1)
+        } else {
+            let s: usize = n / 8;
+            let a: usize = middle::<T>(keys, v, lo, hi, lo, lo + s, lo + 2 * s);
+            let b: usize = middle::<T>(keys, v, lo, hi, lo + 3 * s, lo + 4 * s, lo + 5 * s);
+            let c: usize = middle::<T>(keys, v, lo, hi, lo + 6 * s, lo + 7 * s, hi - 1);
+            middle::<T>(keys, v, lo, hi, a, b, c)
+        }
+    }
+
+    #[summary("The positions `r[a..b]` are in stable order by `keys`")]
+    spec fn placed<T: Ord>(keys: &[T], r: &[usize], a: usize, b: usize) -> bool {
+        forall|i: usize, j: usize| a <= i && i < j && j < b ==> before::<T>(keys, #[trigger] r[i], #[trigger] r[j])
+    }
+
+    #[summary("Whether position `x` comes before `y` in stable order")]
+    #[effects(pure)]
+    #[uses(before)]
+    fn precedes<T: Ord>(keys: &[T], x: usize, y: usize) -> (r: bool)
+        requires x < keys.len(), y < keys.len(),
+        ensures r == before::<T>(keys, x, y),
+    {
+        keys[x] < keys[y] || !(keys[y] < keys[x]) && x < y
+    }
+
+    #[summary("The positions `r[a..b]` go up")]
+    spec fn rising(r: &[usize], a: usize, b: usize) -> bool {
+        forall|i: usize, j: usize| a <= i && i < j && j < b ==> #[trigger] r[i] < #[trigger] r[j]
     }
 
     #[summary("Rust's `binary_search` on a sorted slice: `Ok(i)` where `v[i] == x` (any of them when several are), `Err(i)` where inserting `x` keeps the order (everything before is below it, everything after above)")]
@@ -210,11 +371,28 @@ mod slice {
 
     #[summary("The positions of `keys` in the order of their keys, equal keys in the order of their positions: the order Rust's stable `sort_by_key` puts the items in (`v[r[0]], v[r[1]], ..` is the sorted `v`)")]
     #[effects(alloc)]
-    #[uses(before, below, ordered_but)]
+    #[uses(before, below, ordered_but, placed, within)]
     fn sort_indices<T: Ord>(keys: &[T]) -> (out: Vec<usize>)
         ensures sorted_order::<T>(out.as_slice(), keys),
     {
-        sort_range::<T>(keys, 0, keys.len())
+        let n: usize = keys.len();
+        if n > 16 && n < 1000000000000 && !climbs::<T>(keys, 0, n) {
+            if falls::<T>(keys) {
+                return turned::<T>(keys);
+            }
+            let mut v: Vec<usize> = Vec::with_capacity(n);
+            for i in 0..n
+                invariant n == keys.len(), v.len() == i, forall|k: usize| k < i ==> #[trigger] v[k] == k,
+            {
+                v.push(i);
+            }
+            let mut b: Vec<usize> = Vec::with_capacity(n);
+            b.resize(n, 0);
+            if split::<T>(keys, v.as_mut_slice(), b.as_mut_slice(), 0, n, false, 0, false, 0, 50) {
+                return v;
+            }
+        }
+        sort_range::<T>(keys, 0, n)
     }
 
     #[summary("The positions `lo..hi` in stable order by `keys`: as they are when the keys never go down, else each half, then merged")]
@@ -247,5 +425,51 @@ mod slice {
     #[summary("`r` lists the positions of `keys` in stable order: a permutation of `0..n`, since stable order holds no position twice (two equal ones would need `x < x`)")]
     spec fn sorted_order<T: Ord>(r: &[usize], keys: &[T]) -> bool {
         r.len() == keys.len() && below(r, keys.len()) && ordered_but::<T>(keys, r, r.len(), r.len())
+    }
+
+    #[summary("Sorts the rising positions `v[lo..hi]` by partition around a middle key, with `b` to put the later part in. Equal keys are told apart by position, so a part is never the whole. `false` after `left` partitions one within another: the parts came out uneven, and `v` is not sorted")]
+    #[effects(pure)]
+    #[uses(before)]
+    fn split<T: Ord>(keys: &[T], v: &mut [usize], b: &mut [usize], lo: usize, hi: usize, lf: bool, l: usize, hf: bool, h: usize, left: usize) -> (ok: bool)
+        requires lo <= hi, hi <= b.len(), within::<T>(keys, v, lo, hi, lf, l, hf, h), limits::<T>(keys, lf, l, hf, h), rising(v, lo, hi),
+        ensures outer(v, old(v), lo, hi), b.len() == old(b).len(), ok ==> placed::<T>(keys, v, lo, hi) && within::<T>(keys, v, lo, hi, lf, l, hf, h),
+        decreases left,
+    {
+        if hi - lo <= 16 {
+            insert::<T>(keys, v, lo, hi, lf, l, hf, h);
+            return true;
+        }
+        if left == 0 {
+            return false;
+        }
+        let m: usize = pivot::<T>(keys, v, lo, hi);
+        let c: usize = part::<T>(keys, v, b, lo, hi, m, lf, l, hf, h);
+        let p: usize = v[c];
+        if !split::<T>(keys, v, b, lo, c, lf, l, true, p, left - 1) {
+            return false;
+        }
+        split::<T>(keys, v, b, c + 1, hi, true, p, hf, h, left - 1)
+    }
+
+    #[summary("The positions from the last to the first, when the keys go down")]
+    #[effects(alloc)]
+    #[uses(before, below, falling, ordered_but)]
+    fn turned<T: Ord>(keys: &[T]) -> (r: Vec<usize>)
+        requires falling::<T>(keys, keys.len()), keys.len() < 1000000000000,
+        ensures sorted_order::<T>(r.as_slice(), keys),
+    {
+        let n: usize = keys.len();
+        let mut out: Vec<usize> = Vec::with_capacity(n);
+        for i in 0..n
+            invariant n == keys.len(), out.len() == i, forall|k: usize| k < i ==> #[trigger] out[k] == n - 1 - k,
+        {
+            out.push(n - 1 - i);
+        }
+        out
+    }
+
+    #[summary("`r[a..b]` are positions of `keys` that come after `l` (when `lf`) and before `h` (when `hf`) in stable order")]
+    spec fn within<T: Ord>(keys: &[T], r: &[usize], a: usize, b: usize, lf: bool, l: usize, hf: bool, h: usize) -> bool {
+        b <= r.len() && (forall|i: usize| a <= i && i < b ==> #[trigger] r[i] < keys.len() && (lf ==> before::<T>(keys, l, r[i])) && (hf ==> before::<T>(keys, r[i], h)))
     }
 }
