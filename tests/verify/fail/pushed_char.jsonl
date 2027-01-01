@@ -64,6 +64,7 @@
 {"def":"std::utf8::code","status":"verified","obligations":36,"failed":0,"rlimit":405108,"rlimit_max":23985}
 {"def":"std::utf8::from_utf8_lossy","status":"verified","obligations":17,"failed":0,"rlimit":88167,"rlimit_max":13048}
 {"def":"std::utf8::is_valid","status":"verified","obligations":4,"failed":0,"rlimit":14881,"rlimit_max":6672}
+{"def":"std::utf8::low128","status":"verified","obligations":12,"failed":0,"rlimit":26233,"rlimit_max":7733}
 {"def":"std::utf8::low32","status":"verified","obligations":12,"failed":0,"rlimit":65570,"rlimit_max":24184}
 {"def":"std::utf8::low_run","status":"verified","obligations":8,"failed":0,"rlimit":46207,"rlimit_max":11389}
 {"def":"std::utf8::mend","status":"verified","obligations":17,"failed":0,"rlimit":135931,"rlimit_max":21230}
@@ -75,5 +76,5 @@
 {"def":"std::utf8::parses","status":"verified","obligations":1,"failed":0,"rlimit":778,"rlimit_max":778}
 {"def":"std::utf8::parses_extend","status":"verified","obligations":4,"failed":0,"rlimit":31830,"rlimit_max":11195}
 {"def":"std::utf8::put_piece","status":"verified","obligations":5,"failed":0,"rlimit":529627,"rlimit_max":375975}
-{"def":"std::utf8::valid_up_to","status":"verified","obligations":16,"failed":0,"rlimit":126466,"rlimit_max":47070}
+{"def":"std::utf8::valid_up_to","status":"verified","obligations":29,"failed":0,"rlimit":180570,"rlimit_max":27196}
 {"def":"std::utf8::width","status":"verified","obligations":25,"failed":0,"rlimit":60999,"rlimit_max":29457}
