@@ -635,6 +635,10 @@
    "out": "d2035b90d5b51b00",
    "src": "3701b92524572108"
   },
+  "tests/check/err/result_methods.bmb": {
+   "out": "0a11bd9a9fdbb234",
+   "src": "e58b40978584f39e"
+  },
   "tests/check/err/result_symbols.bmb": {
    "out": "c31560a7f9f85c59",
    "src": "e1a2080ff84cd1be"
@@ -930,6 +934,10 @@
   "tests/run/int_consts.bmb": {
    "out": "f4effbfed1b179b6",
    "src": "172a9f3cfe70546d"
+  },
+  "tests/run/io_read.bmb": {
+   "out": "6b0f29ae490d309b",
+   "src": "80732750bfccfa16"
   },
   "tests/run/loop_exits.bmb": {
    "out": "959cbfd0a6372bf6",
