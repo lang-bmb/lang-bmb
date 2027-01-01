@@ -126,6 +126,28 @@ mod utf8 {
         i + n <= s.len() && (forall|k: usize| i <= k && k < i + n ==> #[trigger] s[k] < 128)
     }
 
+    #[summary("Whether the 128 bytes from `i` on are ASCII")]
+    #[effects(pure)]
+    fn low128(s: &[u8], i: usize) -> (r: bool)
+        requires i + 128 <= s.len(),
+        ensures r ==> low(s, i, 128),
+    {
+        let mut hi: u8 = 0;
+        let mut k: usize = 0;
+        while k < 128
+            invariant k <= 128, i + 128 <= s.len(), hi < 128 ==> low(s, i, k),
+            decreases 128 - k,
+        {
+            let b: u8 = s[i + k];
+            proof {
+                assert(hi | b < 128 ==> hi < 128 && b < 128) by (bit_vector);
+            }
+            hi = hi | b;
+            k = k + 1;
+        }
+        hi < 128
+    }
+
     #[summary("Whether the 32 bytes from `i` on are ASCII")]
     #[effects(pure)]
     fn low32(s: &[u8], i: usize) -> (r: bool)
@@ -387,7 +409,7 @@ mod utf8 {
         r && valid(s) || !r && !valid(s)
     }
 
-    #[summary("The length of the longest prefix of `s` that is well-formed UTF-8 (Rust: `Utf8Error::valid_up_to`, or `s.len()` when `str::from_utf8(s)` succeeds). 32 ASCII bytes at a time are looked for where a run of them may start, not again within one that was too short")]
+    #[summary("The length of the longest prefix of `s` that is well-formed UTF-8 (Rust: `Utf8Error::valid_up_to`, or `s.len()` when `str::from_utf8(s)` succeeds). 32 ASCII bytes are looked for where a run of them may start, not again within one that was too short, and then 128 at a time")]
     #[effects(pure)]
     #[uses(parses, seq_len)]
     fn valid_up_to(s: &[u8]) -> (r: usize)
@@ -399,11 +421,21 @@ mod utf8 {
             invariant valid_upto(s, i),
             decreases s.len() - i,
         {
-            if look && s[i] < 128 && s.len() - i >= 32 && low32(s, i) {
+            if look && s.len() - i >= 32 && s[i] < 128 && s[i + 1] < 128 && low32(s, i) {
                 proof {
                     low_run(s, i, 32);
                 }
+                let a: usize = i;
                 i = i + 32;
+                while s.len() - i >= 128 && low128(s, i)
+                    invariant a < i, valid_upto(s, i),
+                    decreases s.len() - i,
+                {
+                    proof {
+                        low_run(s, i, 128);
+                    }
+                    i = i + 128;
+                }
             } else {
                 let w: usize = width(s, i);
                 if w == 0 {

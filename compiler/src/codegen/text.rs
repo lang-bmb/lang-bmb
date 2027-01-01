@@ -66,8 +66,11 @@ room:
   %w0 = select i1 %big, i64 %need, i64 %d
   %over = icmp ugt i64 %w0, 9223372036854775807
   %w = select i1 %over, i64 9223372036854775807, i64 %w0
-  %small = icmp ult i64 %w, 8
-  %new = select i1 %small, i64 8, i64 %w
+  %small = icmp ult i64 %w, 24
+  %first = select i1 %small, i64 24, i64 %w
+  %up = add nuw i64 %first, 7
+  %even = and i64 %up, -16
+  %new = or i64 %even, 8
   %p = call ptr @realloc(ptr %buf0, i64 %new)
   %null = icmp eq ptr %p, null
   br i1 %null, label %fail, label %grown
