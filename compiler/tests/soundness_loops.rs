@@ -775,9 +775,16 @@ impl Func {
                     let _ = writeln!(t, "            put(a, {}, {});", idx_text(*i), e_text(e));
                 }
                 S::IfWrite(c, l, r, i, e) => {
+                    // Every other one on the right of `&&`, which means the
+                    // same: the write happens only where the left side holds.
+                    let (open, shut) = if t.len().is_multiple_of(2) {
+                        ("{", ";\n            }")
+                    } else {
+                        ("&& {", "; true } {}")
+                    };
                     let _ = writeln!(
                         t,
-                        "            if {} {} {} {{\n                a[{}] = {};\n            }}",
+                        "            if {} {} {} {open}\n                a[{}] = {}{shut}",
                         e_text(l),
                         cmp_text(*c),
                         e_text(r),

@@ -192,12 +192,20 @@ pub fn e_text(e: &E) -> String {
             }
         }
         E::Neg(a) => format!("(-{})", e_text(a)),
-        E::If(c, a, b) => format!(
-            "(if {} {{ {} }} else {{ {} }})",
-            c_text(c),
-            e_text(a),
-            e_text(b)
-        ),
+        E::If(c, a, b) => {
+            let (c, x, y) = (c_text(c), e_text(a), e_text(b));
+            // Where the `else` side cannot fault, every other one by a write
+            // on the right of `&&`, which means the same. The local's name
+            // is longer than those inside it, so it hides none.
+            let n = x.len() + c.len();
+            if matches!(**b, E::Lit(_) | E::Var(_)) && n % 2 == 0 {
+                format!(
+                    "({{ let mut z{n}: i64 = {y}; if {c} && {{ z{n} = {x}; true }} {{}} z{n} }})"
+                )
+            } else {
+                format!("(if {c} {{ {x} }} else {{ {y} }})")
+            }
+        }
     }
 }
 

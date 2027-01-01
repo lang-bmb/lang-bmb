@@ -1491,6 +1491,10 @@
    "out": "eede6ba31c012ff4",
    "src": "e0df67c75b0207cf"
   },
+  "tests/verify/fail/short_circuit.bmb": {
+   "out": "5807dd51f3f79729",
+   "src": "a9ab48e4518e89c0"
+  },
   "tests/verify/fail/slices.bmb": {
    "out": "7a95ef61dcfac0db",
    "src": "002f5adf8bc47b36"
@@ -1838,6 +1842,10 @@
   "tests/verify/pass/search.bmb": {
    "out": "715d937845eea786",
    "src": "3e71bbfc9b121618"
+  },
+  "tests/verify/pass/short_circuit.bmb": {
+   "out": "bb04a72e24153c14",
+   "src": "b6780aa84207d0f8"
   },
   "tests/verify/pass/slices.bmb": {
    "out": "7e11adf8e0708364",

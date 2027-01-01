@@ -5358,10 +5358,12 @@ impl<'p, 'q> Enc<'p, 'q> {
                     (format!("(not {lt})"), "or")
                 };
                 self.pc.push(guard.clone());
+                let was = self.vars.clone();
                 let rt = self.eval(r).s();
                 // A right side that returned: the path goes on where it did
-                // not run, and the value is the left one's.
+                // not run, and the value and the locals are the left one's.
                 if std::mem::replace(&mut self.dead, false) {
+                    self.vars = was;
                     self.pc.truncate(n);
                     self.pc.push(format!("(not {guard})"));
                     return Val::S(lt);
@@ -5370,6 +5372,14 @@ impl<'p, 'q> Enc<'p, 'q> {
                 // lemmas, element ranges) hold whenever it ran.
                 let facts: Vec<String> = self.pc[n + 1..].to_vec();
                 self.pc.truncate(n);
+                // What it changed is changed only then.
+                for k in self.in_binding_order(was.keys()) {
+                    let now = self.vars[&k].clone();
+                    if now != was[&k] {
+                        let v = self.merge(&guard, &now, &was[&k], &self.local_ty(&k));
+                        self.vars.insert(k, v);
+                    }
+                }
                 self.pc.extend(guarded(&guard, &facts));
                 Val::S(format!("({name} {lt} {rt})"))
             }

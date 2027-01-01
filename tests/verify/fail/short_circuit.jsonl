@@ -1,0 +1,14 @@
+{"code":"E0802","severity":"error","message":"postcondition `r == 5` may not hold in `short_circuit::assigned`; counterexample: a = false","file":"fail/short_circuit.bmb","line":5,"col":17,"end_line":5,"end_col":23}
+{"code":"E0802","severity":"error","message":"postcondition `r == 5` may not hold in `short_circuit::called`; counterexample: a = false","file":"fail/short_circuit.bmb","line":14,"col":17,"end_line":14,"end_col":23}
+{"code":"E0802","severity":"error","message":"postcondition `r == 5` may not hold in `short_circuit::in_loop`; counterexample: a = false","file":"fail/short_circuit.bmb","line":23,"col":17,"end_line":23,"end_col":23}
+{"code":"E0802","severity":"error","message":"postcondition `r == 5` may not hold in `short_circuit::left`; counterexample: a = false","file":"fail/short_circuit.bmb","line":49,"col":17,"end_line":49,"end_col":23}
+{"code":"E0802","severity":"error","message":"postcondition `r == 5` may not hold in `short_circuit::or_assigned`; counterexample: a = true","file":"fail/short_circuit.bmb","line":60,"col":17,"end_line":60,"end_col":23}
+{"code":"E0802","severity":"error","message":"postcondition `r == 0` may not hold in `short_circuit::popped`; counterexample: a = false","file":"fail/short_circuit.bmb","line":69,"col":17,"end_line":69,"end_col":23}
+{"def":"short_circuit::assigned","status":"failed","obligations":1,"failed":1,"rlimit":123,"rlimit_max":123}
+{"def":"short_circuit::called","status":"failed","obligations":1,"failed":1,"rlimit":328,"rlimit_max":328}
+{"def":"short_circuit::in_loop","status":"failed","obligations":3,"failed":1,"rlimit":1188,"rlimit_max":583}
+{"def":"short_circuit::is_some","status":"verified","obligations":0,"failed":0,"rlimit":0,"rlimit_max":0}
+{"def":"short_circuit::left","status":"failed","obligations":3,"failed":1,"rlimit":366,"rlimit_max":145}
+{"def":"short_circuit::or_assigned","status":"failed","obligations":1,"failed":1,"rlimit":121,"rlimit_max":121}
+{"def":"short_circuit::popped","status":"failed","obligations":1,"failed":1,"rlimit":160,"rlimit_max":160}
+{"def":"short_circuit::set","status":"verified","obligations":1,"failed":0,"rlimit":98,"rlimit_max":98}

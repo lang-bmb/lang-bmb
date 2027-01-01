@@ -629,6 +629,23 @@ mod encode_exec {
             result
         }
 
+        #[summary("The right side of `&&` or `||` has run under guard (the merge at the end of that arm of stage0 Enc::eval): each local that it changed has its value of before where it did not run")]
+        #[effects(alloc)]
+        fn changed_under(self: &mut Exec, guard: &str, was: &table::Table<encode_terms::Val>, pg: &encode_spec::Prog) -> () {
+            let names: Vec<String> = self.in_binding_order(was);
+            for i in 0..names.len()
+                invariant 0 <= i && i <= names.len(),
+            {
+                let x: encode_terms::Val = var_of(&self.vars, names[i].as_str());
+                let y: encode_terms::Val = var_of(was, names[i].as_str());
+                if !same_val(&x, &y, 100000) {
+                    let t: ast::TypeKind = self.enc.local_ty(names[i].as_str(), pg);
+                    let v: encode_terms::Val = self.merge(guard, &x, &y, &t, pg, 100000);
+                    self.vars.insert(names[i].as_str(), v);
+                }
+            }
+        }
+
         #[summary("The elements after a copy_within whose bounds are not constants (the quantified part of stage0 Enc::copy_within): fresh arrays for the elements was of type el, each stated equal to the old one shifted inside the destination range and to the old one elsewhere")]
         #[effects(alloc)]
         fn copy_shifted(self: &mut Exec, was: &encode_terms::Val, el: &ast::TypeKind, lo: &str, hi: &str, dest: &str, pg: &encode_spec::Prog) -> encode_terms::Val {
@@ -860,7 +877,7 @@ mod encode_exec {
             encode_terms::Val::A(elems, len)
         }
 
-        #[summary("A binary operation in code (the Binary arms of stage0 Enc::eval). `&&` and `||` short-circuit: the right operand runs only when it matters, what it learns holds whenever it ran, and one that returned leaves the left value on the path where it did not run. Text compares by bytes (text_cmp_code, ADR-0050 §2). f64 arithmetic is total (ADR-0061 §3). A bit operation has its shift obligation and, unless it is linear, a bit-vector term with its facts. `/` and `%` have a divisor obligation (E0804) and their lemmas; the arithmetic results must lie in the type (E0803)")]
+        #[summary("A binary operation in code (the Binary arms of stage0 Enc::eval). `&&` and `||` short-circuit: the right operand runs only when it matters, what it learns holds whenever it ran, a local that it changed is changed only then (changed_under), and one that returned leaves the left value and the locals of before on the path where it did not run. Text compares by bytes (text_cmp_code, ADR-0050 §2). f64 arithmetic is total (ADR-0061 §3). A bit operation has its shift obligation and, unless it is linear, a bit-vector term with its facts. `/` and `%` have a divisor obligation (E0804) and their lemmas; the arithmetic results must lie in the type (E0803)")]
         #[effects(alloc)]
         fn eval_binary(self: &mut Exec, e: &ast::Expr, op: ast::BinOp, l: &ast::Expr, r: &ast::Expr, pg: &encode_spec::Prog, f: usize) -> encode_terms::Val
             decreases f,
@@ -878,15 +895,18 @@ mod encode_exec {
                     types::cat3("(not ", lt.as_str(), ")")
                 };
                 self.enc.pc.push(guard.clone());
+                let was: table::Table<encode_terms::Val> = self.vars.clone();
                 let rt: String = encode_terms::scalar_of(&self.eval(r, pg, f - 1));
                 if self.dead {
                     self.dead = false;
+                    self.vars = was;
                     self.enc.pc.truncate(n);
                     self.enc.pc.push(types::cat3("(not ", guard.as_str(), ")"));
                     return encode_terms::Val::S(lt);
                 }
                 let facts: Vec<String> = tail(self.enc.pc.as_slice(), n.saturating_add(1));
                 self.enc.pc.truncate(n);
+                self.changed_under(guard.as_str(), &was, pg);
                 let lifted: Vec<String> = encode_terms::guarded(guard.as_str(), facts.as_slice());
                 extend(&mut self.enc.pc, lifted.as_slice());
                 if k == 11 {

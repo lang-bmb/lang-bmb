@@ -1,0 +1,84 @@
+#[summary("What the right side of `&&` and `||` changes is not changed where it did not run")]
+mod short_circuit {
+    #[effects(pure)]
+    fn assigned(a: bool) -> (r: u32)
+        ensures r == 5,
+    {
+        let mut x: u32 = 1;
+        if a && ({ x = 5; true }) {}
+        x
+    }
+
+    #[effects(pure)]
+    fn called(a: bool) -> (r: u32)
+        ensures r == 5,
+    {
+        let mut x: u32 = 1;
+        if a && set(&mut x) {}
+        x
+    }
+
+    #[effects(pure)]
+    fn in_loop(a: bool) -> (r: u32)
+        ensures r == 5,
+    {
+        let mut x: u32 = 1;
+        let mut n: u32 = 1;
+        while n > 0 && a && ({ x = 5; true })
+            decreases n,
+        {
+            n = n - 1;
+        }
+        if a {
+            5
+        } else {
+            x
+        }
+    }
+
+    #[effects(pure)]
+    fn is_some(x: Option<u32>) -> bool {
+        match x {
+            None => false,
+            Some(y) => true,
+        }
+    }
+
+    #[effects(pure)]
+    fn left(a: bool) -> (r: u32)
+        ensures r == 5,
+    {
+        let mut x: u32 = 1;
+        if a && ({ x = 5; if x == 5 { return 5; } true }) {
+            return 5;
+        }
+        x
+    }
+
+    #[effects(pure)]
+    fn or_assigned(a: bool) -> (r: u32)
+        ensures r == 5,
+    {
+        let mut x: u32 = 1;
+        if a || ({ x = 5; true }) {}
+        x
+    }
+
+    #[effects(alloc)]
+    fn popped(a: bool) -> (r: usize)
+        ensures r == 0,
+    {
+        let mut v: Vec<u32> = Vec::new();
+        v.push(1);
+        if a && is_some(v.pop()) {}
+        v.len()
+    }
+
+    #[effects(pure)]
+    fn set(x: &mut u32) -> (r: bool)
+        ensures *x == 5,
+    {
+        *x = 5;
+        true
+    }
+}
