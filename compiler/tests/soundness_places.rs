@@ -22,6 +22,7 @@ use common::scalar::field;
 
 /// What the functions of `PLACES` call.
 const HELPERS: &str = r#" struct P { l: u32, r: u32 }
+ struct H { v: Vec<u32>, n: u32 }
  #[effects(pure)]
  fn small(x: u32) -> (r: u32)
  requires x <= 2,
@@ -523,6 +524,85 @@ const STOPS: &[&str] = &[
     "{ x = 3; if a { return x; } x - 4 }",
     "(u32::MAX - x + 1)",
 ];
+
+/// What moves, takes out and puts back: `v` is a vector that the function
+/// holds, `{ x }` the value of the place.
+const OWNERS: &[&str] = &[
+    "{ v.push(x); x = x + 1; v.len() as u32 }",
+    "{ let o#: Vec<u32> = std::mem::replace(&mut v, Vec::new()); x = x + (o#.len() as u32); v.len() as u32 }",
+    "(match v.pop() { None => x, Some(y#) => { x = x + 2; y# } })",
+    "{ let o#: Vec<u32> = v; v = Vec::new(); v.push(7); (o#.len() as u32) + x }",
+    "{ if a { v = Vec::new(); } v.push(2); v[0] }",
+    "{ let h#: H = H { v: v, n: x }; x = h#.n + 1; v = h#.v; x }",
+    "{ let b#: Box<u32> = Box::new(x); x = *b# + 1; *b# }",
+    "{ let o#: Vec<u32> = v.clone(); v.push(5); o#.len() as u32 }",
+    "{ let o#: Option<Vec<u32>> = if a { Some(v) } else { None }; v = match o# { None => Vec::new(), Some(w#) => w# }; v.len() as u32 }",
+    "{ let o#: Vec<u32> = v; if a { v = o#; return x + 50; } v = o#; v.push(3); x }",
+];
+
+#[test]
+fn a_place_that_owns() {
+    let start = std::env::var("BMB_SOUND_SEED")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(1);
+    let mut rng = Rng(start.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    let places: Vec<(String, String)> = (0..120)
+        .map(|k| {
+            let body = nested(&mut rng, OWNERS).replace(
+                "let w: u32",
+                "let mut v: Vec<u32> = Vec::new(); v.push(4); let w: u32",
+            );
+            let body = format!(
+                "{body} + (v.len() as u32) * 1000 + (if v.len() > 0 {{ v[0] * 100 }} else {{ 0 }})"
+            );
+            (format!("f{k}"), body)
+        })
+        .collect();
+    for name in judge(&places) {
+        let (_, body) = places.iter().find(|(n, _)| *n == name).unwrap();
+        assert!(body.contains("loop"), "`{name}` is not proved: {body}");
+    }
+}
+
+/// What is moved away in a place and not put back is gone behind it, also
+/// when only one way through the function moves it.
+#[test]
+fn a_place_that_takes() {
+    let mut rng = Rng(0x9E37_79B9_7F4A_7C15 | 1);
+    let takers = [
+        "{ let o#: Vec<u32> = v; o#.len() as u32 }",
+        "{ if a { let o#: Vec<u32> = v; x = o#.len() as u32; } x }",
+        "{ let h#: H = H { v: v, n: x }; h#.n }",
+        "(match Some(v) { None => 0, Some(o#) => o#.len() as u32 })",
+    ];
+    let bodies: Vec<String> = (0..120)
+        .map(|_| {
+            let body = nested(&mut rng, &takers).replace(
+                "let w: u32",
+                "let mut v: Vec<u32> = Vec::new(); v.push(4); let w: u32",
+            );
+            format!("{body} + (v.len() as u32)")
+        })
+        .collect();
+    let functions: String = (bodies.iter().enumerate())
+        .map(|(k, body)| function(&format!("f{k}"), body, ""))
+        .collect();
+    let src = module(&functions);
+    let (_, out) = cli::run(&["check"], &[("p.bmb".to_string(), src.clone())]);
+    let refused: Vec<usize> = (out.lines())
+        .filter(|l| field(l, "code") == Some("E0413"))
+        .filter_map(|l| l.split("\"line\":").nth(1)?.split(',').next()?.parse().ok())
+        .collect();
+    for body in &bodies {
+        let at = 1 + src.lines().position(|l| l.contains(body.as_str())).unwrap();
+        // A way that moves and then returns does not come to the reading.
+        assert!(
+            refused.contains(&at) || body.contains("return"),
+            "the moved `v` is read: {body}"
+        );
+    }
+}
 
 /// A function is proved exactly when it stops for neither value of `a`: a
 /// proof says that the program does not stop, and the checks say when it does.
