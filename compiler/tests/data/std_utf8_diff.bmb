@@ -1,0 +1,25 @@
+#[summary("std::utf8 differential test: prints `valid_up_to` of each line of standard input, whose bytes may be anything (tests/stdlib.rs)")]
+mod diff {
+    #[effects(alloc, io, nondet)]
+    fn main() -> () {
+        let mut all: Vec<u8> = Vec::new();
+        match std::io::read_to_end(&mut all) {
+            Ok(k) => {},
+            Err(e) => { return; },
+        }
+        let mut from: usize = 0;
+        for i in 0..all.len()
+            invariant from <= i,
+        {
+            if all[i] == b'\n' {
+                show(&all[from..i]);
+                from = i + 1;
+            }
+        }
+    }
+
+    #[effects(io)]
+    fn show(line: &[u8]) -> () {
+        print_u64(std::utf8::valid_up_to(line) as u64);
+    }
+}

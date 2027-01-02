@@ -76,5 +76,8 @@
 {"def":"std::utf8::parses","status":"verified","obligations":1,"failed":0,"rlimit":778,"rlimit_max":778}
 {"def":"std::utf8::parses_extend","status":"verified","obligations":4,"failed":0,"rlimit":31830,"rlimit_max":11195}
 {"def":"std::utf8::put_piece","status":"verified","obligations":5,"failed":0,"rlimit":529627,"rlimit_max":375975}
-{"def":"std::utf8::valid_up_to","status":"verified","obligations":29,"failed":0,"rlimit":180570,"rlimit_max":27196}
+{"def":"std::utf8::threes","status":"verified","obligations":32,"failed":0,"rlimit":267484,"rlimit_max":22893}
+{"def":"std::utf8::threes_only","status":"verified","obligations":22,"failed":0,"rlimit":130759,"rlimit_max":15158}
+{"def":"std::utf8::twos","status":"verified","obligations":25,"failed":0,"rlimit":155190,"rlimit_max":16996}
+{"def":"std::utf8::valid_up_to","status":"verified","obligations":39,"failed":0,"rlimit":245354,"rlimit_max":32992}
 {"def":"std::utf8::width","status":"verified","obligations":25,"failed":0,"rlimit":60999,"rlimit_max":29457}

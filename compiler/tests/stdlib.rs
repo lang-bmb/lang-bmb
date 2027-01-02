@@ -1060,3 +1060,87 @@ fn std_sha256_instructions_agree() {
     }
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// `std::utf8::valid_up_to` against Rust's `Utf8Error::valid_up_to`, on
+/// runs of sequences of one length with ASCII between them (each length has
+/// a loop of its own), half of them with a byte changed or cut off.
+/// `BMB_SOUND_ITERS` sets the number (default 4000).
+#[test]
+fn std_utf8_agrees_with_rust() {
+    let n: usize = std::env::var("BMB_SOUND_ITERS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .map_or(4000, |k: usize| k * 1000);
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/std_utf8_diff.bmb");
+    let dir = cli::fresh_dir();
+    let exe = dir.join("diff");
+    let out = Command::new(common::bmb())
+        .arg("build")
+        .arg(&src)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let mut rng = common::scalar::Rng(0x1F83_D9AB_FB41_BD6B);
+    let mut input: Vec<u8> = Vec::new();
+    let mut cases: Vec<Vec<u8>> = Vec::new();
+    for _ in 0..n {
+        let mut text = String::new();
+        for _ in 0..rng.below(5) {
+            let (low, size) = [
+                (0x20, 0x5f),
+                (0x80, 0x780),
+                (0x800, 0xd000),
+                (0xac00, 0x2ba4),
+                (0xe000, 0x2000),
+                (0x1_0000, 0x10_0000),
+            ][rng.below(6)];
+            let spaced = rng.below(3);
+            for _ in 0..rng.below(40) {
+                text.extend(char::from_u32(low + rng.below(size) as u32));
+                if spaced > 0 && rng.below(4) < spaced {
+                    text.push(' ');
+                }
+            }
+        }
+        let mut v = text.into_bytes();
+        if !v.is_empty() {
+            let at = rng.below(v.len());
+            match rng.below(4) {
+                0 => v[at] = rng.below(256) as u8,
+                1 => v.truncate(at),
+                _ => {}
+            }
+        }
+        v.retain(|b| *b != b'\n');
+        input.extend(&v);
+        input.push(b'\n');
+        cases.push(v);
+    }
+    fs::write(dir.join("in"), &input).unwrap();
+    let run = Command::new(&exe)
+        .stdin(fs::File::open(dir.join("in")).unwrap())
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    let got = String::from_utf8(run.stdout).unwrap();
+    assert_eq!(got.lines().count(), n);
+    let mut bad = 0;
+    for (g, v) in got.lines().zip(&cases) {
+        let want = match std::str::from_utf8(v) {
+            Ok(_) => v.len(),
+            Err(e) => {
+                bad += 1;
+                e.valid_up_to()
+            }
+        };
+        assert_eq!(g, want.to_string(), "std::utf8 differs on {v:?}");
+    }
+    assert!(bad > n / 10, "only {bad} texts of {n} are ill-formed");
+    let _ = fs::remove_dir_all(&dir);
+}
