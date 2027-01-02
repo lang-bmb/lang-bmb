@@ -1854,41 +1854,47 @@ err:
     out
 }
 
-/// The stack of a program with recursion (ADR-0091 §5, slice (f)): its
-/// `main` runs on a thread with 256 MiB of stack (stage0's `STACK_BYTES`,
-/// for nesting 256 deep in the compiler's recursive passes), which `main`
-/// joins; the memory is only reserved until it is touched. Should the
-/// thread not start, `main` runs on the process's own stack.
+/// The stack of a program with recursion (ADR-0215): its `main` runs on
+/// 256 MiB of stack (`STACK_BYTES`, for nesting 256 deep in the compiler's
+/// recursive passes) as a second context of the one thread, as in a process
+/// with two threads `malloc` and `free` take a lock. The memory is only
+/// reserved until it is touched, and its lowest page is a guard. Without
+/// the memory `main` runs on the process's own stack. `uc_link`, `ss_sp`
+/// and `ss_size` are at 8, 16 and 32 in a `ucontext_t` of glibc.
 pub(super) fn big_stack(main: &str) -> String {
     format!(
-        "declare i32 @pthread_attr_init(ptr)
-declare i32 @pthread_attr_setstacksize(ptr, i64)
-declare i32 @pthread_create(ptr, ptr, ptr, ptr)
-declare i32 @pthread_join(i64, ptr)
-define internal ptr @bmb_main_thread(ptr %u) {{
-  call void {main}()
-  ret ptr null
-}}
+        "declare ptr @mmap(ptr, i64, i32, i32, i32, i64)
+declare i32 @mprotect(ptr, i64, i32)
+declare i32 @getcontext(ptr)
+declare void @makecontext(ptr, ptr, i32, ...)
+declare i32 @swapcontext(ptr, ptr)
 define internal void @bmb_big_stack() {{
 entry:
-  %attr = alloca [64 x i8]
-  call i32 @pthread_attr_init(ptr %attr)
-  call i32 @pthread_attr_setstacksize(ptr %attr, i64 {STACK_BYTES})
-  %t = alloca i64
-  %rc = call i32 @pthread_create(ptr %t, ptr %attr, ptr @bmb_main_thread, ptr null)
-  %fail = icmp ne i32 %rc, 0
-  br i1 %fail, label %direct, label %join
+  %back = alloca [8192 x i8], align 16
+  %ctx = alloca [8192 x i8], align 16
+  %m = call ptr @mmap(ptr null, i64 {STACK_BYTES}, i32 3, i32 147490, i32 -1, i64 0)
+  %mi = ptrtoint ptr %m to i64
+  %fail = icmp eq i64 %mi, -1
+  br i1 %fail, label %direct, label %big
 direct:
   call void {main}()
   ret void
-join:
-  %tv = load i64, ptr %t
-  call i32 @pthread_join(i64 %tv, ptr null)
+big:
+  call i32 @mprotect(ptr %m, i64 65536, i32 0)
+  call i32 @getcontext(ptr %ctx)
+  %link = getelementptr i8, ptr %ctx, i64 8
+  store ptr %back, ptr %link
+  %sp = getelementptr i8, ptr %ctx, i64 16
+  store ptr %m, ptr %sp
+  %size = getelementptr i8, ptr %ctx, i64 32
+  store i64 {STACK_BYTES}, ptr %size
+  call void (ptr, ptr, i32, ...) @makecontext(ptr %ctx, ptr {main}, i32 0)
+  call i32 @swapcontext(ptr %back, ptr %ctx)
   ret void
 }}
 "
     )
 }
 
-/// The stack of `big_stack`'s thread.
+/// The stack of `big_stack`.
 pub(super) const STACK_BYTES: u64 = 256 << 20;

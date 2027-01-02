@@ -3521,14 +3521,14 @@ mod codegen {
         String::from(w)
     }
 
-    #[summary("Stack of a program with recursion (stage0 sys::big_stack, ADR-0091 §5): runs main on a thread with a 256 MiB stack and waits. If the thread does not start, runs it on the process's stack")]
+    #[summary("Stack of a program with recursion (stage0 sys::big_stack, ADR-0215): runs main on 256 MiB of stack as a second context of the one thread. Without the memory it runs on the process's stack")]
     #[effects(alloc)]
     fn big_stack(main: &str) -> String {
-        let mut s: String = String::from("declare i32 @pthread_attr_init(ptr)\ndeclare i32 @pthread_attr_setstacksize(ptr, i64)\ndeclare i32 @pthread_create(ptr, ptr, ptr, ptr)\ndeclare i32 @pthread_join(i64, ptr)\ndefine internal ptr @bmb_main_thread(ptr %u) {\n  call void ");
+        let mut s: String = String::from("declare ptr @mmap(ptr, i64, i32, i32, i32, i64)\ndeclare i32 @mprotect(ptr, i64, i32)\ndeclare i32 @getcontext(ptr)\ndeclare void @makecontext(ptr, ptr, i32, ...)\ndeclare i32 @swapcontext(ptr, ptr)\ndefine internal void @bmb_big_stack() {\nentry:\n  %back = alloca [8192 x i8], align 16\n  %ctx = alloca [8192 x i8], align 16\n  %m = call ptr @mmap(ptr null, i64 268435456, i32 3, i32 147490, i32 -1, i64 0)\n  %mi = ptrtoint ptr %m to i64\n  %fail = icmp eq i64 %mi, -1\n  br i1 %fail, label %direct, label %big\ndirect:\n  call void ");
         s.push_str(main);
-        s.push_str("()\n  ret ptr null\n}\ndefine internal void @bmb_big_stack() {\nentry:\n  %attr = alloca [64 x i8]\n  call i32 @pthread_attr_init(ptr %attr)\n  call i32 @pthread_attr_setstacksize(ptr %attr, i64 268435456)\n  %t = alloca i64\n  %rc = call i32 @pthread_create(ptr %t, ptr %attr, ptr @bmb_main_thread, ptr null)\n  %fail = icmp ne i32 %rc, 0\n  br i1 %fail, label %direct, label %join\ndirect:\n  call void ");
+        s.push_str("()\n  ret void\nbig:\n  call i32 @mprotect(ptr %m, i64 65536, i32 0)\n  call i32 @getcontext(ptr %ctx)\n  %link = getelementptr i8, ptr %ctx, i64 8\n  store ptr %back, ptr %link\n  %sp = getelementptr i8, ptr %ctx, i64 16\n  store ptr %m, ptr %sp\n  %size = getelementptr i8, ptr %ctx, i64 32\n  store i64 268435456, ptr %size\n  call void (ptr, ptr, i32, ...) @makecontext(ptr %ctx, ptr ");
         s.push_str(main);
-        s.push_str("()\n  ret void\njoin:\n  %tv = load i64, ptr %t\n  call i32 @pthread_join(i64 %tv, ptr null)\n  ret void\n}\n");
+        s.push_str(", i32 0)\n  call i32 @swapcontext(ptr %back, ptr %ctx)\n  ret void\n}\n");
         s
     }
 

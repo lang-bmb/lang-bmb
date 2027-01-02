@@ -892,8 +892,8 @@ mod app {
 }
 "#;
 
-/// The stack (ADR-0091 §5, slice (f)): a program with recursion runs its
-/// `main` on a 256 MiB thread. A million nested calls (unoptimized, so no
+/// The stack (ADR-0215): a program with recursion runs its `main` on
+/// 256 MiB of stack, on the one thread of the process. A million nested calls (unoptimized, so no
 /// call becomes a jump) need more than the default 8 MiB; a program
 /// without recursion keeps the plain `main`.
 #[test]
@@ -918,7 +918,7 @@ fn recursion_runs_on_a_large_stack() {
     assert_eq!(o.status.code(), Some(0));
     assert_eq!(text(&o.stdout), "1000000\n");
     let flat = cli::emit(&one(EXIT), false).ir.unwrap();
-    assert!(!flat.contains("pthread"), "{flat}");
+    assert!(!flat.contains("swapcontext"), "{flat}");
 }
 
 /// Builds a tool of `tests/tools` (fully proved, no check left).
