@@ -91,7 +91,7 @@ python3 scripts/difftest.py build tests/port/cases.json target/port-build > /dev
 # The cases run as port_shards jobs, each a part balanced by the cases'
 # recorded seconds (tests/port/costs.json); every case is in exactly one
 # (scripts/test_difftest.py).
-port_shards=6
+port_shards=10
 port_jobs=()
 for i in $(seq 1 "$port_shards"); do
   port_jobs+=(--job "port difftest $i/$port_shards=python3 scripts/difftest.py run tests/port/cases.json --built target/port-build --shard $i/$port_shards")
@@ -101,7 +101,7 @@ done
 # was the longest job and passed the time limit on a slow machine. What only
 # all the parts tell together, a table of the checker that no edit changes,
 # is asked after the jobs.
-audit_shards=3
+audit_shards=5
 audit_jobs=()
 audit_parts=()
 rm -rf target/key-audit
@@ -113,7 +113,7 @@ done
 
 step "test, surface, port checks, port difftest 1..$port_shards, bootstrap fixed point, full fixed point, gate scripts, stage2 skips, gate power rules, solver stability rules, query equivalence, key audit 1..$audit_shards, touch audit, conformance suite, components and port ledger (concurrent)"
 python3 scripts/gate_jobs.py --cargo-json "$built" "${power_jobs[@]}" "${port_jobs[@]}" "${audit_jobs[@]}" \
-  --limit "full fixed point=3600" \
+  --limit "full fixed point=3600" --limit "test lint=3600" \
   --job "test doc=cargo test --doc --quiet" \
   --job "surface=python3 scripts/test_surface.py" \
   --job "port checks=python3 scripts/test_difftest.py && python3 scripts/test_port_proof.py > /dev/null && python3 scripts/test_trusted_steps.py 2> /dev/null && python3 scripts/std_units.py check > /dev/null && python3 scripts/codegen_text.py check > /dev/null && python3 scripts/builtins.py check > /dev/null && target/debug/bmb fmt --check selfhost/*.bmb && target/debug/bmb fmt --check lib/std/*.bmb" \
