@@ -16,6 +16,7 @@ The language surface carries its own version, apart from the compiler crate's.
 
 ### Standard library
 
+- `std::fs::read` and `read_to_string` ask for the file's size first and read it at once. They began with 24 bytes and doubled that, which took eight calls to the system for a file of 2 kB; a program that searches a tree of small files spent a third of its time in them.
 - `std::bytes::prefix` (`s` begins with `p`) is defined in one step, so a contract of another module can name it and the proof sees what it says without `#[uses]`. Five packages had each written the same predicate again.
 - `std::bytes::eq` and `std::bytes::starts_with` compare 32 bytes at a time. A program that checks what it wrote against what it read spent a third of its time in them, seven instructions a byte; now it is less than one.
 - `std::slice::sort_indices` is a merge sort. It inserted one position at a time, so its time grew with the square of the length: 100,000 random keys took 1.8 s and take 0.01 s. Keys already in order are found by one scan. The contract is the same.

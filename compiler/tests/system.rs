@@ -496,12 +496,20 @@ fn files_read_and_write_as_rust_does() {
     cli::build(&out.ir.unwrap(), &bexe).unwrap();
     std::fs::write(dir.join("text"), "héllo\nworld").unwrap();
     std::fs::write(dir.join("bytes"), b"ok\xff\xfe").unwrap();
+    for (name, n) in [("none", 0), ("spare", 256), ("long", 300_001)] {
+        std::fs::write(dir.join(name), "x".repeat(n)).unwrap();
+    }
     let d = |n: &str| dir.join(n).display().to_string();
     for (read, write) in [
         (d("text"), d("w1")),
         (d("bytes"), d("w2")),
         (d("missing"), d("nodir/w3")),
         (dir.display().to_string(), d("w4")),
+        (d("none"), d("w5")),
+        (d("spare"), d("w6")),
+        (d("long"), d("w7")),
+        // A file that has text but says that its size is 0.
+        ("/proc/version".to_string(), d("w8")),
     ] {
         let r = Command::new(&rexe).args([&read, &write]).output().unwrap();
         let b = Command::new(&bexe).args([&read, &write]).output().unwrap();

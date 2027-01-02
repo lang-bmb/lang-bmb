@@ -279,7 +279,9 @@ end:
 
 /// Files (ADR-0091 §2, slice (b)): `bmb_rt_fs_read` reads the file at the
 /// path into the `Vec<u8>` at `out`, `bmb_rt_fs_read_to_string` also checks
-/// UTF-8 (Rust's `fs::read_to_string`), `bmb_rt_fs_write` creates or truncates
+/// UTF-8 (Rust's `fs::read_to_string`). The space is asked for once, by the
+/// size that `lseek` gives (none for a pipe, and a bound for a directory,
+/// whose `read` then fails). `bmb_rt_fs_write` creates or truncates
 /// the file (mode 0o666 under the umask, as Rust's `File::create`) and
 /// writes every byte. Reads and writes retry on `EINTR` as Rust's do. A
 /// path is copied with a NUL at its end; a path that holds a NUL byte is
@@ -287,6 +289,7 @@ end:
 /// returns 0, or `-1 - code`. Needs the heap and `Vec` runtimes and
 /// `bmb_utf8_valid`.
 const FS: &str = "declare i32 @open(ptr, i32, ...)
+declare i64 @lseek(i32, i64, i32)
 declare i64 @write(i32, ptr, i64)
 declare i32 @close(i32)
 define internal i64 @bmb_fd_read_all(i32 %fd, ptr %h) {
@@ -345,6 +348,11 @@ oserr:
   ret i64 %e
 go:
   call void @free(ptr %c)
+  %end = call i64 @lseek(i32 %fd, i64 0, i32 2)
+  %home = call i64 @lseek(i32 %fd, i64 0, i32 0)
+  %want = add i64 %end, 256
+  %room = call i64 @llvm.umin.i64(i64 %want, i64 1073741824)
+  call void @bmb_vec_alloc(ptr %out, i64 %room, i64 1)
   %r = call i64 @bmb_fd_read_all(i32 %fd, ptr %out)
   call i32 @close(i32 %fd)
   %bad = icmp slt i64 %r, 0
