@@ -619,8 +619,8 @@
  ],
  "programs": {
   "lib/std": {
-   "out": "11e8c874fd52c580",
-   "src": "6a8ea05c98852c8a"
+   "out": "c9d4068c30da162e",
+   "src": "03dab99f04d59a81"
   },
   "tests/check/err/arith_methods.bmb": {
    "out": "0316b2e9f7cbdc81",
