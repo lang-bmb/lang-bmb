@@ -189,8 +189,8 @@ mod collections {
         }
     }
 
-    #[summary("A run of the keys: `keys[i]` is mapped to `vals[i]`")]
-    struct Part<K: Ord, V> { keys: Vec<K>, vals: Vec<V> }
+    #[summary("A run of the keys, one or more: the first is `head` and the others are `keys`, so the search among the parts reads no `keys`. Key `i` (`nth`) is mapped to `vals[i]`")]
+    struct Part<K: Ord, V> { head: K, keys: Vec<K>, vals: Vec<V> }
 
     #[summary("A place in the map")]
     struct Spot { part: usize, at: usize, hit: bool }
@@ -204,9 +204,9 @@ mod collections {
     {
         if ps.len() == 0 {
             first::<K, V>(ps, k, x);
-        } else if ps[c].keys.len() < limit(ps.len()) {
+        } else if ps[c].vals.len() < limit(ps.len()) {
             tuck::<K, V>(ps, c, i, k, x);
-        } else if i == ps[c].keys.len() {
+        } else if i == ps[c].vals.len() {
             append::<K, V>(ps, c, k, x);
         } else {
             put_in_half::<K, V>(ps, c, i, k, x);
@@ -220,7 +220,12 @@ mod collections {
 
     #[summary("The parts from `c` to `n` start at the end of the first `c` parts or later")]
     spec fn after<K: Ord, V>(p: &[Part<K, V>], c: usize, n: usize) -> bool {
-        forall|b: usize| c <= b && b < n ==> total::<K, V>(p, c) <= total::<K, V>(p, b) + 0 * #[trigger] p[b].keys.len()
+        forall|b: usize| c <= b && b < n ==> total::<K, V>(p, c) <= total::<K, V>(p, b) + 0 * #[trigger] p[b].vals.len()
+    }
+
+    #[summary("The same keys with the same values. Two parts that are equal are: their `keys` are equal as far as they go, which says nothing of `nth` by name")]
+    spec fn alike<K: Ord, V>(q: &Part<K, V>, r: &Part<K, V>) -> bool {
+        q.keys.len() == r.keys.len() && q.vals.len() == r.vals.len() && (forall|i: usize| i <= q.keys.len() ==> #[trigger] nth::<K, V>(q, i) == nth::<K, V>(r, i)) && (forall|j: usize| j < q.vals.len() ==> #[trigger] q.vals[j] == r.vals[j])
     }
 
     proof fn all_after<K: Ord, V>(p: &[Part<K, V>], c: usize, n: usize)
@@ -235,7 +240,7 @@ mod collections {
 
     #[summary("Every key of `q` has its value in `p`")]
     spec fn all_in<K: Ord, V>(p: &[Part<K, V>], q: &[Part<K, V>]) -> bool {
-        forall|c: usize, i: usize| c < q.len() && i < q[c].keys.len() && #[trigger] q[c].keys[i] == q[c].keys[i] ==> twin::<K, V>(p, q, c, i)
+        forall|c: usize, i: usize| c < q.len() && i < q[c].vals.len() && #[trigger] nth::<K, V>(&q[c], i) == nth::<K, V>(&q[c], i) ==> twin::<K, V>(p, q, c, i)
     }
 
     #[uses(total)]
@@ -262,15 +267,14 @@ mod collections {
 
     #[summary("A part of `k` alone after part `c`")]
     #[effects(alloc)]
+    #[uses(alike, nth)]
     fn append<K: Ord, V>(ps: &mut Vec<Part<K, V>>, c: usize, k: K, x: V) -> ()
-        requires parted::<K, V>(ps.as_slice()), ranked::<K, V>(ps.as_slice()), !has::<K, V>(ps.as_slice(), &k), seat::<K, V>(ps.as_slice(), &k, c), place::<K>(ps[c].keys.as_slice(), &k, ps[c].keys.len()),
+        requires parted::<K, V>(ps.as_slice()), ranked::<K, V>(ps.as_slice()), !has::<K, V>(ps.as_slice(), &k), seat::<K, V>(ps.as_slice(), &k, c), place::<K, V>(&ps[c], &k, ps[c].vals.len()),
         ensures parted::<K, V>(ps.as_slice()), ranked::<K, V>(ps.as_slice()), placed::<K, V>(None, ps.as_slice(), old(ps).as_slice(), &k, x), total::<K, V>(ps.as_slice(), ps.len()) == total::<K, V>(old(ps).as_slice(), old(ps).len()) + 1,
     {
-        let mut ks: Vec<K> = Vec::with_capacity(128);
         let mut vs: Vec<V> = Vec::with_capacity(128);
-        ks.push(k);
         vs.push(x);
-        shift_in::<Part<K, V>>(ps, c + 1, Part { keys: ks, vals: vs });
+        slot_in::<K, V>(ps, c + 1, Part { head: k, keys: Vec::with_capacity(128), vals: vs });
         assert(begun::<K, V>(ps.as_slice(), old(ps).as_slice(), c, &k, x));
         proof {
             begun_parted::<K, V>(ps.as_slice(), old(ps).as_slice(), c, &k, x);
@@ -283,42 +287,42 @@ mod collections {
 
     #[summary("`k` is mapped to `v`")]
     spec fn at<K: Ord, V>(p: &[Part<K, V>], k: &K, v: V) -> bool {
-        exists|c: usize, i: usize| c < p.len() && i < p[c].keys.len() && #[trigger] p[c].keys[i] == *k && p[c].vals[i] == v
+        exists|c: usize, i: usize| c < p.len() && i < p[c].vals.len() && #[trigger] nth::<K, V>(&p[c], i) == *k && p[c].vals[i] == v
     }
 
     #[summary("`r` is the keys of the parts from `c` on, last first")]
     spec fn back_from<K: Ord, V>(r: &[K], p: &[Part<K, V>], c: usize) -> bool {
-        r.len() == total::<K, V>(p, p.len()) - total::<K, V>(p, c) && (forall|b: usize, j: usize| c <= b && b < p.len() && j < p[b].keys.len() ==> r[total::<K, V>(p, p.len()) - 1 - total::<K, V>(p, b) - j] == #[trigger] p[b].keys[j])
+        r.len() == total::<K, V>(p, p.len()) - total::<K, V>(p, c) && (forall|b: usize, j: usize| c <= b && b < p.len() && j < p[b].vals.len() ==> r[total::<K, V>(p, p.len()) - 1 - total::<K, V>(p, b) - j] == #[trigger] nth::<K, V>(&p[b], j))
     }
 
     #[summary("`v` is `w` with a part of `k` alone, mapped to `x`, after part `c`")]
     spec fn begun<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, k: &K, x: V) -> bool {
-        c < w.len() && shifted::<Part<K, V>>(v, w, c + 1) && v[c + 1].keys.len() == 1 && v[c + 1].keys[0] == *k && v[c + 1].vals.len() == 1 && v[c + 1].vals[0] == x
+        c < w.len() && slot::<K, V>(v, w, c + 1) && v[c + 1].keys.len() == 0 && v[c + 1].vals.len() == 1 && nth::<K, V>(&v[c + 1], 0) == *k && v[c + 1].vals.len() == 1 && v[c + 1].vals[0] == x
     }
 
-    #[uses(full, shifted, twin)]
+    #[uses(alike, full, shifted, slot, twin)]
     proof fn begun_kept<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, k: &K, x: V)
         requires begun::<K, V>(v, w, c, k, x), parted::<K, V>(w),
         ensures kept::<K, V>(v, w, k),
     {
-        assert(lands::<Part<K, V>>(v, w, c + 1));
+        assert(slot_lands::<K, V>(v, w, c + 1));
     }
 
-    #[uses(full, shifted, twin)]
+    #[uses(alike, full, shifted, slot, twin)]
     proof fn begun_old<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, k: &K, x: V)
         requires begun::<K, V>(v, w, c, k, x), parted::<K, V>(w),
         ensures kept::<K, V>(w, v, k), at::<K, V>(v, k, x),
     {}
 
-    #[uses(full, shifted, strictly)]
+    #[uses(alike, full, shifted, slot, strictly)]
     proof fn begun_parted<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, k: &K, x: V)
         requires begun::<K, V>(v, w, c, k, x), parted::<K, V>(w),
         ensures parted::<K, V>(v),
     {}
 
-    #[uses(shifted)]
+    #[uses(alike, full, shifted, slot)]
     proof fn begun_ranked<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, k: &K, x: V)
-        requires begun::<K, V>(v, w, c, k, x), ranked::<K, V>(w), seat::<K, V>(w, k, c), place::<K>(w[c].keys.as_slice(), k, w[c].keys.len()),
+        requires begun::<K, V>(v, w, c, k, x), ranked::<K, V>(w), parted::<K, V>(w), seat::<K, V>(w, k, c), place::<K, V>(&w[c], k, w[c].vals.len()),
         ensures ranked::<K, V>(v),
     {}
 
@@ -331,17 +335,30 @@ mod collections {
     }
 
     #[effects(pure)]
-    #[uses(at, full, kept, same_rest, twin)]
     fn change<K: Ord, V>(ps: &mut Vec<Part<K, V>>, c: usize, i: usize, x: V) -> (r: V)
-        requires c < ps.len(), i < ps[c].keys.len(), parted::<K, V>(ps.as_slice()), ranked::<K, V>(ps.as_slice()),
-        ensures parted::<K, V>(ps.as_slice()), ranked::<K, V>(ps.as_slice()), placed::<K, V>(Some(r), ps.as_slice(), old(ps).as_slice(), &old(ps)[c].keys[i], x), ps.len() == old(ps).len(), total::<K, V>(ps.as_slice(), ps.len()) == total::<K, V>(old(ps).as_slice(), ps.len()),
+        requires c < ps.len(), i < ps[c].vals.len(), parted::<K, V>(ps.as_slice()), ranked::<K, V>(ps.as_slice()),
+        ensures parted::<K, V>(ps.as_slice()), ranked::<K, V>(ps.as_slice()), placed::<K, V>(Some(r), ps.as_slice(), old(ps).as_slice(), &nth::<K, V>(&old(ps)[c], i), x), ps.len() == old(ps).len(), total::<K, V>(ps.as_slice(), ps.len()) == total::<K, V>(old(ps).as_slice(), ps.len()),
     {
-        let y: V = std::mem::replace(&mut ps[c].vals[i], x);
+        let y: V = revalue::<K, V>(ps, c, i, x);
         proof {
-            total_same::<K, V>(ps.as_slice(), old(ps).as_slice(), ps.len());
+            revalued_parted::<K, V>(ps.as_slice(), old(ps).as_slice(), c, i, x);
+            revalued_ranked::<K, V>(ps.as_slice(), old(ps).as_slice(), c, i, x);
+            revalued_placed::<K, V>(ps.as_slice(), old(ps).as_slice(), c, i, x, y);
+            revalued_total::<K, V>(ps.as_slice(), old(ps).as_slice(), c, i, x);
         }
         y
     }
+
+    #[summary("Where each key of `v` comes from")]
+    spec fn comes<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize) -> bool {
+        v.len() == w.len() + 1 && c < w.len() && (forall|a: usize, i: usize| a < v.len() && i < v[a].vals.len() ==> #[trigger] nth::<K, V>(&v[a], i) == nth::<K, V>(&w[if a <= c { a } else { a - 1 }], if a == c + 1 { w[c].vals.len() / 2 + i } else { i }) && v[a].vals[i] == w[if a <= c { a } else { a - 1 }].vals[if a == c + 1 { w[c].vals.len() / 2 + i } else { i }] && (if a == c + 1 { w[c].vals.len() / 2 + i } else { i }) < w[if a <= c { a } else { a - 1 }].vals.len())
+    }
+
+    #[uses(comes, twin)]
+    proof fn comes_in<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize)
+        requires comes::<K, V>(v, w, c),
+        ensures all_in::<K, V>(w, v),
+    {}
 
     #[summary("The number of keys, or the largest `usize` if there are more")]
     #[effects(pure)]
@@ -353,7 +370,7 @@ mod collections {
         for i in 0..p.len()
             invariant counted::<K, V>(n, p, i),
         {
-            let m: usize = p[i].keys.len();
+            let m: usize = p[i].vals.len();
             n = if n <= 18446744073709551615 - m {
                 n + m
             } else {
@@ -398,21 +415,46 @@ mod collections {
     }
 
     #[effects(alloc)]
-    #[uses(at, full, has, kept, strictly, twin)]
+    #[uses(at, full, has, kept, nth, strictly, twin)]
     fn first<K: Ord, V>(ps: &mut Vec<Part<K, V>>, k: K, x: V) -> ()
         requires ps.len() == 0,
         ensures parted::<K, V>(ps.as_slice()), ranked::<K, V>(ps.as_slice()), placed::<K, V>(None, ps.as_slice(), old(ps).as_slice(), &k, x), total::<K, V>(ps.as_slice(), ps.len()) == 1,
     {
-        let mut ks: Vec<K> = Vec::with_capacity(128);
         let mut vs: Vec<V> = Vec::with_capacity(128);
-        ks.push(k);
         vs.push(x);
-        ps.push(Part { keys: ks, vals: vs });
+        ps.push(Part { head: k, keys: Vec::with_capacity(128), vals: vs });
     }
 
-    #[summary("Where each item of `w` is")]
-    spec fn found<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize) -> bool {
-        forall|a: usize, i: usize| a < w.len() && i < w[a].keys.len() ==> #[trigger] w[a].keys[i] == v[if a < c || a == c && i < w[c].keys.len() / 2 { a } else { a + 1 }].keys[if a == c && w[c].keys.len() / 2 <= i { i - w[c].keys.len() / 2 } else { i }] && w[a].vals[i] == v[if a < c || a == c && i < w[c].keys.len() / 2 { a } else { a + 1 }].vals[if a == c && w[c].keys.len() / 2 <= i { i - w[c].keys.len() / 2 } else { i }]
+    #[summary("Where each item of `w` is, when `c` was cut at `h`")]
+    spec fn found<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, h: usize) -> bool {
+        found_before::<K, V>(v, w, c, h) && found_low::<K, V>(v, w, c, h) && found_high::<K, V>(v, w, c, h) && found_after::<K, V>(v, w, c, h)
+    }
+
+    spec fn found_after<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, h: usize) -> bool {
+        forall|a: usize, i: usize| a < w.len() && i < w[a].vals.len() && c < a ==> #[trigger] nth::<K, V>(&w[a], i) == nth::<K, V>(&v[a + 1], i) && w[a].vals[i] == v[a + 1].vals[i] && a + 1 < v.len() && i < v[a + 1].vals.len()
+    }
+
+    spec fn found_before<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, h: usize) -> bool {
+        forall|a: usize, i: usize| a < w.len() && i < w[a].vals.len() && a < c ==> #[trigger] nth::<K, V>(&w[a], i) == nth::<K, V>(&v[a], i) && w[a].vals[i] == v[a].vals[i] && a < v.len() && i < v[a].vals.len()
+    }
+
+    spec fn found_high<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, h: usize) -> bool {
+        forall|a: usize, i: usize| a < w.len() && i < w[a].vals.len() && a == c && h <= i ==> #[trigger] nth::<K, V>(&w[a], i) == nth::<K, V>(&v[c + 1], i - h) && w[a].vals[i] == v[c + 1].vals[i - h] && c + 1 < v.len() && i - h < v[c + 1].vals.len()
+    }
+
+    #[uses(found, twins_after, twins_before, twins_high, twins_low)]
+    proof fn found_in<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, h: usize)
+        requires found::<K, V>(v, w, c, h),
+        ensures all_in::<K, V>(v, w),
+    {
+        twins_from_before::<K, V>(v, w, c, h);
+        twins_from_low::<K, V>(v, w, c, h);
+        twins_from_high::<K, V>(v, w, c, h);
+        twins_from_after::<K, V>(v, w, c, h);
+    }
+
+    spec fn found_low<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, h: usize) -> bool {
+        forall|a: usize, i: usize| a < w.len() && i < w[a].vals.len() && a == c && i < h ==> #[trigger] nth::<K, V>(&w[a], i) == nth::<K, V>(&v[c], i) && w[a].vals[i] == v[c].vals[i] && c < v.len() && i < v[c].vals.len()
     }
 
     spec fn front<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>]) -> bool {
@@ -420,12 +462,18 @@ mod collections {
     }
 
     spec fn full<K: Ord, V>(q: &Part<K, V>) -> bool {
-        strictly::<K>(q.keys.as_slice()) && q.keys.len() == q.vals.len() && 0 < q.keys.len()
+        strictly::<K, V>(q) && q.keys.len() + 1 == q.vals.len()
     }
+
+    #[uses(alike, full, strictly)]
+    proof fn full_alike<K: Ord, V>(q: &Part<K, V>, r: &Part<K, V>)
+        requires alike::<K, V>(q, r), full::<K, V>(r),
+        ensures full::<K, V>(q),
+    {}
 
     #[summary("Where `k`, which the map has not, goes")]
     spec fn goes<K: Ord, V>(p: &[Part<K, V>], k: &K, c: usize, i: usize) -> bool {
-        seat::<K, V>(p, k, c) && place::<K>(p[c].keys.as_slice(), k, i)
+        seat::<K, V>(p, k, c) && place::<K, V>(&p[c], k, i)
     }
 
     spec fn gone<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], k: &K) -> bool {
@@ -441,15 +489,16 @@ mod collections {
 
     #[summary("Cuts part `c` in two: the part where `k` goes, which has room")]
     #[effects(alloc)]
-    #[uses(same_rest, shifted)]
+    #[uses(alike, cut, parted_at, same_rest, shifted, slot, split_at, split_part_is)]
     fn halve<K: Ord, V>(ps: &mut Vec<Part<K, V>>, c: usize, k: &K, i: usize) -> (r: usize)
-        requires parted::<K, V>(ps.as_slice()), ranked::<K, V>(ps.as_slice()), ps[c].keys.len() >= 2, !has::<K, V>(ps.as_slice(), k), seat::<K, V>(ps.as_slice(), k, c), place::<K>(ps[c].keys.as_slice(), k, i),
+        requires parted::<K, V>(ps.as_slice()), ranked::<K, V>(ps.as_slice()), ps[c].vals.len() >= 2, !has::<K, V>(ps.as_slice(), k), seat::<K, V>(ps.as_slice(), k, c), place::<K, V>(&ps[c], k, i),
         ensures parted::<K, V>(ps.as_slice()), ranked::<K, V>(ps.as_slice()), all_in::<K, V>(ps.as_slice(), old(ps).as_slice()), all_in::<K, V>(old(ps).as_slice(), ps.as_slice()), total::<K, V>(ps.as_slice(), ps.len()) == total::<K, V>(old(ps).as_slice(), old(ps).len()), seat::<K, V>(ps.as_slice(), k, r),
     {
-        let h: usize = ps[c].keys.len() / 2;
-        let ku: Vec<K> = upper::<K>(&mut ps[c].keys, h);
-        let vu: Vec<V> = upper::<V>(&mut ps[c].vals, h);
-        shift_in::<Part<K, V>>(ps, c + 1, Part { keys: ku, vals: vu });
+        let h: usize = ps[c].vals.len() / 2;
+        match split_part::<K, V>(ps, c, h) {
+            None => {},
+            Some(q) => slot_in::<K, V>(ps, c + 1, q),
+        }
         assert(halves::<K, V>(ps.as_slice(), old(ps).as_slice(), c));
         proof {
             halves_parted::<K, V>(ps.as_slice(), old(ps).as_slice(), c);
@@ -468,43 +517,50 @@ mod collections {
 
     #[summary("`v` is `w` with part `c` cut in two in the middle")]
     spec fn halves<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize) -> bool {
-        c < w.len() && v.len() == w.len() + 1 && w[c].keys.len() >= 2 && w[c].vals.len() == w[c].keys.len() && (forall|a: usize| a < c ==> #[trigger] v[a] == w[a]) && (forall|b: usize| c + 1 < b && b < v.len() ==> #[trigger] v[b] == w[b - 1]) && cut::<K>(v[c].keys.as_slice(), v[c + 1].keys.as_slice(), w[c].keys.as_slice(), w[c].keys.len() / 2) && cut::<V>(v[c].vals.as_slice(), v[c + 1].vals.as_slice(), w[c].vals.as_slice(), w[c].keys.len() / 2)
+        c < w.len() && v.len() == w.len() + 1 && w[c].vals.len() >= 2 && (forall|a: usize| a < c ==> alike::<K, V>(&#[trigger] v[a], &w[a])) && (forall|b: usize| c + 1 < b && b < v.len() ==> alike::<K, V>(&#[trigger] v[b], &w[b - 1])) && parted_at::<K, V>(&v[c], &v[c + 1], &w[c], w[c].vals.len() / 2)
     }
 
-    #[uses(at, cut, full, twin)]
+    #[uses(alike, cut, full, parted_at)]
     proof fn halves_from<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize)
         requires halves::<K, V>(v, w, c), parted::<K, V>(w),
         ensures all_in::<K, V>(w, v),
-    {}
+    {
+        assert(comes::<K, V>(v, w, c));
+        comes_in::<K, V>(v, w, c);
+    }
 
-    #[uses(at, cut, full, twin)]
+    #[uses(alike, cut, found_after, found_before, found_high, found_low, full, parted_at)]
     proof fn halves_into<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize)
         requires halves::<K, V>(v, w, c), parted::<K, V>(w),
         ensures all_in::<K, V>(v, w),
     {
-        assert(found::<K, V>(v, w, c));
+        assert(found_before::<K, V>(v, w, c, w[c].vals.len() / 2));
+        assert(found_low::<K, V>(v, w, c, w[c].vals.len() / 2));
+        assert(found_high::<K, V>(v, w, c, w[c].vals.len() / 2));
+        assert(found_after::<K, V>(v, w, c, w[c].vals.len() / 2));
+        found_in::<K, V>(v, w, c, w[c].vals.len() / 2);
     }
 
-    #[uses(cut, full, strictly)]
+    #[uses(alike, cut, full, parted_at, strictly)]
     proof fn halves_parted<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize)
         requires halves::<K, V>(v, w, c), parted::<K, V>(w),
         ensures parted::<K, V>(v),
     {}
 
-    #[uses(cut, strictly)]
+    #[uses(alike, cut, full, parted_at, strictly)]
     proof fn halves_ranked<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize)
-        requires halves::<K, V>(v, w, c), full::<K, V>(&w[c]), ranked::<K, V>(w),
+        requires halves::<K, V>(v, w, c), parted::<K, V>(w), ranked::<K, V>(w),
         ensures ranked::<K, V>(v),
     {}
 
     #[summary("Where `k`, which goes at `i` in part `c`, goes after the cut")]
-    #[uses(cut, full)]
+    #[uses(alike, cut, full, parted_at)]
     proof fn halves_seat<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, k: &K, i: usize)
-        requires halves::<K, V>(v, w, c), parted::<K, V>(w), !has::<K, V>(w, k), seat::<K, V>(w, k, c), place::<K>(w[c].keys.as_slice(), k, i),
-        ensures seat::<K, V>(v, k, if i <= w[c].keys.len() / 2 { c } else { c + 1 }),
+        requires halves::<K, V>(v, w, c), parted::<K, V>(w), !has::<K, V>(w, k), seat::<K, V>(w, k, c), place::<K, V>(&w[c], k, i),
+        ensures seat::<K, V>(v, k, if i <= w[c].vals.len() / 2 { c } else { c + 1 }),
     {}
 
-    #[uses(cut)]
+    #[uses(alike, cut, parted_at)]
     proof fn halves_total<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, n: usize)
         requires halves::<K, V>(v, w, c), c < n, n <= w.len(),
         ensures total::<K, V>(v, n + 1) == total::<K, V>(w, n),
@@ -518,7 +574,7 @@ mod collections {
     }
 
     spec fn has<K: Ord, V>(p: &[Part<K, V>], k: &K) -> bool {
-        exists|c: usize, i: usize| c < p.len() && i < p[c].keys.len() && #[trigger] p[c].keys[i] == *k
+        exists|c: usize, i: usize| c < p.len() && i < p[c].vals.len() && #[trigger] nth::<K, V>(&p[c], i) == *k
     }
 
     #[summary("`m` has the key `k`")]
@@ -535,19 +591,38 @@ mod collections {
         p <= w.len() && v[p] == *x && shifted::<T>(v, w, p)
     }
 
+    #[summary("Key `i` of the part is `k`")]
+    #[effects(pure)]
+    #[uses(full, nth)]
+    fn is_nth<K: Ord, V>(q: &Part<K, V>, i: usize, k: &K) -> (r: bool)
+        requires full::<K, V>(q),
+        ensures r == (i < q.vals.len() && nth::<K, V>(q, i) == *k),
+    {
+        if i == 0 {
+            q.head == *k
+        } else {
+            i - 1 < q.keys.len() && q.keys[i - 1] == *k
+        }
+    }
+
     #[summary("Every key of `q` but `k` has its value in `p`")]
     spec fn kept<K: Ord, V>(p: &[Part<K, V>], q: &[Part<K, V>], k: &K) -> bool {
-        forall|c: usize, i: usize| c < q.len() && i < q[c].keys.len() && #[trigger] q[c].keys[i] != *k ==> twin::<K, V>(p, q, c, i)
+        forall|c: usize, i: usize| c < q.len() && i < q[c].vals.len() && #[trigger] nth::<K, V>(&q[c], i) != *k ==> twin::<K, V>(p, q, c, i)
+    }
+
+    #[summary("Every key of part `c` of `q` but key `i` has its value in `p`")]
+    spec fn kept_but<K: Ord, V>(p: &[Part<K, V>], q: &[Part<K, V>], c: usize, i: usize) -> bool {
+        forall|j: usize| j < q[c].vals.len() && j != i ==> #[trigger] twin::<K, V>(p, q, c, j)
     }
 
     #[summary("Every key of part `c` of `q` has its value in `p`")]
     spec fn kept_here<K: Ord, V>(p: &[Part<K, V>], q: &[Part<K, V>], c: usize) -> bool {
-        forall|j: usize| j < q[c].keys.len() && #[trigger] q[c].keys[j] == q[c].keys[j] ==> twin::<K, V>(p, q, c, j)
+        forall|j: usize| j < q[c].vals.len() ==> #[trigger] twin::<K, V>(p, q, c, j)
     }
 
     #[summary("What is left when key `i` of part `c` has gone")]
     proof fn key_gone<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K)
-        requires ranked::<K, V>(w), parted::<K, V>(w), c < w.len(), shrunk::<K, V>(v, w, c, i), w[c].keys.len() > 1, w[c].keys[i] == *k,
+        requires ranked::<K, V>(w), parted::<K, V>(w), c < w.len(), shrunk::<K, V>(v, w, c, i), w[c].vals.len() > 1, nth::<K, V>(&w[c], i) == *k,
         ensures parted::<K, V>(v), ranked::<K, V>(v), gone::<K, V>(v, w, k),
     {
         key_gone_parted::<K, V>(v, w, c, i, k);
@@ -557,47 +632,78 @@ mod collections {
         key_gone_old::<K, V>(v, w, c, i, k);
     }
 
-    #[uses(full, removed_at, same_rest, twin)]
-    proof fn key_gone_kept<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K)
-        requires parted::<K, V>(w), c < w.len(), shrunk::<K, V>(v, w, c, i), w[c].keys.len() > 1, w[c].keys[i] == *k,
-        ensures kept::<K, V>(v, w, k),
+    #[uses(full, kept_but, key_stays, removed_at, same_rest, slipped_out, twin)]
+    proof fn key_gone_here<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize)
+        requires c < w.len(), shrunk::<K, V>(v, w, c, i),
+        ensures kept_but::<K, V>(v, w, c, i),
     {
-        assert(stays::<K>(v[c].keys.as_slice(), w[c].keys.as_slice(), i));
+        key_stayed::<K, V>(&v[c], &w[c], i);
         assert(stays::<V>(v[c].vals.as_slice(), w[c].vals.as_slice(), i));
     }
 
-    #[uses(full, removed_at, same_rest, strictly)]
+    #[uses(alike, full, kept, kept_but, removed_at, rest_lands, same_rest, slipped_out, twin)]
+    proof fn key_gone_kept<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K)
+        requires parted::<K, V>(w), c < w.len(), shrunk::<K, V>(v, w, c, i), w[c].vals.len() > 1, nth::<K, V>(&w[c], i) == *k,
+        ensures kept::<K, V>(v, w, k),
+    {
+        assert(rest_lands::<K, V>(v, w, c));
+        key_gone_here::<K, V>(v, w, c, i);
+    }
+
+    #[uses(alike, full, removed_at, same_rest, slipped_out, strictly)]
     proof fn key_gone_lost<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K)
-        requires ranked::<K, V>(w), parted::<K, V>(w), c < w.len(), shrunk::<K, V>(v, w, c, i), w[c].keys.len() > 1, w[c].keys[i] == *k,
+        requires ranked::<K, V>(w), parted::<K, V>(w), c < w.len(), shrunk::<K, V>(v, w, c, i), w[c].vals.len() > 1, nth::<K, V>(&w[c], i) == *k,
         ensures !has::<K, V>(v, k),
     {}
 
-    #[uses(full, removed_at, same_rest, twin)]
+    #[uses(alike, full, removed_at, same_rest, slipped_out, twin)]
     proof fn key_gone_old<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K)
-        requires parted::<K, V>(w), c < w.len(), shrunk::<K, V>(v, w, c, i), w[c].keys.len() > 1, w[c].keys[i] == *k,
+        requires parted::<K, V>(w), c < w.len(), shrunk::<K, V>(v, w, c, i), w[c].vals.len() > 1, nth::<K, V>(&w[c], i) == *k,
         ensures kept::<K, V>(w, v, k),
     {}
 
-    #[uses(full, removed_at, same_rest, strictly)]
+    #[uses(alike, full, removed_at, same_rest, slipped_out, strictly)]
     proof fn key_gone_parted<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K)
-        requires parted::<K, V>(w), c < w.len(), shrunk::<K, V>(v, w, c, i), w[c].keys.len() > 1, w[c].keys[i] == *k,
+        requires parted::<K, V>(w), c < w.len(), shrunk::<K, V>(v, w, c, i), w[c].vals.len() > 1, nth::<K, V>(&w[c], i) == *k,
         ensures parted::<K, V>(v),
     {}
 
-    #[uses(removed_at, same_rest)]
+    #[uses(alike, full, removed_at, same_rest, slipped_out)]
     proof fn key_gone_ranked<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K)
-        requires ranked::<K, V>(w), parted::<K, V>(w), c < w.len(), shrunk::<K, V>(v, w, c, i), w[c].keys.len() > 1, w[c].keys[i] == *k,
+        requires ranked::<K, V>(w), parted::<K, V>(w), c < w.len(), shrunk::<K, V>(v, w, c, i), w[c].vals.len() > 1, nth::<K, V>(&w[c], i) == *k,
         ensures ranked::<K, V>(v),
     {}
 
+    #[uses(inserted_at, key_lands, shifted, slipped)]
+    proof fn key_landed<K: Ord, V>(v: &Part<K, V>, w: &Part<K, V>, p: usize, k: &K, x: V)
+        requires slipped::<K, V>(v, w, p, k, x),
+        ensures key_lands::<K, V>(v, w, p),
+    {}
+
+    #[summary("Where each key of `w` is in `v`")]
+    spec fn key_lands<K: Ord, V>(v: &Part<K, V>, w: &Part<K, V>, p: usize) -> bool {
+        (forall|i: usize| i < p && i < w.vals.len() ==> #[trigger] nth::<K, V>(w, i) == nth::<K, V>(v, i)) && (forall|j: usize| p <= j && j < w.vals.len() ==> #[trigger] nth::<K, V>(w, j) == nth::<K, V>(v, j + 1))
+    }
+
+    #[uses(full, key_stays, removed_at, slipped_out)]
+    proof fn key_stayed<K: Ord, V>(v: &Part<K, V>, w: &Part<K, V>, p: usize)
+        requires slipped_out::<K, V>(v, w, p),
+        ensures key_stays::<K, V>(v, w, p),
+    {}
+
+    spec fn key_stays<K: Ord, V>(v: &Part<K, V>, w: &Part<K, V>, p: usize) -> bool {
+        forall|i: usize| i < w.vals.len() && i != p ==> #[trigger] nth::<K, V>(w, i) == nth::<K, V>(v, if i < p { i } else { i - 1 })
+    }
+
     #[summary("`r` is the keys in order")]
     spec fn keys_of<K: Ord, V>(r: &[K], p: &[Part<K, V>]) -> bool {
-        r.len() == total::<K, V>(p, p.len()) && (forall|c: usize, j: usize| c < p.len() && j < p[c].keys.len() ==> r[total::<K, V>(p, c) + j] == #[trigger] p[c].keys[j])
+        r.len() == total::<K, V>(p, p.len()) && (forall|c: usize, j: usize| c < p.len() && j < p[c].vals.len() ==> r[total::<K, V>(p, c) + j] == #[trigger] nth::<K, V>(&p[c], j))
     }
 
     #[effects(alloc)]
-    #[uses(total)]
+    #[uses(alike, full, nth, strictly, total)]
     fn keys_out<K: Ord, V>(given: Vec<Part<K, V>>) -> (r: Vec<K>)
+        requires parted::<K, V>(given.as_slice()),
         ensures keys_of::<K, V>(r.as_slice(), given.as_slice()),
     {
         let n: usize = given.len();
@@ -613,7 +719,7 @@ mod collections {
             let c: usize = ps.len() - 1;
             match ps.pop() {
                 None => { break; },
-                Some(q) => { let was: Vec<K> = ks; ks = pour::<K>(was, q.keys); proof { step::<K, V>(given.as_slice(), c); poured_back::<K, V>(ks.as_slice(), was.as_slice(), given.as_slice(), c); } },
+                Some(q) => { let was: Vec<K> = ks; proof { assert(alike::<K, V>(&q, &given[c])); full_alike::<K, V>(&q, &given[c]); } ks = pour_keys::<K, V>(was, q); proof { poured_alike::<K, V>(ks.as_slice(), was.as_slice(), &q, &given[c]); step::<K, V>(given.as_slice(), c); poured_back::<K, V>(ks.as_slice(), was.as_slice(), given.as_slice(), c); } },
             }
         }
         let out: Vec<K> = turn::<K>(ks);
@@ -636,11 +742,26 @@ mod collections {
 
     #[summary("Every part before `n` ends within the first `n` parts")]
     spec fn late<K: Ord, V>(p: &[Part<K, V>], n: usize) -> bool {
-        forall|b: usize| b < n ==> total::<K, V>(p, b) + #[trigger] p[b].keys.len() <= total::<K, V>(p, n)
+        forall|b: usize| b < n ==> total::<K, V>(p, b) + #[trigger] p[b].vals.len() <= total::<K, V>(p, n)
     }
 
     spec fn lens<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], n: usize) -> bool {
-        forall|b: usize| b < n ==> #[trigger] v[b].keys.len() == w[b].keys.len()
+        forall|b: usize| b < n ==> #[trigger] v[b].vals.len() == w[b].vals.len()
+    }
+
+    #[summary("`v` is `w` without its part `p`")]
+    spec fn less<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], p: usize) -> bool {
+        p < w.len() && v.len() + 1 == w.len() && (forall|i: usize| i < p ==> alike::<K, V>(&#[trigger] v[i], &w[i])) && (forall|m: usize| p <= m && m < v.len() ==> alike::<K, V>(&#[trigger] v[m], &w[m + 1]))
+    }
+
+    #[uses(alike, nth, removed_at)]
+    proof fn less_of<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], p: usize)
+        requires removed_at::<Part<K, V>>(v, w, p),
+        ensures less::<K, V>(v, w, p),
+    {}
+
+    spec fn less_stays<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], p: usize) -> bool {
+        (forall|i: usize| i < p ==> alike::<K, V>(&#[trigger] w[i], &v[i])) && (forall|j: usize| p < j && j < w.len() ==> alike::<K, V>(&#[trigger] w[j], &v[j - 1]))
     }
 
     #[summary("How many keys a part takes: more when there are many parts, since a new part moves the ones after it")]
@@ -650,24 +771,30 @@ mod collections {
     {
         if parts < 1024 {
             128
+        } else if parts < 16384 {
+            256
         } else {
             512
         }
     }
 
     #[effects(pure)]
-    fn locate<K: Ord>(v: &[K], k: &K) -> (p: usize)
-        requires strictly::<K>(v),
-        ensures place::<K>(v, k, p),
+    #[uses(full, nth, strictly)]
+    fn locate<K: Ord, V>(q: &Part<K, V>, k: &K) -> (p: usize)
+        requires full::<K, V>(q),
+        ensures place::<K, V>(q, k, p),
     {
+        if *k <= q.head {
+            return 0;
+        }
         let mut lo: usize = 0;
-        let mut n: usize = v.len();
+        let mut n: usize = q.keys.len();
         while n > 0
-            invariant lo + n <= v.len(), forall|a: usize| a < lo ==> #[trigger] v[a] < *k, forall|b: usize| lo + n <= b && b < v.len() ==> *k <= #[trigger] v[b],
+            invariant lo + n <= q.keys.len(), lo == 0 || q.keys[lo - 1] < *k, lo + n == q.keys.len() || *k <= q.keys[lo + n],
             decreases n,
         {
             let half: usize = n / 2;
-            let on: bool = v[lo + half] < *k;
+            let on: bool = q.keys[lo + half] < *k;
             lo = if on {
                 lo + half + 1
             } else {
@@ -679,7 +806,19 @@ mod collections {
                 half
             };
         }
-        lo
+        proof {
+            located::<K, V>(q, k, lo);
+        }
+        lo + 1
+    }
+
+    #[uses(full, nth, strictly)]
+    proof fn located<K: Ord, V>(q: &Part<K, V>, k: &K, lo: usize)
+        requires full::<K, V>(q), lo <= q.keys.len(), q.head < *k, lo == 0 || q.keys[lo - 1] < *k, lo == q.keys.len() || *k <= q.keys[lo],
+        ensures place::<K, V>(q, k, lo + 1),
+    {
+        assert(lo == 0 || nth::<K, V>(q, lo) == q.keys[lo - 1]);
+        assert(lo == q.keys.len() || nth::<K, V>(q, lo + 1) == q.keys[lo]);
     }
 
     #[summary("The map has at most one key more")]
@@ -706,6 +845,15 @@ mod collections {
         at::<K, V>(m.parts.as_slice(), k, v)
     }
 
+    #[summary("Key `i` of a part")]
+    spec fn nth<K: Ord, V>(q: &Part<K, V>, i: usize) -> K {
+        if i == 0 {
+            q.head
+        } else {
+            q.keys[i - 1]
+        }
+    }
+
     #[summary("A key has one value (what a caller needs to speak of every place of the map)")]
     #[uses(at, full, parted, ranked, strictly, twin)]
     proof fn one_value<K: Ord, V>(m: &BTreeMap<K, V>, k: &K, x: V)
@@ -715,36 +863,42 @@ mod collections {
 
     #[summary("Every place of `k` has the value `x`")]
     spec fn only<K: Ord, V>(p: &[Part<K, V>], k: &K, x: V) -> bool {
-        forall|c: usize, i: usize| c < p.len() && i < p[c].keys.len() && #[trigger] p[c].keys[i] == *k ==> p[c].vals[i] == x
+        forall|c: usize, i: usize| c < p.len() && i < p[c].vals.len() && #[trigger] nth::<K, V>(&p[c], i) == *k ==> p[c].vals[i] == x
     }
 
-    #[uses(at, full, twin)]
+    spec fn others<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize) -> bool {
+        v.len() == w.len() && (forall|b: usize| b < v.len() && b != c ==> #[trigger] v[b] == w[b])
+    }
+
+    #[uses(alike, at, full, twin)]
     proof fn part_gone_kept<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, k: &K)
-        requires parted::<K, V>(w), removed_at::<Part<K, V>>(v, w, c), w[c].keys.len() == 1, w[c].keys[0] == *k,
+        requires parted::<K, V>(w), less::<K, V>(v, w, c), w[c].vals.len() == 1, nth::<K, V>(&w[c], 0) == *k,
         ensures kept::<K, V>(v, w, k),
     {
-        assert(stays::<Part<K, V>>(v, w, c));
+        assert(less_stays::<K, V>(v, w, c));
     }
 
+    #[uses(alike, full)]
     proof fn part_gone_lost<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, k: &K)
-        requires ranked::<K, V>(w), removed_at::<Part<K, V>>(v, w, c), w[c].keys.len() == 1, w[c].keys[0] == *k,
+        requires ranked::<K, V>(w), parted::<K, V>(w), less::<K, V>(v, w, c), w[c].vals.len() == 1, nth::<K, V>(&w[c], 0) == *k,
         ensures !has::<K, V>(v, k),
     {}
 
-    #[uses(at, full, twin)]
+    #[uses(alike, at, full, twin)]
     proof fn part_gone_old<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, k: &K)
-        requires parted::<K, V>(w), removed_at::<Part<K, V>>(v, w, c),
+        requires parted::<K, V>(w), less::<K, V>(v, w, c),
         ensures kept::<K, V>(w, v, k),
     {}
 
-    #[uses(full, strictly)]
+    #[uses(alike, full, strictly)]
     proof fn part_gone_parted<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize)
-        requires parted::<K, V>(w), removed_at::<Part<K, V>>(v, w, c),
+        requires parted::<K, V>(w), less::<K, V>(v, w, c),
         ensures parted::<K, V>(v),
     {}
 
+    #[uses(alike, full)]
     proof fn part_gone_ranked<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize)
-        requires ranked::<K, V>(w), removed_at::<Part<K, V>>(v, w, c),
+        requires ranked::<K, V>(w), parted::<K, V>(w), less::<K, V>(v, w, c),
         ensures ranked::<K, V>(v),
     {}
 
@@ -757,11 +911,11 @@ mod collections {
         let mut lo: usize = 0;
         let mut n: usize = p.len();
         while n > 1
-            invariant n >= 1, lo + n <= p.len(), lo == 0 || p[lo].keys[0] <= *k, lo + n == p.len() || *k < p[lo + n].keys[0],
+            invariant n >= 1, lo + n <= p.len(), lo == 0 || nth::<K, V>(&p[lo], 0) <= *k, lo + n == p.len() || *k < nth::<K, V>(&p[lo + n], 0),
             decreases n,
         {
             let half: usize = n / 2;
-            let on: bool = p[lo + half].keys[0] <= *k;
+            let on: bool = p[lo + half].head <= *k;
             lo = if on {
                 lo + half
             } else {
@@ -780,8 +934,13 @@ mod collections {
         forall|c: usize| c < p.len() ==> full::<K, V>(&#[trigger] p[c])
     }
 
-    spec fn place<K: Ord>(v: &[K], k: &K, p: usize) -> bool {
-        p <= v.len() && (forall|a: usize| a < p ==> #[trigger] v[a] < *k) && (forall|b: usize| p <= b && b < v.len() ==> *k <= #[trigger] v[b])
+    #[summary("`v` is the first `h` keys of `w` and `u` the rest")]
+    spec fn parted_at<K: Ord, V>(v: &Part<K, V>, u: &Part<K, V>, w: &Part<K, V>, h: usize) -> bool {
+        v.keys.len() + 1 == v.vals.len() && u.keys.len() + 1 == u.vals.len() && cut::<V>(v.vals.as_slice(), u.vals.as_slice(), w.vals.as_slice(), h) && (forall|i: usize| i < h ==> #[trigger] nth::<K, V>(v, i) == nth::<K, V>(w, i)) && (forall|j: usize| j < u.vals.len() ==> #[trigger] nth::<K, V>(u, j) == nth::<K, V>(w, h + j))
+    }
+
+    spec fn place<K: Ord, V>(q: &Part<K, V>, k: &K, p: usize) -> bool {
+        p <= q.vals.len() && (forall|a: usize| a < p ==> #[trigger] nth::<K, V>(q, a) < *k) && (forall|b: usize| p <= b && b < q.vals.len() ==> *k <= #[trigger] nth::<K, V>(q, b))
     }
 
     spec fn placed<K: Ord, V>(r: Option<V>, p: &[Part<K, V>], q: &[Part<K, V>], k: &K, x: V) -> bool {
@@ -808,29 +967,51 @@ mod collections {
         v
     }
 
+    #[effects(alloc)]
+    #[uses(full, nth)]
+    fn pour_keys<K: Ord, V>(first: Vec<K>, q: Part<K, V>) -> (r: Vec<K>)
+        requires full::<K, V>(&q),
+        ensures poured_keys::<K, V>(r.as_slice(), first.as_slice(), &q),
+    {
+        let mut v: Vec<K> = pour::<K>(first, q.keys);
+        v.push(q.head);
+        v
+    }
+
     #[summary("`v` is `w` with `u`, last first, after it")]
     spec fn poured<T>(v: &[T], w: &[T], u: &[T]) -> bool {
         v.len() == w.len() + u.len() && (forall|i: usize| i < w.len() ==> #[trigger] v[i] == w[i]) && (forall|j: usize| j < u.len() ==> v[v.len() - 1 - j] == #[trigger] u[j])
     }
 
+    #[uses(alike, poured_keys)]
+    proof fn poured_alike<K: Ord, V>(v: &[K], w: &[K], q: &Part<K, V>, r: &Part<K, V>)
+        requires poured_keys::<K, V>(v, w, q), alike::<K, V>(q, r), full::<K, V>(r),
+        ensures poured_keys::<K, V>(v, w, r),
+    {}
+
     proof fn poured_back<K: Ord, V>(r: &[K], s: &[K], p: &[Part<K, V>], c: usize)
-        requires c < p.len(), back_from::<K, V>(s, p, c + 1), poured::<K>(r, s, p[c].keys.as_slice()), late::<K, V>(p, p.len()), steps::<K, V>(p, c),
+        requires c < p.len(), back_from::<K, V>(s, p, c + 1), poured_keys::<K, V>(r, s, &p[c]), late::<K, V>(p, p.len()), steps::<K, V>(p, c),
         ensures back_from::<K, V>(r, p, c),
     {
         total_low::<K, V>(p, c);
         all_after::<K, V>(p, c + 1, p.len());
     }
 
+    spec fn poured_keys<K: Ord, V>(v: &[K], w: &[K], q: &Part<K, V>) -> bool {
+        v.len() == w.len() + q.vals.len() && (forall|i: usize| i < w.len() ==> #[trigger] v[i] == w[i]) && (forall|j: usize| j < q.vals.len() ==> v[v.len() - 1 - j] == #[trigger] nth::<K, V>(q, j))
+    }
+
     #[summary("Takes `k`, key `i` of part `c`, out, and the part with its last key")]
     #[effects(pure)]
-    #[uses(full)]
+    #[uses(full, removed_at, shrunk, slipped_out)]
     fn pull<K: Ord, V>(ps: &mut Vec<Part<K, V>>, c: usize, i: usize, k: &K) -> (r: Option<V>)
-        requires parted::<K, V>(ps.as_slice()), ranked::<K, V>(ps.as_slice()), c < ps.len(), i < ps[c].keys.len(), ps[c].keys[i] == *k,
+        requires parted::<K, V>(ps.as_slice()), ranked::<K, V>(ps.as_slice()), c < ps.len(), i < ps[c].vals.len(), nth::<K, V>(&ps[c], i) == *k,
         ensures parted::<K, V>(ps.as_slice()), ranked::<K, V>(ps.as_slice()), taken::<K, V>(r, ps.as_slice(), old(ps).as_slice(), k), r != None, total::<K, V>(ps.as_slice(), ps.len()) + 1 == total::<K, V>(old(ps).as_slice(), old(ps).len()),
     {
-        if ps[c].keys.len() == 1 {
+        if ps[c].vals.len() == 1 {
             let out: Option<Part<K, V>> = shift_out::<Part<K, V>>(ps, c);
             proof {
+                less_of::<K, V>(ps.as_slice(), old(ps).as_slice(), c);
                 stood::<K, V>(old(ps).as_slice(), c, i, k);
                 part_gone_parted::<K, V>(ps.as_slice(), old(ps).as_slice(), c);
                 part_gone_ranked::<K, V>(ps.as_slice(), old(ps).as_slice(), c);
@@ -844,11 +1025,11 @@ mod collections {
                 Some(q) => { let mut vs: Vec<V> = q.vals; vs.pop() },
             }
         } else {
-            let lost: Option<K> = shift_out::<K>(&mut ps[c].keys, i);
-            let y: Option<V> = shift_out::<V>(&mut ps[c].vals, i);
+            let y: Option<V> = slip_out_at::<K, V>(ps, c, i);
             proof {
                 stood::<K, V>(old(ps).as_slice(), c, i, k);
                 key_gone::<K, V>(ps.as_slice(), old(ps).as_slice(), c, i, k);
+                rest_back::<K, V>(ps.as_slice(), old(ps).as_slice(), c);
                 total_grown::<K, V>(old(ps).as_slice(), ps.as_slice(), c, ps.len(), 1);
             }
             y
@@ -864,19 +1045,19 @@ mod collections {
     #[effects(alloc)]
     #[uses(full, kept, twin)]
     fn put_in_half<K: Ord, V>(ps: &mut Vec<Part<K, V>>, c: usize, i: usize, k: K, x: V) -> ()
-        requires parted::<K, V>(ps.as_slice()), ranked::<K, V>(ps.as_slice()), !has::<K, V>(ps.as_slice(), &k), seat::<K, V>(ps.as_slice(), &k, c), place::<K>(ps[c].keys.as_slice(), &k, i), ps[c].keys.len() >= 2,
+        requires parted::<K, V>(ps.as_slice()), ranked::<K, V>(ps.as_slice()), !has::<K, V>(ps.as_slice(), &k), seat::<K, V>(ps.as_slice(), &k, c), place::<K, V>(&ps[c], &k, i), ps[c].vals.len() >= 2,
         ensures parted::<K, V>(ps.as_slice()), ranked::<K, V>(ps.as_slice()), placed::<K, V>(None, ps.as_slice(), old(ps).as_slice(), &k, x), total::<K, V>(ps.as_slice(), ps.len()) == total::<K, V>(old(ps).as_slice(), old(ps).len()) + 1,
     {
         let d: usize = halve::<K, V>(ps, c, &k, i);
         proof {
             still_new::<K, V>(ps.as_slice(), old(ps).as_slice(), &k);
         }
-        let j: usize = locate::<K>(ps[d].keys.as_slice(), &k);
+        let j: usize = locate::<K, V>(&ps[d], &k);
         tuck::<K, V>(ps, d, j, k, x);
     }
 
     spec fn ranked<K: Ord, V>(p: &[Part<K, V>]) -> bool {
-        forall|a: usize, b: usize, i: usize, j: usize| a < b && b < p.len() && i < p[a].keys.len() && j < p[b].keys.len() ==> #[trigger] p[a].keys[i] < #[trigger] p[b].keys[j]
+        forall|a: usize, b: usize, i: usize, j: usize| a < b && b < p.len() && i < p[a].vals.len() && j < p[b].vals.len() ==> #[trigger] nth::<K, V>(&p[a], i) < #[trigger] nth::<K, V>(&p[b], j)
     }
 
     #[summary("`v` is `w` without its item at `p`")]
@@ -888,9 +1069,64 @@ mod collections {
         p < w.len() && v.len() == w.len() && v[p] == x && (forall|i: usize| i < w.len() && i != p ==> #[trigger] v[i] == w[i])
     }
 
+    #[uses(alike, same_rest)]
+    proof fn rest_back<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize)
+        requires same_rest::<K, V>(v, w, c),
+        ensures same_rest::<K, V>(w, v, c),
+    {}
+
     #[summary("Each part of `w` but `c` is in `v`, where it was")]
     spec fn rest_lands<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize) -> bool {
-        forall|b: usize| b < w.len() && b != c ==> #[trigger] w[b] == v[b]
+        forall|b: usize| b < w.len() && b != c ==> alike::<K, V>(&#[trigger] w[b], &v[b])
+    }
+
+    #[uses(alike, nth)]
+    proof fn rest_of<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize)
+        requires others::<K, V>(v, w, c),
+        ensures same_rest::<K, V>(v, w, c),
+    {}
+
+    #[effects(pure)]
+    #[uses(nth, revalued)]
+    fn revalue<K: Ord, V>(ps: &mut Vec<Part<K, V>>, c: usize, i: usize, x: V) -> (r: V)
+        requires c < ps.len(), i < ps[c].vals.len(),
+        ensures revalued::<K, V>(ps.as_slice(), old(ps).as_slice(), c, i, x), r == old(ps)[c].vals[i],
+    {
+        std::mem::replace(&mut ps[c].vals[i], x)
+    }
+
+    #[summary("`v` is `w` with `x` for the value of key `i` of part `c`")]
+    spec fn revalued<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, x: V) -> bool {
+        v.len() == w.len() && c < w.len() && i < w[c].vals.len() && (forall|b: usize| b < v.len() ==> #[trigger] v[b].keys.len() == w[b].keys.len() && v[b].vals.len() == w[b].vals.len()) && (forall|b: usize, j: usize| b < v.len() && j <= v[b].keys.len() ==> #[trigger] nth::<K, V>(&v[b], j) == nth::<K, V>(&w[b], j)) && (forall|b: usize, j: usize| b < v.len() && j < v[b].vals.len() ==> #[trigger] v[b].vals[j] == (if b == c && j == i { x } else { w[b].vals[j] }))
+    }
+
+    #[uses(full, revalued, strictly)]
+    proof fn revalued_parted<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, x: V)
+        requires revalued::<K, V>(v, w, c, i, x), parted::<K, V>(w),
+        ensures parted::<K, V>(v),
+    {}
+
+    #[uses(at, full, kept, revalued, strictly, twin)]
+    proof fn revalued_placed<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, x: V, y: V)
+        requires revalued::<K, V>(v, w, c, i, x), parted::<K, V>(w), ranked::<K, V>(w), y == w[c].vals[i],
+        ensures placed::<K, V>(Some(y), v, w, &nth::<K, V>(&w[c], i), x),
+    {
+        assert(nth::<K, V>(&v[c], i) == nth::<K, V>(&w[c], i));
+        assert(twins_at::<K, V>(v, w));
+    }
+
+    #[uses(full, revalued)]
+    proof fn revalued_ranked<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, x: V)
+        requires revalued::<K, V>(v, w, c, i, x), parted::<K, V>(w), ranked::<K, V>(w),
+        ensures ranked::<K, V>(v),
+    {}
+
+    #[uses(revalued)]
+    proof fn revalued_total<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, x: V)
+        requires revalued::<K, V>(v, w, c, i, x),
+        ensures total::<K, V>(v, v.len()) == total::<K, V>(w, v.len()),
+    {
+        total_same::<K, V>(v, w, v.len());
     }
 
     spec fn same_keys<K: Ord>(v: &[K], w: &[K]) -> bool {
@@ -898,16 +1134,16 @@ mod collections {
     }
 
     spec fn same_rest<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize) -> bool {
-        v.len() == w.len() && (forall|b: usize| b < v.len() && b != c ==> #[trigger] v[b] == w[b])
+        v.len() == w.len() && (forall|b: usize| b < v.len() && b != c ==> alike::<K, V>(&#[trigger] v[b], &w[b]))
     }
 
     #[summary("`k` belongs in part `c`: the parts before it are below `k`, the parts after it above")]
     spec fn seat<K: Ord, V>(p: &[Part<K, V>], k: &K, c: usize) -> bool {
-        c < p.len() && (forall|a: usize, i: usize| a < c && i < p[a].keys.len() ==> #[trigger] p[a].keys[i] < *k) && (forall|b: usize, j: usize| c < b && b < p.len() && j < p[b].keys.len() ==> *k < #[trigger] p[b].keys[j])
+        c < p.len() && (forall|a: usize, i: usize| a < c && i < p[a].vals.len() ==> #[trigger] nth::<K, V>(&p[a], i) < *k) && (forall|b: usize, j: usize| c < b && b < p.len() && j < p[b].vals.len() ==> *k < #[trigger] nth::<K, V>(&p[b], j))
     }
 
     #[effects(pure)]
-    #[uses(full, goes, has)]
+    #[uses(full, goes, has, strictly)]
     fn seek<K: Ord, V>(p: &[Part<K, V>], k: &K) -> (r: Spot)
         requires parted::<K, V>(p), ranked::<K, V>(p),
         ensures spotted::<K, V>(&r, p, k),
@@ -916,8 +1152,8 @@ mod collections {
             return Spot { part: 0, at: 0, hit: false };
         }
         let c: usize = part_of::<K, V>(p, k);
-        let i: usize = locate::<K>(p[c].keys.as_slice(), k);
-        Spot { part: c, at: i, hit: i < p[c].keys.len() && p[c].keys[i] == *k }
+        let i: usize = locate::<K, V>(&p[c], k);
+        Spot { part: c, at: i, hit: is_nth::<K, V>(&p[c], i, k) }
     }
 
     #[summary("The set has at most one key more (what a caller needs to insert again)")]
@@ -962,13 +1198,144 @@ mod collections {
     }
 
     spec fn shrunk<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize) -> bool {
-        same_rest::<K, V>(v, w, c) && removed_at::<K>(v[c].keys.as_slice(), w[c].keys.as_slice(), i) && removed_at::<V>(v[c].vals.as_slice(), w[c].vals.as_slice(), i)
+        same_rest::<K, V>(v, w, c) && slipped_out::<K, V>(&v[c], &w[c], i)
+    }
+
+    #[effects(alloc)]
+    fn slip_at<K: Ord, V>(ps: &mut Vec<Part<K, V>>, c: usize, i: usize, k: K, x: V) -> ()
+        requires c < ps.len(), full::<K, V>(&ps[c]), i <= ps[c].vals.len(),
+        ensures tucked::<K, V>(ps.as_slice(), old(ps).as_slice(), c, i, &k, x),
+    {
+        slip_in::<K, V>(&mut ps[c], i, k, x);
+        proof {
+            rest_of::<K, V>(ps.as_slice(), old(ps).as_slice(), c);
+        }
+    }
+
+    #[summary("`k`, mapped to `x`, goes at `i` in the part")]
+    #[effects(alloc)]
+    #[uses(full, nth, shifted)]
+    fn slip_in<K: Ord, V>(q: &mut Part<K, V>, i: usize, k: K, x: V) -> ()
+        requires full::<K, V>(q), i <= q.vals.len(),
+        ensures slipped::<K, V>(q, old(q), i, &k, x),
+    {
+        if i == 0 {
+            let was: K = std::mem::replace(&mut q.head, k);
+            shift_in::<K>(&mut q.keys, 0, was);
+        } else {
+            shift_in::<K>(&mut q.keys, i - 1, k);
+        }
+        shift_in::<V>(&mut q.vals, i, x);
+    }
+
+    #[summary("Takes key `i` out of a part that has another; its value")]
+    #[effects(pure)]
+    #[uses(full, nth, removed_at)]
+    fn slip_out<K: Ord, V>(q: &mut Part<K, V>, i: usize) -> (r: Option<V>)
+        requires full::<K, V>(q), i < q.vals.len(), q.vals.len() > 1,
+        ensures slipped_out::<K, V>(q, old(q), i), was_at::<V>(&r, old(q).vals.as_slice(), i),
+    {
+        if i == 0 {
+            match shift_out::<K>(&mut q.keys, 0) {
+                None => {},
+                Some(k) => { q.head = k; },
+            }
+        } else {
+            let lost: Option<K> = shift_out::<K>(&mut q.keys, i - 1);
+        }
+        shift_out::<V>(&mut q.vals, i)
+    }
+
+    #[effects(pure)]
+    fn slip_out_at<K: Ord, V>(ps: &mut Vec<Part<K, V>>, c: usize, i: usize) -> (r: Option<V>)
+        requires c < ps.len(), full::<K, V>(&ps[c]), i < ps[c].vals.len(), ps[c].vals.len() > 1,
+        ensures shrunk::<K, V>(ps.as_slice(), old(ps).as_slice(), c, i), was_at::<V>(&r, old(ps)[c].vals.as_slice(), i),
+    {
+        let y: Option<V> = slip_out::<K, V>(&mut ps[c], i);
+        proof {
+            rest_of::<K, V>(ps.as_slice(), old(ps).as_slice(), c);
+        }
+        y
+    }
+
+    spec fn slipped<K: Ord, V>(v: &Part<K, V>, w: &Part<K, V>, i: usize, k: &K, x: V) -> bool {
+        v.keys.len() + 1 == v.vals.len() && inserted_at::<V>(v.vals.as_slice(), w.vals.as_slice(), i, &x) && nth::<K, V>(v, i) == *k && (forall|a: usize| a < i ==> #[trigger] nth::<K, V>(v, a) == nth::<K, V>(w, a)) && (forall|m: usize| i < m && m < v.vals.len() ==> #[trigger] nth::<K, V>(v, m) == nth::<K, V>(w, m - 1))
+    }
+
+    spec fn slipped_out<K: Ord, V>(v: &Part<K, V>, w: &Part<K, V>, i: usize) -> bool {
+        v.keys.len() + 1 == v.vals.len() && removed_at::<V>(v.vals.as_slice(), w.vals.as_slice(), i) && (forall|a: usize| a < i ==> #[trigger] nth::<K, V>(v, a) == nth::<K, V>(w, a)) && (forall|m: usize| i <= m && m < v.vals.len() ==> #[trigger] nth::<K, V>(v, m) == nth::<K, V>(w, m + 1))
+    }
+
+    #[summary("`v` is `w` with one part more, at `j`")]
+    spec fn slot<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], j: usize) -> bool {
+        j <= w.len() && w.len() + 1 == v.len() && (forall|i: usize| i < j ==> alike::<K, V>(&#[trigger] v[i], &w[i])) && (forall|m: usize| j < m && m <= w.len() ==> alike::<K, V>(&#[trigger] v[m], &w[m - 1]))
+    }
+
+    #[summary("A part more, at `j`")]
+    #[effects(alloc)]
+    #[uses(alike, nth, shifted)]
+    fn slot_in<K: Ord, V>(ps: &mut Vec<Part<K, V>>, j: usize, q: Part<K, V>) -> ()
+        requires j <= ps.len(),
+        ensures slot::<K, V>(ps.as_slice(), old(ps).as_slice(), j), alike::<K, V>(&ps[j], &q),
+    {
+        shift_in::<Part<K, V>>(ps, j, q);
+        proof {
+            slot_of::<K, V>(ps.as_slice(), old(ps).as_slice(), j);
+        }
+    }
+
+    spec fn slot_lands<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], p: usize) -> bool {
+        (forall|i: usize| i < p && i < w.len() ==> alike::<K, V>(&#[trigger] w[i], &v[i])) && (forall|j: usize| p <= j && j < w.len() ==> alike::<K, V>(&#[trigger] w[j], &v[j + 1]))
+    }
+
+    #[uses(alike, nth, shifted)]
+    proof fn slot_of<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], j: usize)
+        requires shifted::<Part<K, V>>(v, w, j),
+        ensures slot::<K, V>(v, w, j),
+    {}
+
+    spec fn split_at<K: Ord, V>(r: &Option<Part<K, V>>, v: &Part<K, V>, w: &Part<K, V>, h: usize) -> bool {
+        match r {
+            None => false,
+            Some(u) => parted_at::<K, V>(v, u, w, h),
+        }
+    }
+
+    #[summary("Leaves the first `h` keys in the part; the rest as a part")]
+    #[effects(alloc)]
+    #[uses(cut, full, nth, parted_at)]
+    fn split_off<K: Ord, V>(q: &mut Part<K, V>, h: usize) -> (r: Option<Part<K, V>>)
+        requires full::<K, V>(q), 1 <= h, h < q.vals.len(),
+        ensures split_at::<K, V>(&r, q, old(q), h),
+    {
+        let ks: Vec<K> = upper::<K>(&mut q.keys, h);
+        let vs: Vec<V> = upper::<V>(&mut q.vals, h);
+        match q.keys.pop() {
+            None => None,
+            Some(k) => Some(Part { head: k, keys: ks, vals: vs }),
+        }
+    }
+
+    #[effects(alloc)]
+    fn split_part<K: Ord, V>(ps: &mut Vec<Part<K, V>>, c: usize, h: usize) -> (r: Option<Part<K, V>>)
+        requires c < ps.len(), full::<K, V>(&ps[c]), 1 <= h, h < ps[c].vals.len(),
+        ensures split_part_is::<K, V>(&r, ps.as_slice(), old(ps).as_slice(), c, h),
+    {
+        let r1: Option<Part<K, V>> = split_off::<K, V>(&mut ps[c], h);
+        proof {
+            rest_of::<K, V>(ps.as_slice(), old(ps).as_slice(), c);
+        }
+        r1
+    }
+
+    spec fn split_part_is<K: Ord, V>(r: &Option<Part<K, V>>, v: &[Part<K, V>], w: &[Part<K, V>], c: usize, h: usize) -> bool {
+        same_rest::<K, V>(v, w, c) && split_at::<K, V>(r, &v[c], &w[c], h)
     }
 
     #[summary("Where `k` is, or with `hit` false where it goes")]
     spec fn spotted<K: Ord, V>(s: &Spot, p: &[Part<K, V>], k: &K) -> bool {
         if s.hit {
-            s.part < p.len() && s.at < p[s.part].keys.len() && p[s.part].keys[s.at] == *k
+            s.part < p.len() && s.at < p[s.part].vals.len() && nth::<K, V>(&p[s.part], s.at) == *k
         } else {
             !has::<K, V>(p, k) && (p.len() == 0 || goes::<K, V>(p, k, s.part, s.at))
         }
@@ -980,7 +1347,7 @@ mod collections {
     }
 
     spec fn starts<K: Ord, V>(p: &[Part<K, V>], n: usize) -> bool {
-        forall|b: usize| b < n ==> total::<K, V>(p, b) + 0 * #[trigger] p[b].keys.len() >= 0
+        forall|b: usize| b < n ==> total::<K, V>(p, b) + 0 * #[trigger] p[b].vals.len() >= 0
     }
 
     spec fn stays<T>(v: &[T], w: &[T], p: usize) -> bool {
@@ -995,7 +1362,7 @@ mod collections {
 
     #[summary("Each part starts where the one before it ends")]
     spec fn steps<K: Ord, V>(p: &[Part<K, V>], c: usize) -> bool {
-        total::<K, V>(p, c + 1) == total::<K, V>(p, c) + p[c].keys.len()
+        total::<K, V>(p, c + 1) == total::<K, V>(p, c) + p[c].vals.len()
     }
 
     #[uses(twin)]
@@ -1005,12 +1372,12 @@ mod collections {
     {}
 
     proof fn stood<K: Ord, V>(p: &[Part<K, V>], c: usize, i: usize, k: &K)
-        requires c < p.len(), i < p[c].keys.len(), p[c].keys[i] == *k,
+        requires c < p.len(), i < p[c].vals.len(), nth::<K, V>(&p[c], i) == *k,
         ensures at::<K, V>(p, k, p[c].vals[i]),
     {}
 
-    spec fn strictly<K: Ord>(v: &[K]) -> bool {
-        forall|i: usize, j: usize| i < j && j < v.len() ==> #[trigger] v[i] < #[trigger] v[j]
+    spec fn strictly<K: Ord, V>(q: &Part<K, V>) -> bool {
+        forall|i: usize, j: usize| i < j && j < q.vals.len() ==> #[trigger] nth::<K, V>(q, i) < #[trigger] nth::<K, V>(q, j)
     }
 
     spec fn taken<K: Ord, V>(r: Option<V>, p: &[Part<K, V>], q: &[Part<K, V>], k: &K) -> bool {
@@ -1028,13 +1395,14 @@ mod collections {
         if n == 0 {
             0
         } else {
-            total::<K, V>(p, n - 1) + p[n - 1].keys.len()
+            total::<K, V>(p, n - 1) + p[n - 1].vals.len()
         }
     }
 
+    #[uses(alike)]
     proof fn total_dropped<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, n: usize)
-        requires c <= n, n <= v.len(), removed_at::<Part<K, V>>(v, w, c),
-        ensures total::<K, V>(w, n + 1) == total::<K, V>(v, n) + w[c].keys.len(),
+        requires c <= n, n <= v.len(), less::<K, V>(v, w, c),
+        ensures total::<K, V>(w, n + 1) == total::<K, V>(v, n) + w[c].vals.len(),
         decreases n,
     {
         if n == c {
@@ -1045,9 +1413,9 @@ mod collections {
     }
 
     #[summary("Part `c` has `d` keys more, the others are the same")]
-    #[uses(full)]
+    #[uses(alike, full)]
     proof fn total_grown<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, n: usize, d: usize)
-        requires c < n, n <= v.len(), same_rest::<K, V>(v, w, c), v[c].keys.len() == w[c].keys.len() + d,
+        requires c < n, n <= v.len(), same_rest::<K, V>(v, w, c), v[c].vals.len() == w[c].vals.len() + d,
         ensures total::<K, V>(v, n) == total::<K, V>(w, n) + d,
         decreases n,
     {
@@ -1079,9 +1447,10 @@ mod collections {
     }
 
     #[summary("`v` is `w` with one part more, at `c`")]
+    #[uses(alike)]
     proof fn total_slotted<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, n: usize)
-        requires c <= n, n <= w.len(), shifted::<Part<K, V>>(v, w, c),
-        ensures total::<K, V>(v, n + 1) == total::<K, V>(w, n) + v[c].keys.len(),
+        requires c <= n, n <= w.len(), slot::<K, V>(v, w, c),
+        ensures total::<K, V>(v, n + 1) == total::<K, V>(w, n) + v[c].vals.len(),
         decreases n,
     {
         if n == c {
@@ -1093,14 +1462,12 @@ mod collections {
 
     #[summary("`k` goes at `i` in part `c`, which has room")]
     #[effects(alloc)]
-    #[uses(full, shifted)]
+    #[uses(full, inserted_at, shifted, slipped, tucked)]
     fn tuck<K: Ord, V>(ps: &mut Vec<Part<K, V>>, c: usize, i: usize, k: K, x: V) -> ()
-        requires parted::<K, V>(ps.as_slice()), ranked::<K, V>(ps.as_slice()), !has::<K, V>(ps.as_slice(), &k), seat::<K, V>(ps.as_slice(), &k, c), place::<K>(ps[c].keys.as_slice(), &k, i),
+        requires parted::<K, V>(ps.as_slice()), ranked::<K, V>(ps.as_slice()), !has::<K, V>(ps.as_slice(), &k), seat::<K, V>(ps.as_slice(), &k, c), place::<K, V>(&ps[c], &k, i),
         ensures parted::<K, V>(ps.as_slice()), ranked::<K, V>(ps.as_slice()), placed::<K, V>(None, ps.as_slice(), old(ps).as_slice(), &k, x), total::<K, V>(ps.as_slice(), ps.len()) == total::<K, V>(old(ps).as_slice(), old(ps).len()) + 1,
     {
-        shift_in::<K>(&mut ps[c].keys, i, k);
-        shift_in::<V>(&mut ps[c].vals, i, x);
-        assert(tucked::<K, V>(ps.as_slice(), old(ps).as_slice(), c, i, &k, x));
+        slip_at::<K, V>(ps, c, i, k, x);
         proof {
             tucked_parted::<K, V>(ps.as_slice(), old(ps).as_slice(), c, i, &k, x);
             tucked_ranked::<K, V>(ps.as_slice(), old(ps).as_slice(), c, i, &k, x);
@@ -1112,19 +1479,19 @@ mod collections {
 
     #[summary("`v` is `w` with `k`, mapped to `x`, at `i` in part `c`")]
     spec fn tucked<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K, x: V) -> bool {
-        c < w.len() && same_rest::<K, V>(v, w, c) && inserted_at::<K>(v[c].keys.as_slice(), w[c].keys.as_slice(), i, k) && inserted_at::<V>(v[c].vals.as_slice(), w[c].vals.as_slice(), i, &x)
+        c < w.len() && same_rest::<K, V>(v, w, c) && slipped::<K, V>(&v[c], &w[c], i, k, x)
     }
 
-    #[uses(full, kept_here, lands, same_rest, tucked, twin)]
+    #[uses(alike, full, kept_here, lands, same_rest, slipped, tucked, twin)]
     proof fn tucked_here<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K, x: V)
         requires tucked::<K, V>(v, w, c, i, k, x), full::<K, V>(&w[c]),
         ensures kept_here::<K, V>(v, w, c),
     {
-        landed::<K>(v[c].keys.as_slice(), w[c].keys.as_slice(), i, k);
+        key_landed::<K, V>(&v[c], &w[c], i, k, x);
         landed::<V>(v[c].vals.as_slice(), w[c].vals.as_slice(), i, &x);
     }
 
-    #[uses(full, kept, kept_here, rest_lands, same_rest, tucked, twin)]
+    #[uses(alike, full, kept, kept_here, rest_lands, same_rest, tucked, twin)]
     proof fn tucked_kept<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K, x: V)
         requires tucked::<K, V>(v, w, c, i, k, x), parted::<K, V>(w),
         ensures kept::<K, V>(v, w, k),
@@ -1133,21 +1500,21 @@ mod collections {
         tucked_here::<K, V>(v, w, c, i, k, x);
     }
 
-    #[uses(full, inserted_at, same_rest, shifted, twin)]
+    #[uses(alike, full, inserted_at, same_rest, shifted, slipped, twin)]
     proof fn tucked_old<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K, x: V)
         requires tucked::<K, V>(v, w, c, i, k, x), parted::<K, V>(w),
         ensures kept::<K, V>(w, v, k), at::<K, V>(v, k, x),
     {}
 
-    #[uses(full, inserted_at, same_rest, shifted, strictly)]
+    #[uses(alike, full, inserted_at, same_rest, shifted, slipped, strictly)]
     proof fn tucked_parted<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K, x: V)
-        requires tucked::<K, V>(v, w, c, i, k, x), parted::<K, V>(w), !has::<K, V>(w, k), place::<K>(w[c].keys.as_slice(), k, i),
+        requires tucked::<K, V>(v, w, c, i, k, x), parted::<K, V>(w), !has::<K, V>(w, k), place::<K, V>(&w[c], k, i),
         ensures parted::<K, V>(v),
     {}
 
-    #[uses(full, inserted_at, same_rest, shifted)]
+    #[uses(alike, full, inserted_at, same_rest, shifted, slipped)]
     proof fn tucked_ranked<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, i: usize, k: &K, x: V)
-        requires tucked::<K, V>(v, w, c, i, k, x), ranked::<K, V>(w), seat::<K, V>(w, k, c),
+        requires tucked::<K, V>(v, w, c, i, k, x), ranked::<K, V>(w), parted::<K, V>(w), seat::<K, V>(w, k, c),
         ensures ranked::<K, V>(v),
     {}
 
@@ -1184,7 +1551,51 @@ mod collections {
 
     #[summary("Key `i` of part `c` of `q` has the same value in `p`")]
     spec fn twin<K: Ord, V>(p: &[Part<K, V>], q: &[Part<K, V>], c: usize, i: usize) -> bool {
-        exists|a: usize, b: usize| a < p.len() && b < p[a].keys.len() && #[trigger] p[a].keys[b] == q[c].keys[i] && p[a].vals[b] == q[c].vals[i]
+        exists|a: usize, b: usize| a < p.len() && b < p[a].vals.len() && #[trigger] nth::<K, V>(&p[a], b) == nth::<K, V>(&q[c], i) && p[a].vals[b] == q[c].vals[i]
+    }
+
+    spec fn twins_after<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, h: usize) -> bool {
+        forall|a: usize, i: usize| a < w.len() && i < w[a].vals.len() && c < a ==> #[trigger] twin::<K, V>(v, w, a, i)
+    }
+
+    spec fn twins_at<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>]) -> bool {
+        forall|b: usize, j: usize| b < w.len() && j < w[b].vals.len() ==> #[trigger] nth::<K, V>(&w[b], j) == nth::<K, V>(&v[b], j)
+    }
+
+    spec fn twins_before<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, h: usize) -> bool {
+        forall|a: usize, i: usize| a < w.len() && i < w[a].vals.len() && a < c ==> #[trigger] twin::<K, V>(v, w, a, i)
+    }
+
+    #[uses(found_after, twin, twins_after)]
+    proof fn twins_from_after<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, h: usize)
+        requires found_after::<K, V>(v, w, c, h),
+        ensures twins_after::<K, V>(v, w, c, h),
+    {}
+
+    #[uses(found_before, twin, twins_before)]
+    proof fn twins_from_before<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, h: usize)
+        requires found_before::<K, V>(v, w, c, h),
+        ensures twins_before::<K, V>(v, w, c, h),
+    {}
+
+    #[uses(found_high, twin, twins_high)]
+    proof fn twins_from_high<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, h: usize)
+        requires found_high::<K, V>(v, w, c, h),
+        ensures twins_high::<K, V>(v, w, c, h),
+    {}
+
+    #[uses(found_low, twin, twins_low)]
+    proof fn twins_from_low<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, h: usize)
+        requires found_low::<K, V>(v, w, c, h),
+        ensures twins_low::<K, V>(v, w, c, h),
+    {}
+
+    spec fn twins_high<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, h: usize) -> bool {
+        forall|a: usize, i: usize| a < w.len() && i < w[a].vals.len() && a == c && h <= i ==> #[trigger] twin::<K, V>(v, w, a, i)
+    }
+
+    spec fn twins_low<K: Ord, V>(v: &[Part<K, V>], w: &[Part<K, V>], c: usize, h: usize) -> bool {
+        forall|a: usize, i: usize| a < w.len() && i < w[a].vals.len() && a == c && i < h ==> #[trigger] twin::<K, V>(v, w, a, i)
     }
 
     #[uses(at, kept, spotted, twin)]
