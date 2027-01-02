@@ -9,26 +9,17 @@
 
 use super::*;
 
-/// `bmb_str_cmp`: `-1`, `0` or `1` as `a` sorts before, with or after `b`.
+/// `bmb_str_cmp`: below, at or above `0` as `a` sorts before, with or after `b`.
 pub(super) const TEXT_CMP: &str = "declare i32 @memcmp(ptr, ptr, i64)
 define internal i32 @bmb_str_cmp(ptr %a, i64 %la, ptr %b, i64 %lb) {
-entry:
-  %short = icmp ult i64 %la, %lb
-  %m = select i1 %short, i64 %la, i64 %lb
-  %z = icmp eq i64 %m, 0
-  br i1 %z, label %len, label %cmp
-cmp:
+  %m = call i64 @llvm.umin.i64(i64 %la, i64 %lb)
   %c = call i32 @memcmp(ptr %a, ptr %b, i64 %m)
-  %ne = icmp ne i32 %c, 0
-  br i1 %ne, label %bytes, label %len
-bytes:
-  %neg = icmp slt i32 %c, 0
-  %r0 = select i1 %neg, i32 -1, i32 1
-  ret i32 %r0
-len:
+  %same = icmp eq i32 %c, 0
+  %short = icmp ult i64 %la, %lb
   %long = icmp ugt i64 %la, %lb
-  %r1 = select i1 %short, i32 -1, i32 0
-  %r = select i1 %long, i32 1, i32 %r1
+  %l = zext i1 %long to i32
+  %len = select i1 %short, i32 -1, i32 %l
+  %r = select i1 %same, i32 %len, i32 %c
   ret i32 %r
 }
 ";
@@ -174,11 +165,12 @@ put:
 
 /// `bmb_utf8_valid(p, n)`: Rust's `str::from_utf8` rules (no overlong
 /// forms, no surrogates, nothing above `0x10FFFF`).
-pub(super) const TEXT_UTF8: &str = "define internal i1 @bmb_utf8_valid(ptr %p, i64 %n) {
+pub(super) const TEXT_UTF8: &str = "declare i32 @llvm.cttz.i32(i32, i1)
+define internal i1 @bmb_utf8_valid(ptr %p, i64 %n) {
 entry:
   br label %head
 head:
-  %i = phi i64 [0, %entry], [%i1, %ascii], [%end, %next]
+  %i = phi i64 [0, %entry], [%i1, %ascii], [%to, %look], [%end, %next]
   %fin = icmp uge i64 %i, %n
   br i1 %fin, label %yes, label %lead
 lead:
@@ -189,6 +181,17 @@ lead:
   %isa = icmp ult i32 %b, 128
   br i1 %isa, label %ascii, label %multi
 ascii:
+  %left = sub nuw i64 %n, %i1
+  %wide = icmp uge i64 %left, 32
+  br i1 %wide, label %look, label %head
+look:
+  %vp = getelementptr inbounds i8, ptr %p, i64 %i1
+  %v = load <32 x i8>, ptr %vp, align 1
+  %neg = icmp slt <32 x i8> %v, zeroinitializer
+  %m = bitcast <32 x i1> %neg to i32
+  %z = call i32 @llvm.cttz.i32(i32 %m, i1 false)
+  %run = zext i32 %z to i64
+  %to = add nuw i64 %i1, %run
   br label %head
 multi:
   %ge2 = icmp uge i32 %b, 194

@@ -44,7 +44,18 @@ fn number(s: &str) {
     }
 }
 
+fn many() {
+    let mut t = Interner::default();
+    let mut sum = 0u64;
+    for i in 0..3000u64 {
+        let id = t.intern(&(i * i % 977).to_string());
+        sum = sum.wrapping_mul(31).wrapping_add(id as u64);
+    }
+    println!("{}\n{sum}", t.names.len());
+}
+
 fn main() {
     number("fn main let x let y fn é x");
     number("");
+    many();
 }

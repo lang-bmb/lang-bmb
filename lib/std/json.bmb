@@ -996,6 +996,11 @@ mod json {
         r == is_named(d.nodes.as_slice(), t, i, k)
     }
 
+    #[summary("The bytes `j..n` of `t` are no backslash")]
+    spec fn no_slash(t: &[u8], j: usize, n: usize) -> bool {
+        n <= t.len() && (forall|k: usize| j <= k && k < n ==> #[trigger] t[k] != 92)
+    }
+
     #[uses(inner, kind_at, left, opens, read_on, read_out, shut, shuts, stuck)]
     proof fn no_text(v: &[Node], t: &[u8], open: &[usize], i: usize, state: u8)
         requires left(v, t, open, i, state), stuck(v, t, open, i, state), so_far(v, t, open, i, state), state < 6,
@@ -1512,6 +1517,23 @@ mod json {
         ensures r ==> four_plain(t, j),
     {
         ESCAPED[t[j] as usize] == 0 && ESCAPED[t[j + 1] as usize] == 0 && ESCAPED[t[j + 2] as usize] == 0 && ESCAPED[t[j + 3] as usize] == 0
+    }
+
+    #[summary("Where the first backslash from `j` on is, `b` when there is none before it")]
+    #[effects(pure)]
+    #[uses(no_slash)]
+    fn plain_to(t: &[u8], j: usize, b: usize) -> (r: usize)
+        requires j < b, b <= t.len(), t[j] != 92,
+        ensures j < r, r <= b, no_slash(t, j, r),
+    {
+        let mut n: usize = j + 1;
+        while n < b && t[n] != b'\\'
+            invariant j < n, n <= b, b <= t.len(), no_slash(t, j, n),
+            decreases b - n,
+        {
+            n = n + 1;
+        }
+        n
     }
 
     #[summary("The character the `\\u` escape or the pair at `j` stands for")]
@@ -2333,6 +2355,24 @@ mod json {
         }
     }
 
+    #[summary("The bytes `j..n` stand for themselves, and the bytes from `n` for the rest")]
+    spec fn text_over(t: &[u8], j: usize, n: usize, b: usize) -> bool {
+        text_ok(t, j, b) == text_ok(t, n, b) && text_len(t, j, b) == n - j + text_len(t, n, b) && (forall|k: usize| #[trigger] text_byte(t, j, b, k) == (if k < n - j { t[j + k] } else { text_byte(t, n, b, k - (n - j)) }))
+    }
+
+    #[summary("Bytes with no backslash stand for themselves")]
+    #[uses(no_slash, stands1, text_over)]
+    proof fn text_plain(t: &[u8], j: usize, n: usize, b: usize)
+        requires j <= n, n <= b, b <= t.len(), no_slash(t, j, n),
+        ensures text_over(t, j, n, b),
+        decreases n - j,
+    {
+        if j < n {
+            text_next(t, j, b);
+            text_plain(t, j + 1, n, b);
+        }
+    }
+
     #[uses(text_byte, text_len, text_ok)]
     proof fn text_split(t: &[u8], j: usize, b: usize)
         requires j < b,
@@ -2455,7 +2495,7 @@ mod json {
         requires a <= b && b <= t.len() && b < 1152921504606846975,
         ensures read_as(&r, t, a, b),
     {
-        let mut v: Vec<u8> = Vec::new();
+        let mut v: Vec<u8> = Vec::with_capacity(b - a);
         let mut j: usize = a;
         while j < b
             invariant a <= j, j <= b, b <= t.len(), b < 1152921504606846975, v.len() <= j, read_to(v.as_slice(), t, a, j, b),
@@ -2465,18 +2505,25 @@ mod json {
                 text_next(t, j, b);
             }
             let c: u8 = t[j];
-            if c != b'\\' || j + 1 >= b {
+            if c != b'\\' {
+                let e: usize = plain_to(t, j, b);
+                proof {
+                    text_plain(t, j, e, b);
+                }
+                v.extend_from_slice(&t[j..e]);
+                j = e;
+            } else if j + 1 >= b {
                 v.push(c);
                 j = j + 1;
             } else {
-                let e: u8 = t[j + 1];
-                if e == b'u' {
+                let x: u8 = t[j + 1];
+                if x == b'u' {
                     match unit_at(t, j, b) {
                         None => { return None; },
                         Some(u) => { if 55296 <= u && u <= 56319 { if j + 11 < b && t[j + 6] == b'\\' && t[j + 7] == b'u' { match unit_at(t, j + 6, b) { None => { return None; }, Some(w) => { if 56320 <= w && w <= 57343 { push_utf8(&mut v, 65536 + (u - 55296) * 1024 + (w - 56320)); j = j + 12; } else { return None; } }, } } else { return None; } } else if 56320 <= u && u <= 57343 { return None; } else { push_utf8(&mut v, u); j = j + 6; } },
                     }
                 } else {
-                    v.push(unescaped(e));
+                    v.push(unescaped(x));
                     j = j + 2;
                 }
             }

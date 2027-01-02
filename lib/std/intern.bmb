@@ -1,29 +1,28 @@
-#[summary("Intern table (same meaning as rustc's `Symbol` table): one number per text, the next number from 0 on first arrival, and the number refers to that text. Built on the map of sorted text keys (std::collections) (ADR-0092 §2)")]
+#[summary("Intern table (same meaning as rustc's `Symbol` table): one number per text, the next number from 0 on first arrival, and the number refers to that text. A hash table finds the number, with a free slot always left; the hash has no key, so texts chosen to collide make it slow, as they do in rustc (ADR-0092 §2)")]
 mod intern {
-    #[summary("Interned texts: `names[i]` is the text of number `i`, and `ids` maps each text to its number")]
+    #[summary("Interned texts: `names[i]` is the text of number `i`, whose hash is `hash[i]`, `dist[i]` slots after its home in `table`; a slot is 0 when free, `i + 1` for number `i`")]
     #[invariant(sound)]
-    struct Interner { ids: std::collections::BTreeMap<String, usize>, names: Vec<String> }
+    struct Interner { names: Vec<String>, hash: Vec<u64>, dist: Vec<usize>, table: Vec<usize> }
 
     impl Interner {
         #[summary("The number of `s` if it came before (rustc's interner's `get`)")]
-        #[effects(alloc)]
-        #[uses(consistent, named, sound, std::collections::at, std::collections::has, std::collections::has_key, std::collections::maps)]
+        #[effects(pure)]
+        #[uses(named, sound)]
         fn get(self: &Interner, s: &str) -> (r: Option<usize>)
             ensures found(r, self, s),
         {
-            self.ids.get(&String::from(s))
+            seek(self.names.as_slice(), self.hash.as_slice(), self.dist.as_slice(), self.table.as_slice(), s)
         }
 
         #[summary("The number of `s`: its own if it came before, else the next one (rustc's `Symbol::intern`)")]
         #[effects(alloc)]
-        #[uses(appended, sound, std::collections::at, std::collections::has, std::collections::has_key, std::collections::maps, std::collections::placed, std::collections::put)]
+        #[uses(found, linked, sound)]
         fn intern(self: &mut Interner, s: &str) -> (r: usize)
             ensures named(self, r, s), grew(self, old(self)),
         {
-            let known: Option<usize> = self.ids.get(&String::from(s));
-            match known {
-                None => { let fresh: usize = self.names.len(); let key: String = String::from(s); self.ids.insert(key.clone(), fresh); self.names.push(key); proof { insert_keeps::<String>(&self.ids, &old(self).ids, self.names.as_slice(), old(self).names.as_slice(), &self.names[fresh]); } fresh },
-                Some(id) => id,
+            match seek(self.names.as_slice(), self.hash.as_slice(), self.dist.as_slice(), self.table.as_slice(), s) {
+                None => { let n: usize = self.names.len(); let mut ns: Vec<String> = std::mem::replace(&mut self.names, Vec::new()); let mut ds: Vec<usize> = std::mem::replace(&mut self.dist, Vec::new()); let mut tb: Vec<usize> = std::mem::replace(&mut self.table, Vec::new()); let mut hs: Vec<u64> = std::mem::replace(&mut self.hash, Vec::new()); ns.push(String::from(s)); hs.push(text(s)); index_last(hs.as_slice(), &mut ds, &mut tb, n); self.names = ns; self.hash = hs; self.dist = ds; self.table = tb; n },
+                Some(i) => i,
             }
         }
 
@@ -55,13 +54,11 @@ mod intern {
 
         #[summary("An empty table")]
         #[effects(alloc)]
-        #[uses(consistent, sound, std::collections::empty_map)]
+        #[uses(count, hashed, indexed, sound)]
         fn new() -> (r: Interner)
             ensures empty(&r),
         {
-            let m: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::<String, usize>::new();
-            let v: Vec<String> = Vec::new();
-            Interner { ids: m, names: v }
+            Interner { names: Vec::new(), hash: Vec::new(), dist: Vec::new(), table: Vec::new() }
         }
 
         #[summary("Adds the name of number `i` to `out` (rustc's `Symbol::as_str`, which borrows it)")]
@@ -75,18 +72,112 @@ mod intern {
         }
     }
 
-    #[summary("`names` is `before` with `k` after it")]
-    spec fn appended<K: Ord>(names: &[K], before: &[K], k: &K) -> bool {
-        names.len() == before.len() + 1 && names[before.len()] == *k && (forall|j: usize| j < before.len() ==> #[trigger] names[j] == before[j])
+    #[summary("No name of hash `x`, that of `s`, is `s`: the first `n` are not")]
+    proof fn absent(names: &[String], hash: &[u64], x: u64, s: &str, n: usize)
+        requires hashed(names, hash), is_hash(x, s), unmet(names, hash, x, s), n <= names.len(),
+        ensures none_is(names, s, n),
+        decreases n,
+    {
+        if n > 0 {
+            absent(names, hash, x, s, n - 1);
+            if names[n - 1] == s {
+                same_mixed(names, n - 1, s, s.len());
+            }
+        }
     }
 
-    #[summary("`m` maps each key to the number whose name it is")]
-    spec fn consistent<K: Ord>(m: &std::collections::BTreeMap<K, usize>, names: &[K]) -> bool {
-        forall|c: usize, i: usize| c < m.parts.len() && i < m.parts[c].vals.len() ==> 0 <= m.parts[c].vals[i] && m.parts[c].vals[i] < names.len() && names[m.parts[c].vals[i]] == #[trigger] std::collections::nth::<K, usize>(&m.parts[c], i)
+    spec fn all_around(t: &[usize], h: usize) -> bool {
+        forall|e: usize| e < t.len() ==> t[#[trigger] slot(h, e, t.len())] != 0
+    }
+
+    spec fn all_free(t: &[usize]) -> bool {
+        forall|s: usize| s < t.len() ==> #[trigger] t[s] == 0
+    }
+
+    spec fn all_taken(t: &[usize]) -> bool {
+        forall|s: usize| s < t.len() ==> #[trigger] t[s] != 0
+    }
+
+    #[summary("`t` is `u` but at `s`")]
+    spec fn but(t: &[usize], u: &[usize], s: usize) -> bool {
+        t.len() == u.len() && (forall|q: usize| q < t.len() && q != s ==> #[trigger] t[q] == u[q])
+    }
+
+    #[summary("How many of the first `n` slots are taken")]
+    spec fn count(t: &[usize], n: usize) -> usize
+        decreases n,
+    {
+        if n == 0 || n > t.len() {
+            0
+        } else if t[n - 1] == 0 {
+            count(t, n - 1)
+        } else {
+            count(t, n - 1) + 1
+        }
+    }
+
+    proof fn count_all(t: &[usize], n: usize)
+        requires n <= t.len(), all_taken(t),
+        ensures count(t, n) == n,
+        decreases n,
+    {
+        if n > 0 {
+            count_all(t, n - 1);
+        }
+    }
+
+    proof fn count_none(t: &[usize], n: usize)
+        requires n <= t.len(), all_free(t),
+        ensures count(t, n) == 0,
+        decreases n,
+    {
+        if n > 0 {
+            count_none(t, n - 1);
+        }
+    }
+
+    #[summary("Taking a free slot adds one to the count")]
+    proof fn count_set(t: &[usize], u: &[usize], s: usize, n: usize)
+        requires t.len() == u.len(), n <= t.len(), s < t.len(), u[s] == 0, t[s] != 0, but(t, u, s),
+        ensures count(t, n) == (if s < n { count(u, n) + 1 } else { count(u, n) }),
+        decreases n,
+    {
+        if n > 0 {
+            count_set(t, u, s, n - 1);
+        }
     }
 
     spec fn empty(t: &Interner) -> bool {
         t.names.len() == 0
+    }
+
+    #[summary("Puts name `n` in the table, at the first free slot from its home on")]
+    #[effects(alloc)]
+    #[uses(linked)]
+    fn enter(hash: &[u64], dist: &mut Vec<usize>, t: &mut Vec<usize>, n: usize) -> ()
+        requires n < hash.len(), indexed(hash, dist.as_slice(), t.as_slice(), n), n < t.len(),
+        ensures indexed(hash, dist.as_slice(), t.as_slice(), n + 1), t.len() == old(t).len(),
+    {
+        let cap: usize = t.len();
+        let h: usize = home(hash[n], cap);
+        let mut d: usize = 0;
+        while d < cap && t[slot_of(h, d, cap)] != 0
+            invariant d <= cap, forall|e: usize| e < d ==> t[#[trigger] slot(h, e, cap)] != 0,
+            decreases cap - d,
+        {
+            d = d + 1;
+        }
+        proof {
+            if d == cap {
+                full(t.as_slice(), h);
+            }
+        }
+        let s: usize = slot_of(h, d, cap);
+        t[s] = n + 1;
+        dist.push(d);
+        proof {
+            count_set(t.as_slice(), old(t).as_slice(), s, cap);
+        }
     }
 
     #[summary("`t` is `u` with `s` after it")]
@@ -96,10 +187,16 @@ mod intern {
 
     #[summary("`get`'s result: the number that names `s`, or none when no number does")]
     spec fn found(r: Option<usize>, t: &Interner, s: &str) -> bool {
-        match r {
-            None => forall|c: usize, i: usize| c < t.ids.parts.len() && i < t.ids.parts[c].vals.len() ==> #[trigger] std::collections::nth::<String, usize>(&t.ids.parts[c], i) != s,
-            Some(j) => named(t, j, s),
-        }
+        position(r, t.names.as_slice(), s)
+    }
+
+    #[summary("When no slot from `h` around is free, all are taken")]
+    proof fn full(t: &[usize], h: usize)
+        requires h < t.len(), all_around(t, h),
+        ensures count(t, t.len()) == t.len(),
+    {
+        assert(forall|s: usize| s < t.len() ==> slot(h, if s >= h { s - h } else { s + t.len() - h }, t.len()) == s && #[trigger] t[s] != 0);
+        count_all(t, t.len());
     }
 
     #[summary("At most one text more (what a caller needs to intern again)")]
@@ -107,35 +204,71 @@ mod intern {
         u.names.len() <= t.names.len() && t.names.len() <= u.names.len() + 1
     }
 
+    #[summary("`hash` has the hash of each name")]
+    spec fn hashed(names: &[String], hash: &[u64]) -> bool {
+        names.len() == hash.len() && (forall|i: usize| i < names.len() ==> is_hash(#[trigger] hash[i], names[i].as_str()))
+    }
+
+    #[summary("Where the search for a text of hash `h` starts")]
+    #[effects(pure)]
+    fn home(h: u64, cap: usize) -> (r: usize)
+        requires cap > 0,
+        ensures r < cap,
+    {
+        let m: usize = h as usize & cap - 1;
+        if m < cap {
+            m
+        } else {
+            0
+        }
+    }
+
     spec fn id_pos(t: &Interner, i: usize) -> bool {
         i < t.names.len()
     }
 
-    #[summary("A new key mapped to the next number, its name added at that number, keeps the map and the names consistent. Over any `Ord` keys: the instance for `String` is the same statement")]
-    #[uses(std::collections::map_sound)]
-    proof fn insert_keeps<K: Ord>(m: &std::collections::BTreeMap<K, usize>, n: &std::collections::BTreeMap<K, usize>, names: &[K], before: &[K], k: &K)
-        requires insert_pre::<K>(m, n, names, before, k),
-        ensures consistent::<K>(m, names),
+    #[summary("Puts the last name in the table, which is built anew with twice the slots when three quarters are taken")]
+    #[effects(alloc)]
+    fn index_last(hash: &[u64], dist: &mut Vec<usize>, t: &mut Vec<usize>, n: usize) -> ()
+        requires n < hash.len(), indexed(hash, dist.as_slice(), t.as_slice(), n),
+        ensures indexed(hash, dist.as_slice(), t.as_slice(), n + 1),
     {
-        std::collections::one_value::<K, usize>(m, k, before.len());
-        others_keep::<K>(m, n, before, k);
-        joined::<K>(m, names, before, k);
+        let len: usize = t.len();
+        if n >= len / 4 * 3 {
+            *dist = Vec::new();
+            rebuild(hash, dist, t, n, if len == 0 { 8 } else { len * 2 });
+        }
+        enter(hash, dist, t, n);
     }
 
-    spec fn insert_pre<K: Ord>(m: &std::collections::BTreeMap<K, usize>, n: &std::collections::BTreeMap<K, usize>, names: &[K], before: &[K], k: &K) -> bool {
-        std::collections::map_sound::<K, usize>(m) && std::collections::maps::<K, usize>(m, k, before.len()) && std::collections::kept::<K, usize>(n.parts.as_slice(), m.parts.as_slice(), k) && consistent::<K>(n, before) && appended::<K>(names, before, k)
+    #[summary("The first `n` names are in the table and nothing else: each `dist` slots after its home, with no free slot before it")]
+    spec fn indexed(hash: &[u64], dist: &[usize], t: &[usize], n: usize) -> bool {
+        n <= hash.len() && dist.len() == n && t.len() < 1152921504606846976 && count(t, t.len()) == n && (n > 0 ==> t.len() > 0) && (forall|s: usize| s < t.len() ==> linked(hash, dist, t, n, #[trigger] t[s], s)) && (forall|i: usize| i < n ==> #[trigger] dist[i] < t.len() && t[slot(home(hash[i], t.len()), dist[i], t.len())] == i + 1) && (forall|j: usize, d: usize| j < n && d < dist[j] ==> t[#[trigger] slot(home(hash[j], t.len()), d, t.len())] != 0)
+    }
+
+    spec fn is_hash(x: u64, s: &str) -> bool {
+        x == spread(mixed(s.as_bytes(), s.len()))
     }
 
     spec fn is_name(r: bool, t: &Interner, i: usize, s: &str) -> bool {
         r == (t.names[i] == s)
     }
 
-    #[summary("`k` at the next number and the other keys as before: the map and the names are consistent")]
-    #[uses(appended, consistent, others, std::collections::only)]
-    proof fn joined<K: Ord>(m: &std::collections::BTreeMap<K, usize>, names: &[K], before: &[K], k: &K)
-        requires others::<K>(m, before, k), std::collections::only::<K, usize>(m.parts.as_slice(), k, before.len()), appended::<K>(names, before, k),
-        ensures consistent::<K>(m, names),
-    {}
+    #[summary("What slot `s` holds, `e`: free, or a name that belongs there")]
+    spec fn linked(hash: &[u64], dist: &[usize], t: &[usize], n: usize, e: usize, s: usize) -> bool {
+        e == 0 || e <= n && slot(home(hash[e - 1], t.len()), dist[e - 1], t.len()) == s
+    }
+
+    #[summary("FNV-1a of the first `n` bytes of `s`")]
+    spec fn mixed(s: &[u8], n: usize) -> u64
+        decreases n,
+    {
+        if n == 0 || n > s.len() {
+            14695981039346656037
+        } else {
+            step(mixed(s, n - 1), s[n - 1])
+        }
+    }
 
     spec fn name_room(out: &str, t: &Interner, i: usize) -> bool {
         i < t.names.len() && out.len() + t.names[i].len() <= 9223372036854775807
@@ -146,24 +279,66 @@ mod intern {
         r < t.names.len() && t.names[r] == s
     }
 
-    #[summary("The keys of `m` but `k` are mapped to their numbers")]
-    spec fn others<K: Ord>(m: &std::collections::BTreeMap<K, usize>, names: &[K], k: &K) -> bool {
-        forall|c: usize, i: usize| c < m.parts.len() && i < m.parts[c].vals.len() && #[trigger] std::collections::nth::<K, usize>(&m.parts[c], i) != *k ==> 0 <= m.parts[c].vals[i] && m.parts[c].vals[i] < names.len() && names[m.parts[c].vals[i]] == std::collections::nth::<K, usize>(&m.parts[c], i)
+    #[summary("None of the first `n` names is `s`")]
+    spec fn none_is(names: &[String], s: &str, n: usize) -> bool {
+        forall|i: usize| i < n ==> #[trigger] names[i] != s
     }
 
-    #[uses(consistent, others, std::collections::kept, std::collections::twin)]
-    proof fn others_keep<K: Ord>(m: &std::collections::BTreeMap<K, usize>, n: &std::collections::BTreeMap<K, usize>, before: &[K], k: &K)
-        requires std::collections::map_sound::<K, usize>(m), std::collections::kept::<K, usize>(n.parts.as_slice(), m.parts.as_slice(), k), consistent::<K>(n, before),
-        ensures others::<K>(m, before, k),
-    {}
+    #[summary("No name of hash `x` less than `d` slots after its home is `s`")]
+    spec fn passed(names: &[String], hash: &[u64], dist: &[usize], x: u64, d: usize, s: &str) -> bool {
+        forall|i: usize| i < names.len() && hash[i] == x && #[trigger] dist[i] < d ==> names[i] != s
+    }
+
+    #[summary("`r` is where `s` is among the names, or it is not there")]
+    spec fn position(r: Option<usize>, names: &[String], s: &str) -> bool {
+        match r {
+            None => none_is(names, s, names.len()),
+            Some(i) => i < names.len() && names[i] == s,
+        }
+    }
 
     #[summary("`out` is `before` with the name of `i` after it")]
     spec fn pushed_name(out: &str, before: &str, t: &Interner, i: usize) -> bool {
         i < t.names.len() && followed(out.as_bytes(), before.as_bytes(), t.names[i].as_bytes())
     }
 
+    #[summary("Builds the table anew with `cap0` slots, or more if they do not suffice, and the first `n` names in it")]
+    #[effects(alloc)]
+    #[uses(linked)]
+    fn rebuild(hash: &[u64], dist: &mut Vec<usize>, t: &mut Vec<usize>, n: usize, cap0: usize) -> ()
+        requires n < hash.len(), dist.len() == 0,
+        ensures indexed(hash, dist.as_slice(), t.as_slice(), n), n < t.len(),
+    {
+        let cap: usize = if cap0 > n {
+            cap0
+        } else {
+            n + 1
+        };
+        *t = Vec::new();
+        t.resize(cap, 0);
+        proof {
+            count_none(t.as_slice(), cap);
+        }
+        for i in 0..n
+            invariant n < hash.len(), n < cap, t.len() == cap, indexed(hash, dist.as_slice(), t.as_slice(), i),
+        {
+            enter(hash, dist, t, i);
+        }
+    }
+
     spec fn room(t: &Interner) -> bool {
         t.names.len() + 1 < 1152921504606846975
+    }
+
+    #[summary("A name that is `s` has its hash")]
+    proof fn same_mixed(names: &[String], i: usize, s: &str, n: usize)
+        requires i < names.len(), names[i] == s, n <= s.len(),
+        ensures mixed(names[i].as_bytes(), n) == mixed(s.as_bytes(), n),
+        decreases n,
+    {
+        if n > 0 {
+            same_mixed(names, i, s, n - 1);
+        }
     }
 
     #[summary("`a` and `b` are the same texts in the same order")]
@@ -171,11 +346,94 @@ mod intern {
         a.len() == b.len() && (forall|i: usize| i < a.len() ==> #[trigger] a[i] == b[i])
     }
 
+    #[summary("Finds `s`: from its home on, until it or a free slot")]
+    #[effects(pure)]
+    #[uses(linked)]
+    fn seek(names: &[String], hash: &[u64], dist: &[usize], t: &[usize], s: &str) -> (r: Option<usize>)
+        requires indexed(hash, dist, t, names.len()), hashed(names, hash),
+        ensures position(r, names, s),
+    {
+        let x: u64 = text(s);
+        let cap: usize = t.len();
+        if cap == 0 {
+            return None;
+        }
+        let h: usize = home(x, cap);
+        for d in 0..cap
+            invariant cap == t.len(), h < cap, h == home(x, cap), is_hash(x, s), names.len() == hash.len(), indexed(hash, dist, t, hash.len()), hashed(names, hash), passed(names, hash, dist, x, d, s),
+        {
+            let e: usize = t[slot_of(h, d, cap)];
+            if e == 0 {
+                break;
+            }
+            if hash[e - 1] == x && names[e - 1] == s {
+                return Some(e - 1);
+            }
+        }
+        proof {
+            absent(names, hash, x, s, names.len());
+        }
+        None
+    }
+
     spec fn size(r: usize, t: &Interner) -> bool {
         r == t.names.len()
     }
 
+    #[summary("The slot `d` places after `h` in a table of `cap` slots, around its end")]
+    spec fn slot(h: usize, d: usize, cap: usize) -> usize {
+        if h + d < cap {
+            h + d
+        } else {
+            h + d - cap
+        }
+    }
+
+    #[effects(pure)]
+    fn slot_of(h: usize, d: usize, cap: usize) -> (r: usize)
+        requires h < cap, d < cap, cap < 1152921504606846976,
+        ensures r == slot(h, d, cap), r < cap,
+    {
+        let s: usize = h + d;
+        if s < cap {
+            s
+        } else {
+            s - cap
+        }
+    }
+
     spec fn sound(t: &Interner) -> bool {
-        consistent::<String>(&t.ids, t.names.as_slice())
+        hashed(t.names.as_slice(), t.hash.as_slice()) && indexed(t.hash.as_slice(), t.dist.as_slice(), t.table.as_slice(), t.names.len())
+    }
+
+    #[effects(pure)]
+    fn spread(h: u64) -> u64 {
+        let y: u64 = (h ^ h >> 30).wrapping_mul(13787848793156543929);
+        y ^ y >> 27
+    }
+
+    #[summary("One byte more in the hash (FNV-1a)")]
+    #[effects(pure)]
+    fn step(h: u64, b: u8) -> u64 {
+        (h ^ b as u64).wrapping_mul(1099511628211)
+    }
+
+    #[summary("The hash of a text, byte by byte (FNV-1a), its bits spread at the end (SplitMix64's first half)")]
+    #[effects(pure)]
+    fn text(s: &str) -> (r: u64)
+        ensures is_hash(r, s),
+    {
+        let mut h: u64 = 14695981039346656037;
+        for i in 0..s.len()
+            invariant h == mixed(s.as_bytes(), i),
+        {
+            h = step(h, s.as_bytes()[i]);
+        }
+        spread(h)
+    }
+
+    #[summary("No name of hash `x` is `s`")]
+    spec fn unmet(names: &[String], hash: &[u64], x: u64, s: &str) -> bool {
+        forall|i: usize| i < names.len() && hash[i] == x ==> #[trigger] names[i] != s
     }
 }

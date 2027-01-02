@@ -1,4 +1,4 @@
-#[summary("std::utf8 differential test: prints `valid_up_to` of each line of standard input, whose bytes may be anything (tests/stdlib.rs)")]
+#[summary("std::utf8 differential test: of each line of standard input, whose bytes may be anything, prints `valid_up_to`, whether `String::from_utf8` takes it, and how it stands to the last one taken (tests/stdlib.rs)")]
 mod diff {
     #[effects(alloc, io, nondet)]
     fn main() -> () {
@@ -8,18 +8,25 @@ mod diff {
             Err(e) => { return; },
         }
         let mut from: usize = 0;
+        let mut last: String = String::new();
         for i in 0..all.len()
             invariant from <= i,
         {
             if all[i] == b'\n' {
-                show(&all[from..i]);
+                show(&all[from..i], &mut last);
                 from = i + 1;
             }
         }
     }
 
-    #[effects(io)]
-    fn show(line: &[u8]) -> () {
+    #[effects(alloc, io)]
+    fn show(line: &[u8], last: &mut String) -> () {
         print_u64(std::utf8::valid_up_to(line) as u64);
+        let mut v: Vec<u8> = Vec::new();
+        v.extend_from_slice(line);
+        match String::from_utf8(v) {
+            Ok(t) => { print_u64(if t.as_str() == last.as_str() { 1 } else if t.as_str() < last.as_str() { 0 } else { 2 }); *last = t; },
+            Err(w) => print_u64(9),
+        }
     }
 }

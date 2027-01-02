@@ -1109,6 +1109,10 @@ fn std_utf8_agrees_with_rust() {
             }
         }
         let mut v = text.into_bytes();
+        // Texts that share a beginning with the one before, or are it.
+        if let (0, Some(w)) = (rng.below(4), cases.last()) {
+            v = w.clone();
+        }
         if !v.is_empty() {
             let at = rng.below(v.len());
             match rng.below(4) {
@@ -1129,9 +1133,11 @@ fn std_utf8_agrees_with_rust() {
         .unwrap();
     assert!(run.status.success());
     let got = String::from_utf8(run.stdout).unwrap();
-    assert_eq!(got.lines().count(), n);
+    assert_eq!(got.lines().count(), 2 * n);
     let mut bad = 0;
-    for (g, v) in got.lines().zip(&cases) {
+    let got: Vec<&str> = got.lines().collect();
+    let mut last = "";
+    for (g, v) in got.chunks(2).zip(&cases) {
         let want = match std::str::from_utf8(v) {
             Ok(_) => v.len(),
             Err(e) => {
@@ -1139,7 +1145,12 @@ fn std_utf8_agrees_with_rust() {
                 e.valid_up_to()
             }
         };
-        assert_eq!(g, want.to_string(), "std::utf8 differs on {v:?}");
+        assert_eq!(g[0], want.to_string(), "std::utf8 differs on {v:?}");
+        let order = match std::str::from_utf8(v) {
+            Ok(t) => std::mem::replace(&mut last, t).cmp(t).reverse() as i8 + 1,
+            Err(_) => 9,
+        };
+        assert_eq!(g[1], order.to_string(), "text differs on {v:?}");
     }
     assert!(bad > n / 10, "only {bad} texts of {n} are ill-formed");
     let _ = fs::remove_dir_all(&dir);

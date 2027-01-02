@@ -1,16 +1,32 @@
 #[summary("Standard library std::intern: numbers each word (the next number when it first comes, the same number when it comes again) and gets the name back by number (ADR-0092 §2)")]
 mod uses_intern {
-    spec fn short(s: &str) -> bool {
-        s.len() < 1000
-    }
-
-    // `a` begins or ends the text, or follows a space.
     spec fn after_space(s: &str, a: usize) -> bool {
-        a == 0 || a == s.len() || (a < s.len() && s.as_bytes()[a - 1] == 32)
+        a == 0 || a == s.len() || a < s.len() && s.as_bytes()[a - 1] == 32
     }
 
-    // The number of each word of `s` (between single spaces), then the
-    // names by number.
+    #[effects(alloc, io)]
+    fn main() -> () {
+        number("fn main let x let y fn é x");
+        number("");
+        many();
+    }
+
+    #[summary("Enough texts for the table to be built anew several times")]
+    #[effects(alloc, io)]
+    fn many() -> () {
+        let mut t: std::intern::Interner = std::intern::Interner::new();
+        let mut sum: u64 = 0;
+        for i in 0..3000 {
+            let k: u64 = i as u64;
+            let mut w: String = String::new();
+            std::num::push_u64(&mut w, k * k % 977);
+            let id: usize = t.intern(w.as_str());
+            sum = sum.wrapping_mul(31).wrapping_add(id as u64);
+        }
+        print_u64(t.len() as u64);
+        print_u64(sum);
+    }
+
     #[effects(alloc, io)]
     fn number(s: &str) -> ()
         requires short(s),
@@ -38,10 +54,7 @@ mod uses_intern {
         }
         match t.get("let") {
             None => print_str("no let\n"),
-            Some(i) => {
-                print_str("let is ");
-                print_u64(i as u64);
-            }
+            Some(i) => { print_str("let is "); print_u64(i as u64); },
         }
         match t.get("while") {
             None => print_str("no while\n"),
@@ -58,9 +71,7 @@ mod uses_intern {
         }
     }
 
-    #[effects(alloc, io)]
-    fn main() -> () {
-        number("fn main let x let y fn é x");
-        number("");
+    spec fn short(s: &str) -> bool {
+        s.len() < 1000
     }
 }

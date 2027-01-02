@@ -34,6 +34,9 @@ The language surface carries its own version, apart from the compiler crate's.
 - `std::sha256::digest` takes no memory from the heap: a short HMAC from 1.4 times the time of Rust's to 1.3. The contract is the same.
 - `std::json::quote(s)`: `s` as a JSON string, in a buffer with room for it from the start. On lines of source text, the time of `serde_json::to_string`; `push_string` into an empty `String` takes 1.5 times, since the buffer grows.
 - `std::base64::encode` writes two groups a step into a buffer of the full length: from 1.25 times the time of Rust's to 1.05. The contract is the same.
+- `String::from_utf8` passes ASCII 32 bytes at a time: on English text, from 5.3 times the time of Rust's to 1.3. Comparing two texts has no branch on what the bytes say: from 3.0 times to 0.85.
+- `std::intern` finds a text's number by a hash table, not a sorted map: from 3.3 times the time of Rust's `HashMap` to 0.65. `Interner::get` no longer allocates. The contracts of the functions say the same; the table's fields are others. The hash has no key, so many texts chosen to have one hash make it slow.
+- `std::num::parse_u64_hex` from 3.2 times the time of Rust's to 1.2, and `Doc::string_value` of `std::json` copies what stands between two escapes at once. The contracts are the same.
 
 ### Compiler
 

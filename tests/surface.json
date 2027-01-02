@@ -615,12 +615,27 @@
    "kind": "result changed",
    "name": "tests/run/std_json.bmb",
    "reason": "std::json's `quote` takes a little more room at the start: the program reads the library's new definitions, and the language is the same"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_json.bmb",
+   "reason": "std::json::unquoted copies the bytes between two escapes at once, so its proof is another; the contract and the output are the same"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_num.bmb",
+   "reason": "std::num reads hexadecimal digits without a branch on their kind, so its proof is another; the contract and the output are the same"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_intern.bmb",
+   "reason": "the test interns enough texts for the hash table of std::intern to grow several times"
   }
  ],
  "programs": {
   "lib/std": {
-   "out": "c9d4068c30da162e",
-   "src": "03dab99f04d59a81"
+   "out": "b8e1b15bbe576aa0",
+   "src": "a224d5c2e17cff81"
   },
   "tests/check/err/arith_methods.bmb": {
    "out": "0316b2e9f7cbdc81",
@@ -1279,11 +1294,11 @@
    "src": "0395880defff613d"
   },
   "tests/run/std_intern.bmb": {
-   "out": "a9e6e7f0408a19b5",
-   "src": "95ba6f81a6925d5c"
+   "out": "edf9695a9553a4c4",
+   "src": "7c49608734fd403a"
   },
   "tests/run/std_json.bmb": {
-   "out": "6477b7a3b6ee2b7b",
+   "out": "652190f452f2ca2e",
    "src": "c9f0ce07ea273fde"
   },
   "tests/run/std_moved_values.bmb": {
@@ -1291,7 +1306,7 @@
    "src": "c78467082742aabc"
   },
   "tests/run/std_num.bmb": {
-   "out": "84a0849e7d0e02da",
+   "out": "74e0265fcfd755c1",
    "src": "eb128fb3ff93de22"
   },
   "tests/run/std_slice.bmb": {

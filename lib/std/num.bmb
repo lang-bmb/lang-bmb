@@ -167,15 +167,17 @@ mod num {
     fn hex_of(c: u8) -> (r: u64)
         ensures hex_digit_value(r, c),
     {
-        if c >= b'0' && c <= b'9' {
-            (c - b'0') as u64
-        } else if c >= b'a' && c <= b'f' {
-            (c - 87) as u64
-        } else if c >= b'A' && c <= b'F' {
-            (c - 55) as u64
+        let u: u8 = c.wrapping_sub(48);
+        let l: u8 = (c | 32).wrapping_sub(97);
+        assert(97 <= c | 32 && c | 32 <= 102 ==> 97 <= c && c <= 102 && c | 32 == c || 65 <= c && c <= 70) by (bit_vector);
+        assert(97 <= c && c <= 102 ==> c | 32 == c) by (bit_vector);
+        assert(65 <= c && c <= 70 ==> c | 32 == c + 32) by (bit_vector);
+        let v: u8 = if l < 6 {
+            l + 10
         } else {
             16
-        }
+        };
+        (if u < 10 { u } else { v }) as u64
     }
 
     #[summary("The hexadecimal text of `x` reads back as `x`")]
@@ -506,6 +508,17 @@ mod num {
         let mut bad: bool = false;
         let mut over: bool = false;
         let mut i: usize = a;
+        while i < s.len() && acc < 1152921504606846976
+            invariant scanning_hex(s, a, i, acc, false, false),
+            decreases s.len() - i,
+        {
+            let d: u64 = hex_of(s[i]);
+            if d == 16 {
+                return None;
+            }
+            acc = acc * 16 + d;
+            i = i + 1;
+        }
         while i < s.len() && !bad
             invariant scanning_hex(s, a, i, acc, bad, over),
             decreases s.len() - i,
