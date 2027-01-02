@@ -91,22 +91,42 @@ mod slice {
         forall|i: usize, j: usize| i < j && j < r.len() ==> #[trigger] r[i] != #[trigger] r[j]
     }
 
-    #[summary("The first `n` keys go down")]
-    spec fn falling<T: Ord>(keys: &[T], n: usize) -> bool {
-        forall|a: usize, b: usize| a < b && b < n ==> #[trigger] keys[b] < #[trigger] keys[a]
+    #[summary("The keys of `lo..hi` go down")]
+    spec fn falling<T: Ord>(keys: &[T], lo: usize, hi: usize) -> bool {
+        forall|a: usize, b: usize| lo <= a && a < b && b < hi ==> #[trigger] keys[b] < #[trigger] keys[a]
     }
 
-    #[summary("Whether every key is below the one before it: a scan that ends at the first that is not")]
+    #[summary("Whether every key of `lo..hi` is below the one before it: a scan that ends at the first that is not")]
     #[effects(pure)]
     #[uses(falling)]
-    fn falls<T: Ord>(keys: &[T]) -> (r: bool)
-        ensures r ==> falling::<T>(keys, keys.len()),
+    fn falls<T: Ord>(keys: &[T], lo: usize, hi: usize) -> (r: bool)
+        requires hi <= keys.len(),
+        ensures r ==> falling::<T>(keys, lo, hi),
     {
-        for i in 1..keys.len()
-            invariant falling::<T>(keys, i),
+        for i in lo..hi
+            invariant falling::<T>(keys, lo, i),
         {
-            if !(keys[i] < keys[i - 1]) {
+            if i > lo && !(keys[i] < keys[i - 1]) {
                 return false;
+            }
+        }
+        true
+    }
+
+    #[summary("Whether the keys go from up to down or back at most eight times: then halving them soon ends at parts that only go one way")]
+    #[effects(pure)]
+    fn few_turns<T: Ord>(keys: &[T]) -> (r: bool) {
+        let mut down: bool = false;
+        let mut turns: usize = 0;
+        for i in 1..keys.len()
+            invariant turns <= 8,
+        {
+            if (keys[i] < keys[i - 1]) != down {
+                if turns == 8 {
+                    return false;
+                }
+                turns = turns + 1;
+                down = !down;
             }
         }
         true
@@ -129,7 +149,7 @@ mod slice {
         requires lo <= hi, level::<T>(keys, lo, hi),
         ensures r.len() == hi - lo, between(r.as_slice(), lo, hi), ordered::<T>(keys, r.as_slice()),
     {
-        let mut out: Vec<usize> = Vec::new();
+        let mut out: Vec<usize> = Vec::with_capacity(if hi - lo < 1000000000000 { hi - lo } else { 0 });
         for i in lo..hi
             invariant out.len() == i - lo, forall|k: usize| k < out.len() ==> #[trigger] out[k] == lo + k,
         {
@@ -383,10 +403,10 @@ mod slice {
         ensures sorted_order::<T>(out.as_slice(), keys),
     {
         let n: usize = keys.len();
-        if n > 16 && n < 1000000000000 && !climbs::<T>(keys, 0, n) {
-            if falls::<T>(keys) {
-                return turned::<T>(keys);
-            }
+        if n > 16 && falls::<T>(keys, 0, n) {
+            return turned::<T>(keys, 0, n);
+        }
+        if n > 16 && n < 1000000000000 && !few_turns::<T>(keys) {
             let mut v: Vec<usize> = Vec::with_capacity(n);
             for i in 0..n
                 invariant n == keys.len(), v.len() == i, forall|k: usize| k < i ==> #[trigger] v[k] == k,
@@ -402,7 +422,7 @@ mod slice {
         sort_range::<T>(keys, 0, n)
     }
 
-    #[summary("The positions `lo..hi` in stable order by `keys`: as they are when the keys never go down, else each half, then merged")]
+    #[summary("The positions `lo..hi` in stable order by `keys`: as they are when the keys never go down, from the last when they go down, else each half, then merged")]
     #[effects(alloc)]
     #[uses(before)]
     fn sort_range<T: Ord>(keys: &[T], lo: usize, hi: usize) -> (r: Vec<usize>)
@@ -412,6 +432,8 @@ mod slice {
     {
         if climbs::<T>(keys, lo, hi) {
             in_place::<T>(keys, lo, hi)
+        } else if falls::<T>(keys, lo, hi) {
+            turned::<T>(keys, lo, hi)
         } else if hi - lo <= 16 {
             insert_range::<T>(keys, lo, hi)
         } else {
@@ -464,19 +486,18 @@ mod slice {
         split::<T>(keys, v, b, c + 1, hi, true, p, hf, h, left - 1)
     }
 
-    #[summary("The positions from the last to the first, when the keys go down")]
+    #[summary("The positions `lo..hi` from the last to the first, when their keys go down")]
     #[effects(alloc)]
-    #[uses(before, below, falling, ordered_but)]
-    fn turned<T: Ord>(keys: &[T]) -> (r: Vec<usize>)
-        requires falling::<T>(keys, keys.len()), keys.len() < 1000000000000,
-        ensures sorted_order::<T>(r.as_slice(), keys),
+    #[uses(before, falling)]
+    fn turned<T: Ord>(keys: &[T], lo: usize, hi: usize) -> (r: Vec<usize>)
+        requires lo <= hi, falling::<T>(keys, lo, hi),
+        ensures r.len() == hi - lo, between(r.as_slice(), lo, hi), ordered::<T>(keys, r.as_slice()),
     {
-        let n: usize = keys.len();
-        let mut out: Vec<usize> = Vec::with_capacity(n);
-        for i in 0..n
-            invariant n == keys.len(), out.len() == i, forall|k: usize| k < i ==> #[trigger] out[k] == n - 1 - k,
+        let mut out: Vec<usize> = Vec::with_capacity(if hi - lo < 1000000000000 { hi - lo } else { 0 });
+        for i in lo..hi
+            invariant out.len() == i - lo, forall|k: usize| k < out.len() ==> #[trigger] out[k] == hi - 1 - k,
         {
-            out.push(n - 1 - i);
+            out.push(hi - 1 - (i - lo));
         }
         out
     }

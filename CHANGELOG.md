@@ -29,6 +29,7 @@ The language surface carries its own version, apart from the compiler crate's.
 - `std::base64::decode` goes over the text once: from 1.7 times the time of Rust's to 1.2. `std::json::push_string` passes four plain bytes at a time and takes about two thirds of the time it took. The contracts are the same.
 - `std::num::push_u64` writes two digits a step: from 1.3 times the time of Rust's to 0.9. `std::slice::sort_indices` stops at a part whose keys are equal: on sixteen different values, from 2.3 times to 1.2. `BTreeMap` with keys of text, from 2.0 times to 1.5. The contracts are the same.
 - A part of `std::collections::BTreeMap` keeps its first key apart (ADR-0213): on a million random keys from 1.6 times the time of Rust's to between 1.1 and 1.3. A specification that wrote `m.parts[c].keys[i]` writes `std::collections::nth(&m.parts[c], i)`.
+- `std::slice::sort_indices` merges the parts of keys that only change direction a few times: keys that go up and then down, from 3.8 times the time of Rust's to 0.9. `std::num` reads a decimal number with one test for room a digit instead of two: from 1.1 times to 0.95. The contracts are the same.
 - `std::json::quote(s)`: `s` as a JSON string, in a buffer with room for it from the start. On lines of source text, 1.15 times the time of `serde_json::to_string`; `push_string` into an empty `String` takes 1.5 times, since the buffer grows.
 - `std::base64::encode` writes two groups a step into a buffer of the full length: from 1.25 times the time of Rust's to 1.05. The contract is the same.
 
