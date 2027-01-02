@@ -63,7 +63,7 @@ step "programs of the differential cases, built by stage2"
 python3 scripts/difftest.py build tests/port/cases.json target/stage2-build --bmb "$rust" \
   --proof target/stage2-proof --port "$stage2" > /dev/null || true
 
-port_shards=6
+port_shards=10
 port_jobs=()
 for i in $(seq 1 "$port_shards"); do
   port_jobs+=(--job "port difftest $i/$port_shards=python3 scripts/difftest.py run tests/port/cases.json --bmb $rust --built target/stage2-build --shard $i/$port_shards")
@@ -73,7 +73,7 @@ done
 # was the longest job and passed the time limit on a slow machine. What only
 # all the parts tell together, a table of the checker that no edit changes,
 # is asked after the jobs.
-audit_shards=3
+audit_shards=5
 audit_jobs=()
 audit_parts=()
 rm -rf target/stage2-key-audit

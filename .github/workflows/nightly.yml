@@ -75,7 +75,7 @@ jobs:
         env:
           BMB_SOUND_ITERS: "200"
           BMB_SOUND_SEED: ${{ github.run_number }}000
-        run: cargo test --release --test soundness --test soundness_loops --test soundness_calls --test soundness_data -- --nocapture
+        run: cargo test --release --test soundness --test soundness_loops --test soundness_calls --test soundness_data --test soundness_places -- --nocapture
 
   # The four soundness fuzzers that also build and run their programs: about
   # half of the eight's time on a CI runner (51 to 60% on the nights read).

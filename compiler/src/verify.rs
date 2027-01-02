@@ -12308,6 +12308,11 @@ fn ground_instances(axioms: &[AxiomParts], text: &str, depth: usize) -> (String,
             collect_apps(e, axioms, &BTreeSet::new(), &mut apps);
         }
         for (ax, args, bound) in apps {
+            // Definitions that apply each other grow without end in size; the
+            // longest the library, the port and the packages ask is 1.3 MB.
+            if out.len() > 4 << 20 {
+                return (out, false);
+            }
             let Some((inst, body)) = instance(ax, &args, &bound) else {
                 complete = false;
                 continue;

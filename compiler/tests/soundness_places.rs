@@ -17,6 +17,7 @@ use std::process::Command;
 mod common;
 
 use common::cli;
+use common::scalar::Rng;
 use common::scalar::field;
 
 /// What the functions of `PLACES` call.
@@ -331,11 +332,12 @@ fn statuses(src: &str) -> BTreeMap<String, String> {
         .collect()
 }
 
-#[test]
-fn the_proof_says_what_the_program_prints() {
+/// Runs each function for `a` true and false and asks the proof about what
+/// was printed. The names of those whose value is not proved.
+fn judge(places: &[(String, String)]) -> Vec<String> {
     let mut src = String::new();
     let mut calls = String::new();
-    for (name, body) in PLACES {
+    for (name, body) in places {
         src.push_str(&function(name, body, ""));
         for a in [true, false] {
             let _ = writeln!(calls, "        print_i64(m::{name}({a}) as i64);");
@@ -347,7 +349,7 @@ fn the_proof_says_what_the_program_prints() {
     );
     let dir = cli::fresh_dir();
     let files = [("p.bmb".to_string(), src)];
-    let out = cli::emit_llvm(&files, &dir, None, false);
+    let out = cli::emit_llvm(&files, &dir, None, true);
     let ir = out.ir.unwrap_or_else(|| panic!("{}", out.output));
     let exe = dir.join("p");
     cli::build(&ir, &exe).unwrap();
@@ -355,10 +357,10 @@ fn the_proof_says_what_the_program_prints() {
     assert!(run.status.success());
     let printed = String::from_utf8(run.stdout).unwrap();
     let values: Vec<&str> = printed.lines().collect();
-    assert_eq!(values.len(), 2 * PLACES.len());
+    assert_eq!(values.len(), 2 * places.len());
 
     let (mut right, mut wrong) = (String::new(), String::new());
-    for ((name, body), v) in PLACES.iter().zip(values.chunks(2)) {
+    for ((name, body), v) in places.iter().zip(values.chunks(2)) {
         let (t, f) = (v[0], v[1]);
         let says = format!("        ensures a ==> r == {t}, !a ==> r == {f},\n");
         right.push_str(&function(name, body, &says));
@@ -369,14 +371,133 @@ fn the_proof_says_what_the_program_prints() {
     }
     let right = statuses(&module(&right));
     let wrong = statuses(&module(&wrong));
-    for (name, _) in PLACES {
-        assert_eq!(
-            right[*name], "verified",
-            "what `{name}` returns is not proved"
-        );
+    for (name, body) in places {
         for end in ["if", "not"] {
             let status = &wrong[&format!("{name}_{end}")];
-            assert_ne!(status, "verified", "a false promise of `{name}` is proved");
+            assert_ne!(
+                status, "verified",
+                "a false promise of `{name}` is proved: {body}"
+            );
+        }
+    }
+    let proved = |n: &String| right[n] == "verified";
+    places
+        .iter()
+        .map(|(n, _)| n.clone())
+        .filter(|n| !proved(n))
+        .collect()
+}
+
+#[test]
+fn the_proof_says_what_the_program_prints() {
+    let places: Vec<(String, String)> = PLACES
+        .iter()
+        .map(|(n, b)| (n.to_string(), b.to_string()))
+        .collect();
+    assert_eq!(
+        judge(&places),
+        Vec::<String>::new(),
+        "what these return is not proved"
+    );
+}
+
+/// Places with a hole `%` for a `u32`; `#` is a number that no other name has.
+const NUMBER: &[&str] = &[
+    "add(%, x)",
+    "add(x, %)",
+    "(% + x)",
+    "(x + %)",
+    "{ x = %; x + 1 }",
+    "{ x = x + %; x }",
+    "{ let q#: u32 = %; q# + x }",
+    "(if % < 4 { x } else { x + 1 })",
+    "(if a { % } else { x })",
+    "(if a { x } else { % })",
+    "{ let t#: [u32; 3] = [x, %, x]; t#[0] + t#[1] * 2 + t#[2] }",
+    "{ let t#: [u32; 2] = [4, 6]; let i#: u32 = %; t#[({ x = x + 1; i# } & 1) as usize] + x }",
+    "{ let mut t#: [u32; 2] = [4, 6]; t#[({ x = x + 1; x } & 1) as usize] = %; t#[0] + t#[1] * 2 }",
+    "{ let p#: P = P { l: %, r: x }; p#.l * 2 + p#.r }",
+    "{ let p#: P = P { l: x, r: % }; p#.l * 2 + p#.r }",
+    "(match Some(%) { None => 0, Some(y#) => y# + x })",
+    "(match pick(a) { None => %, Some(y#) => y# + x })",
+    "(match pick(a) { None => x, Some(y#) => y# + % })",
+    "{ let q#: u32 = %; add(add(x, 0), bump(&mut x)) + q# }",
+    "{ if a { return %; } x }",
+    "{ let z#: u32 = %; if z# > 5 { x = z#; } x }",
+    "((% as u64) as u32)",
+    "(loop decreases 0, { break (%); })",
+    "(x + loop decreases 0, { x = %; break x; })",
+];
+
+/// Places with a hole for a `bool`.
+const TRUTH: &[&str] = &[
+    "(if % { x } else { x + 7 })",
+    "(if a && % { x } else { x + 7 })",
+    "(if % && a { x } else { x + 7 })",
+    "(if a || % { x } else { x + 7 })",
+    "(if % || a { x } else { x + 7 })",
+    "(if !(a && %) { x } else { x + 7 })",
+    "(if !(!a || %) { x } else { x + 7 })",
+    "(if % == a { x } else { x + 7 })",
+    "(if a != % { x } else { x + 7 })",
+    "(if a && % && x > 2 { x } else { x + 7 })",
+    "(if (a || %) && x < 6 { x } else { x + 7 })",
+    "(if a { x + 3 } else if % { x } else { x + 7 })",
+    "{ let b#: bool = a && %; if b# { x } else { x + 7 } }",
+];
+
+/// What stands in the innermost hole: it writes, and may leave the function.
+const LEAVES: &[&str] = &[
+    "{ x = x + 2; x }",
+    "{ if a { return x + 40; } x = 6; x }",
+    "{ if !a { return x + 30; } x = x + 3; x - 1 }",
+    "{ x = 3; if a { return x; } x - 2 }",
+    "{ let g#: u32 = match pick(a) { None => { return x + 9; }, Some(y#) => y# }; x = g# + 1; g# }",
+];
+
+/// A place in a place in a place, by chance: what the fixed list above holds
+/// one at a time. Of 219 functions of this kind the compiler that took the
+/// right side of `&&` for evaluated proved 53 false promises.
+fn nested(rng: &mut Rng) -> String {
+    let mut names = 0;
+    let mut fill = |shape: &str, hole: &str| {
+        names += 1;
+        shape.replace('%', hole).replace('#', &names.to_string())
+    };
+    let mut e = fill(LEAVES[rng.below(LEAVES.len())], "");
+    for _ in 0..1 + rng.below(3) {
+        let k = rng.below(NUMBER.len() + TRUTH.len());
+        e = if k < NUMBER.len() {
+            fill(NUMBER[k], &e)
+        } else if rng.chance(50) {
+            fill(TRUTH[k - NUMBER.len()], &format!("({e} < 6)"))
+        } else {
+            fill(
+                TRUTH[k - NUMBER.len()],
+                &format!("({{ x = x + 1; {e} > 3 }})"),
+            )
+        };
+    }
+    format!("let mut x: u32 = 1; let w: u32 = {e}; w * 10 + x")
+}
+
+#[test]
+fn a_place_in_a_place() {
+    let read = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
+    let rounds = read("BMB_SOUND_ITERS").unwrap_or(1).div_ceil(50);
+    let start = read("BMB_SOUND_SEED").unwrap_or(1);
+    for seed in start..start + rounds {
+        let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        let places: Vec<(String, String)> = (0..120)
+            .map(|k| (format!("f{k}"), nested(&mut rng)))
+            .collect();
+        // A loop forgets what it writes: nothing is asked of its proof.
+        for name in judge(&places) {
+            let (_, body) = places.iter().find(|(n, _)| *n == name).unwrap();
+            assert!(
+                body.contains("loop"),
+                "seed {seed}: `{name}` is not proved: {body}"
+            );
         }
     }
 }

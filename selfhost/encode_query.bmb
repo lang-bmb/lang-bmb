@@ -924,9 +924,15 @@ mod encode_query {
                 collect_apps(&frontier[i], axioms, none.as_slice(), &mut apps, 100000);
             }
             let mut cut: bool = false;
+            let mut full: bool = false;
             for i in 0..apps.len()
                 invariant 0 <= i && i <= apps.len(),
             {
+                if out.len() > 4194304 {
+                    complete = false;
+                    cut = true;
+                    full = true;
+                }
                 if !cut && apps[i].ax < axioms.len() {
                     match instance(&axioms[apps[i].ax], apps[i].args.as_slice(), apps[i].bound.as_slice()) {
                         None => { complete = false; },
@@ -934,7 +940,7 @@ mod encode_query {
                     }
                 }
             }
-            if next.len() == 0 {
+            if full || next.len() == 0 {
                 fuel = 0;
             }
             frontier = next;

@@ -284,7 +284,8 @@
           "tests/corpus/*.bmb"
         ],
         "chunk": 1
-      }
+      },
+      "timeout": 1800
     },
     {
       "name": "verify-cache-files",

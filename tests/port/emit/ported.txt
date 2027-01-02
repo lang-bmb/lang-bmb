@@ -7,9 +7,9 @@ compiler/tests/data/std_intern_diff.bmb
 compiler/tests/data/std_num_diff.bmb
 compiler/tests/data/std_sha256_diff.bmb
 compiler/tests/data/std_slice_diff.bmb
-compiler/tests/data/std_utf8_diff.bmb
 compiler/tests/data/std_str_diff.bmb
 compiler/tests/data/std_text_keys_diff.bmb
+compiler/tests/data/std_utf8_diff.bmb
 lib/std/base64.bmb
 lib/std/bytes.bmb
 lib/std/collections.bmb
@@ -527,6 +527,7 @@ tests/verify/fail/spec_array_results.bmb
 tests/verify/fail/spec_range_fail.bmb
 tests/verify/fail/spec_unfolding.bmb
 tests/verify/fail/spec_uses_mutual.bmb
+tests/verify/fail/spec_uses_recursive.bmb
 tests/verify/fail/string_lengths.bmb
 tests/verify/fail/strings.bmb
 tests/verify/fail/structs.bmb
