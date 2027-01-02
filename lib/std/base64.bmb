@@ -568,7 +568,7 @@ mod base64 {
         requires group_in4(t, g), is_vz(t[4 * g], x0), is_vz(t[4 * g + 1], x1), is_vz(t[4 * g + 2], x2), is_vz(t[4 * g + 3], x3), six(x0), six(x1), six(x2), six(x3),
         ensures appended(v.as_slice(), old(v).as_slice(), t, g, 3),
     {
-        let three: [u8; 3] = [byte0(x0, x1), byte1(x1, x2), byte2(x2, x3)];
+        let three: [u8; 3] = three_bytes(x0, x1, x2, x3);
         v.extend_from_slice(&three);
     }
 
@@ -717,6 +717,24 @@ mod base64 {
 
     spec fn tail_at(s: &[u8], g: usize, k: usize) -> bool {
         3 * g + k == s.len()
+    }
+
+    #[summary("The three bytes of four 6-bit values, by one word")]
+    #[effects(pure)]
+    #[uses(d0, d1, d2)]
+    fn three_bytes(x0: u8, x1: u8, x2: u8, x3: u8) -> (r: [u8; 3])
+        requires six(x0), six(x1), six(x2), six(x3),
+        ensures is_d0(x0, x1, r[0]), is_d1(x1, x2, r[1]), is_d2(x2, x3, r[2]),
+    {
+        let a: u32 = x0 as u32;
+        let b: u32 = x1 as u32;
+        let c: u32 = x2 as u32;
+        let d: u32 = x3 as u32;
+        let w: u32 = a << 18 | b << 12 | c << 6 | d;
+        assert(a < 64 && b < 64 && c < 64 && d < 64 ==> (a << 18 | b << 12 | c << 6 | d) >> 16 == a * 4 + b / 16) by (bit_vector);
+        assert(a < 64 && b < 64 && c < 64 && d < 64 ==> (a << 18 | b << 12 | c << 6 | d) >> 8 & 255 == b % 16 * 16 + c / 4) by (bit_vector);
+        assert(a < 64 && b < 64 && c < 64 && d < 64 ==> (a << 18 | b << 12 | c << 6 | d) & 255 == c % 4 * 64 + d) by (bit_vector);
+        [(w >> 16) as u8, (w >> 8 & 255) as u8, (w & 255) as u8]
     }
 
     #[summary("The value of character `c`: 0..64 for the alphabet, 64 for any other byte (the alphabet: RFC 4648 §4, table 1)")]

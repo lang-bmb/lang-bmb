@@ -610,12 +610,17 @@
    "kind": "result changed",
    "name": "tests/verify/pass/pushed_char.bmb",
    "reason": "std::utf8 goes over runs of sequences of two and of three bytes in loops of their own: the program reads the library's new definitions, and the language is the same"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_json.bmb",
+   "reason": "std::json's `quote` takes a little more room at the start: the program reads the library's new definitions, and the language is the same"
   }
  ],
  "programs": {
   "lib/std": {
-   "out": "a85c1d4e004dcd4a",
-   "src": "eaa943fa3dd5016a"
+   "out": "11e8c874fd52c580",
+   "src": "6a8ea05c98852c8a"
   },
   "tests/check/err/arith_methods.bmb": {
    "out": "0316b2e9f7cbdc81",
@@ -1278,7 +1283,7 @@
    "src": "95ba6f81a6925d5c"
   },
   "tests/run/std_json.bmb": {
-   "out": "636731fe9f0005d9",
+   "out": "6477b7a3b6ee2b7b",
    "src": "c9f0ce07ea273fde"
   },
   "tests/run/std_moved_values.bmb": {
