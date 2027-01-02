@@ -31,6 +31,7 @@ The language surface carries its own version, apart from the compiler crate's.
 - A part of `std::collections::BTreeMap` keeps its first key apart (ADR-0213): on a million random keys from 1.6 times the time of Rust's to between 1.1 and 1.3. A specification that wrote `m.parts[c].keys[i]` writes `std::collections::nth(&m.parts[c], i)`.
 - `std::slice::sort_indices` merges the parts of keys that only change direction a few times: keys that go up and then down, from 3.8 times the time of Rust's to 0.9. `std::num` reads a decimal number with one test for room a digit instead of two: from 1.1 times to 0.95. The contracts are the same.
 - `std::utf8` goes over runs of two-byte and three-byte sequences, and the space after each, without a branch a byte: Korean text from 1.4 times the time of Rust's to 0.7, Chinese from 2.1 to 0.4, Cyrillic from 1.7 to 0.9. The contracts are the same.
+- `std::sha256::digest` takes no memory from the heap: a short HMAC from 1.4 times the time of Rust's to 1.3. The contract is the same.
 - `std::json::quote(s)`: `s` as a JSON string, in a buffer with room for it from the start. On lines of source text, the time of `serde_json::to_string`; `push_string` into an empty `String` takes 1.5 times, since the buffer grows.
 - `std::base64::encode` writes two groups a step into a buffer of the full length: from 1.25 times the time of Rust's to 1.05. The contract is the same.
 

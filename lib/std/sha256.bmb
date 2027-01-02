@@ -152,8 +152,8 @@ mod sha256 {
     }
 
     #[summary("The SHA-256 digest of `msg` (FIPS 180-4 §6.2)")]
-    #[effects(alloc)]
-    #[uses(chain, near, pad_byte, padlen, part)]
+    #[effects(pure)]
+    #[uses(chain, near, pad_byte, padlen, part, tail_of)]
     fn digest(msg: &[u8]) -> (r: [u8; 32])
         requires msg_ok(msg),
         ensures hashed(msg, &r),
@@ -164,8 +164,13 @@ mod sha256 {
         if full >= 1 {
             h = compress_run(&k, &msg[0..64 * full], msg, 0, h);
         }
-        let p: Vec<u8> = pad(msg, 64 * full);
-        h = compress_run(&k, p.as_slice(), msg, full, h);
+        let p: [u8; 128] = tail(msg, 64 * full);
+        let size: usize = if msg.len() - 64 * full < 56 {
+            64
+        } else {
+            128
+        };
+        h = compress_run(&k, &p[0..size], msg, full, h);
         output(h)
     }
 
@@ -523,39 +528,6 @@ mod sha256 {
         r
     }
 
-    #[summary("The padded message (§5.1.1) from `from` on: the rest of `msg`, the byte 0x80, zeros, and the length in bits as a big-endian 64-bit number")]
-    #[effects(alloc)]
-    #[uses(len_byte, pad_byte, padlen)]
-    fn pad(msg: &[u8], from: usize) -> (r: Vec<u8>)
-        requires msg_ok(msg), from <= msg.len(),
-        ensures part(msg, from, r.as_slice()), from + r.len() == padlen(msg.len()),
-    {
-        let n: usize = msg.len();
-        let total: usize = (n + 72) / 64 * 64;
-        let mut p: Vec<u8> = Vec::with_capacity(total - from);
-        p.extend_from_slice(&msg[from..n]);
-        p.push(0x80);
-        p.resize(total - from - 8, 0);
-        let bits: u64 = n as u64 * 8;
-        p.push((bits >> 56) as u8);
-        assert(part(msg, from, p.as_slice()));
-        p.push((bits >> 48 & 0xff) as u8);
-        assert(part(msg, from, p.as_slice()));
-        p.push((bits >> 40 & 0xff) as u8);
-        assert(part(msg, from, p.as_slice()));
-        p.push((bits >> 32 & 0xff) as u8);
-        assert(part(msg, from, p.as_slice()));
-        p.push((bits >> 24 & 0xff) as u8);
-        assert(part(msg, from, p.as_slice()));
-        p.push((bits >> 16 & 0xff) as u8);
-        assert(part(msg, from, p.as_slice()));
-        p.push((bits >> 8 & 0xff) as u8);
-        assert(part(msg, from, p.as_slice()));
-        p.push((bits & 0xff) as u8);
-        assert(part(msg, from, p.as_slice()));
-        p
-    }
-
     #[summary("Byte `i` of the padded message (padding, FIPS 180-4 §5.1.1)")]
     spec fn pad_byte(msg: &[u8], i: usize) -> u64 {
         if i < msg.len() {
@@ -659,6 +631,43 @@ mod sha256 {
     #[summary("`T2` of a round (compression, FIPS 180-4 §6.2.2 step 3)")]
     spec fn t2(s: State) -> u32 {
         bs0(s.a).wrapping_add(maj(s.a, s.b, s.c))
+    }
+
+    #[summary("What is after the whole blocks of `msg`, which end at `from`, padded: one block or two (padding, FIPS 180-4 §5.1.1)")]
+    #[effects(pure)]
+    #[uses(len_byte, pad_byte, padlen, tail_of)]
+    fn tail(msg: &[u8], from: usize) -> (r: [u8; 128])
+        requires msg_ok(msg), from <= msg.len(), msg.len() - from < 64, from % 64 == 0,
+        ensures tail_of(msg, from, &r),
+    {
+        let n: usize = msg.len() - from;
+        let mut p: [u8; 128] = [0; 128];
+        for i in 0..n
+            invariant msg_ok(msg), n == msg.len() - from, n < 64, forall|j: usize| j < 128 ==> #[trigger] p[j] == (if j < i { msg[from + j] } else { 0 }),
+        {
+            p[i] = msg[from + i];
+        }
+        p[n] = 0x80;
+        let at: usize = if n < 56 {
+            56
+        } else {
+            120
+        };
+        let bits: u64 = msg.len() as u64 * 8;
+        p[at] = (bits >> 56) as u8;
+        p[at + 1] = (bits >> 48 & 0xff) as u8;
+        p[at + 2] = (bits >> 40 & 0xff) as u8;
+        p[at + 3] = (bits >> 32 & 0xff) as u8;
+        p[at + 4] = (bits >> 24 & 0xff) as u8;
+        p[at + 5] = (bits >> 16 & 0xff) as u8;
+        p[at + 6] = (bits >> 8 & 0xff) as u8;
+        p[at + 7] = (bits & 0xff) as u8;
+        p
+    }
+
+    #[summary("`p` starts with the padded message of `msg` from `from` on")]
+    spec fn tail_of(msg: &[u8], from: usize, p: &[u8]) -> bool {
+        from + 128 >= padlen(msg.len()) && (forall|i: usize| i < p.len() && from + i < padlen(msg.len()) ==> #[trigger] p[i] == pad_byte(msg, from + i))
     }
 
     #[summary("`T1` of §6.2.2 step 3")]
