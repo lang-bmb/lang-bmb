@@ -575,12 +575,27 @@
    "kind": "result changed",
    "name": "tests/run/std_intern.bmb",
    "reason": "std::intern reads the map's keys by `nth` (ADR-0213), and its proof has one more lemma"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_json.bmb",
+   "reason": "std::num's `scan_dec` has one more loop: the program reads the library's new definitions, and the language is the same"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_num.bmb",
+   "reason": "std::num's `scan_dec` has one more loop, and the language is the same"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_slice.bmb",
+   "reason": "std::slice merges keys of a few runs (`few_turns`), and the language is the same"
   }
  ],
  "programs": {
   "lib/std": {
-   "out": "a75f737c027ddf55",
-   "src": "242fdf81851ea850"
+   "out": "78b2d70444b80e22",
+   "src": "cd9e2af216371ce2"
   },
   "tests/check/err/arith_methods.bmb": {
    "out": "0316b2e9f7cbdc81",
@@ -1243,7 +1258,7 @@
    "src": "95ba6f81a6925d5c"
   },
   "tests/run/std_json.bmb": {
-   "out": "4d2156a3d611233a",
+   "out": "c5df67dba59fae1b",
    "src": "c9f0ce07ea273fde"
   },
   "tests/run/std_moved_values.bmb": {
@@ -1251,11 +1266,11 @@
    "src": "c78467082742aabc"
   },
   "tests/run/std_num.bmb": {
-   "out": "10bd76503c147159",
+   "out": "84a0849e7d0e02da",
    "src": "eb128fb3ff93de22"
   },
   "tests/run/std_slice.bmb": {
-   "out": "f610774c0bd1126e",
+   "out": "7915cccc4df6a459",
    "src": "2b82eb5ba9bb733f"
   },
   "tests/run/std_str.bmb": {

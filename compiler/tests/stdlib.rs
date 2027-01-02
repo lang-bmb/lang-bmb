@@ -465,7 +465,16 @@ fn std_slice_agrees_with_rust() {
             rng.below(12)
         };
         let range = [3, 6, 11, 1000][rng.below(4)];
-        let v: Vec<u64> = (0..len).map(|_| rng.below(range) as u64).collect();
+        let mut v: Vec<u64> = (0..len).map(|_| rng.below(range) as u64).collect();
+        if i % 16 == 0 {
+            // A few runs, up and down in turn: these are merged.
+            for (k, run) in v.chunks_mut(1 + len / 3).enumerate() {
+                run.sort();
+                if k % 2 == 1 {
+                    run.reverse();
+                }
+            }
+        }
         let text: Vec<String> = v.iter().map(|k| k.to_string()).collect();
         input.push_str(&text.join(" "));
         input.push('\n');

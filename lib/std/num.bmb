@@ -454,6 +454,17 @@ mod num {
         let mut bad: bool = false;
         let mut over: bool = false;
         let mut i: usize = a;
+        while i < s.len() && acc <= 1844674407370955160
+            invariant scanned(s, a, i, acc, false, false),
+            decreases s.len() - i,
+        {
+            let c: u8 = s[i];
+            if c < b'0' || c > b'9' {
+                return None;
+            }
+            acc = acc * 10 + (c - b'0') as u64;
+            i = i + 1;
+        }
         while i < s.len() && !bad
             invariant scanned(s, a, i, acc, bad, over),
             decreases s.len() - i,
