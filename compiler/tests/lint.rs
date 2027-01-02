@@ -711,18 +711,19 @@ fn mutant_constant_has_a_type_and_a_new_name() {
         // The unit's own constants are as they were.
         assert!(text.contains("    const O: [u8; 2] = [5, 6];\n"), "{k}");
         assert!(text.contains("    const TABLE__m: u8 = 1;\n"), "{k}");
-        if s(m, "before").is_empty() {
-            let line = text
-                .lines()
+        // A changed number of a constant is made as a constant of its own.
+        made.extend(
+            text.lines()
                 .find(|l| l.contains("__m") && !l.contains("TABLE__m: u8") && l.contains("const "))
-                .unwrap_or_else(|| panic!("{k}: no constant made\n{text}"));
-            made.push(line.trim().to_string());
-        }
+                .map(|l| l.trim().to_string()),
+        );
     }
     made.dedup();
     assert_eq!(
         made,
         [
+            // The unit's own constant, a number.
+            "const TABLE__m__m: u8 = 2;",
             // `TABLE__m` is a constant of the unit and `TABLE__m2` a local.
             "const TABLE__m3: [k::P; 2] = [k::P { x: 2, y: 2 }, k::P { x: 3, y: 4 }];",
             "const TABLE__m3: [k::P; 2] = [k::P { x: 1, y: 3 }, k::P { x: 3, y: 4 }];",
