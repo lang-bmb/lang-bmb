@@ -23,6 +23,11 @@ use common::scalar::field;
 /// What the functions of `PLACES` call.
 const HELPERS: &str = r#" struct P { l: u32, r: u32 }
  #[effects(pure)]
+ fn small(x: u32) -> (r: u32)
+ requires x <= 2,
+ ensures r == x + 1,
+ { let q: u32 = 2 - x; x + 1 }
+ #[effects(pure)]
  fn add(x: u32, y: u32) -> (r: u32)
  requires x <= 100, y <= 100,
  ensures r == x + y,
@@ -458,13 +463,13 @@ const LEAVES: &[&str] = &[
 /// A place in a place in a place, by chance: what the fixed list above holds
 /// one at a time. Of 219 functions of this kind the compiler that took the
 /// right side of `&&` for evaluated proved 53 false promises.
-fn nested(rng: &mut Rng) -> String {
+fn nested(rng: &mut Rng, leaves: &[&str]) -> String {
     let mut names = 0;
     let mut fill = |shape: &str, hole: &str| {
         names += 1;
         shape.replace('%', hole).replace('#', &names.to_string())
     };
-    let mut e = fill(LEAVES[rng.below(LEAVES.len())], "");
+    let mut e = fill(leaves[rng.below(leaves.len())], "");
     for _ in 0..1 + rng.below(3) {
         let k = rng.below(NUMBER.len() + TRUTH.len());
         e = if k < NUMBER.len() {
@@ -489,7 +494,7 @@ fn a_place_in_a_place() {
     for seed in start..start + rounds {
         let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
         let places: Vec<(String, String)> = (0..120)
-            .map(|k| (format!("f{k}"), nested(&mut rng)))
+            .map(|k| (format!("f{k}"), nested(&mut rng, LEAVES)))
             .collect();
         // A loop forgets what it writes: nothing is asked of its proof.
         for name in judge(&places) {
@@ -500,4 +505,77 @@ fn a_place_in_a_place() {
             );
         }
     }
+}
+
+/// What may stop the program: a difference below zero, an element that is not
+/// there, a division by zero, a sum too large, a call that asks for more.
+const STOPS: &[&str] = &[
+    "(x - 2)",
+    "{ x = 0; x - 1 }",
+    "{ let u#: [u32; 3] = [1, 2, 3]; u#[x as usize] }",
+    "(12 / (x - 1))",
+    "(if a { x - 3 } else { x })",
+    "{ x = x + 2; let u#: [u32; 3] = [1, 2, 3]; u#[x as usize] }",
+    "small(x)",
+    "{ x = x * 3; small(x) }",
+    "{ if a { return small(x); } x = 2; small(x) }",
+    "{ if a { x = 5; } x - 4 }",
+    "{ x = 3; if a { return x; } x - 4 }",
+    "(u32::MAX - x + 1)",
+];
+
+/// A function is proved exactly when it stops for neither value of `a`: a
+/// proof says that the program does not stop, and the checks say when it does.
+#[test]
+fn a_place_that_may_stop() {
+    let start = std::env::var("BMB_SOUND_SEED")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(1);
+    let mut rng = Rng(start.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    let places: Vec<(String, String)> = (0..120)
+        .map(|k| (format!("f{k}"), nested(&mut rng, STOPS)))
+        .collect();
+    let (mut src, mut calls) = (String::new(), String::new());
+    for (k, (name, body)) in places.iter().enumerate() {
+        src.push_str(&function(name, body, ""));
+        for (j, a) in [true, false].into_iter().enumerate() {
+            let n = 2 * k + j + 2;
+            let _ = writeln!(
+                calls,
+                "        if n == {n} {{ print_i64(m::{name}({a}) as i64); }}"
+            );
+        }
+    }
+    let proved = statuses(&module(&src));
+    let src = format!(
+        "{}\n#[summary(\"run\")]\nmod app {{\n    #[effects(alloc, io, nondet)]\n    fn main() -> () {{\n        let n: usize = std::env::args().len();\n{calls}    }}\n}}\n",
+        module(&src)
+    );
+    let dir = cli::fresh_dir();
+    let out = cli::emit_llvm(&[("p.bmb".to_string(), src)], &dir, None, true);
+    let ir = out.ir.unwrap_or_else(|| panic!("{}", out.output));
+    let exe = dir.join("p");
+    cli::build(&ir, &exe).unwrap();
+    let mut stopped = 0;
+    for (k, (name, body)) in places.iter().enumerate() {
+        let stops = [0, 1].into_iter().any(|j| {
+            let args = vec!["x"; 2 * k + j + 1];
+            !Command::new(&exe)
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        });
+        stopped += usize::from(stops);
+        let verified = proved[name] == "verified";
+        assert!(!(stops && verified), "`{name}` is proved and stops: {body}");
+        // A loop forgets what it writes: its refusal says nothing.
+        assert!(
+            stops || verified || body.contains("loop"),
+            "`{name}` never stops and is not proved: {body}"
+        );
+    }
+    assert!(stopped > 20 && stopped < 100, "{stopped} of 120 stop");
 }
