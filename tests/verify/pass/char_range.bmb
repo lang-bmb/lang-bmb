@@ -1,0 +1,52 @@
+#[summary("What code reads of a char is a Unicode scalar value, wherever the char came from")]
+mod char_range {
+    enum Said { One(char), Row(char, char) }
+
+    struct Span { a: char, b: char }
+
+    spec fn is_scalar(x: u32) -> bool {
+        x <= 55295 || 57344 <= x && x <= 1114111
+    }
+
+    #[effects(pure)]
+    fn of_element(v: &[char], i: usize) -> (r: u32)
+        requires i < v.len(),
+        ensures is_scalar(r),
+    {
+        u32::from(v[i])
+    }
+
+    #[effects(pure)]
+    fn of_field(s: &Span) -> (r: u32)
+        ensures is_scalar(r), r == u32::from(s.b),
+    {
+        u32::from(s.b)
+    }
+
+    #[effects(pure)]
+    fn of_payload(s: &Said) -> (r: u32)
+        ensures is_scalar(r),
+    {
+        match s {
+            Said::One(c) => u32::from(*c),
+            Said::Row(a, b) => u32::from(*b),
+        }
+    }
+
+    #[summary("The character after c, which is always one unless c is the last before the surrogates or the last of all")]
+    #[effects(pure)]
+    fn next(c: char) -> (r: Option<char>)
+        ensures r == None ==> u32::from(c) == 55295 || u32::from(c) == 1114111,
+    {
+        let x: u32 = u32::from(c);
+        char::from_u32(x + 1)
+    }
+
+    #[summary("A char comes back from its number")]
+    #[effects(pure)]
+    fn back(c: char) -> (r: Option<char>)
+        ensures r == Some(c),
+    {
+        char::from_u32(u32::from(c))
+    }
+}

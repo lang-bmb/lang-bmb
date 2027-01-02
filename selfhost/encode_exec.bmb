@@ -1034,6 +1034,9 @@ mod encode_exec {
                 if p1 == "from_u32" {
                     return self.enc.char_from_u32(e, encode_terms::scalar_of(&tv).as_str(), pg);
                 }
+                if p0 == "u32" && !self.ghost {
+                    self.enc.pc.push(encode_terms::scalar(encode_terms::scalar_of(&tv).as_str()));
+                }
                 return tv;
             }
             if body::is_box_new(c.path.as_slice()) {

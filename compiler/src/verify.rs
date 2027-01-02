@@ -5651,6 +5651,12 @@ impl<'p, 'q> Enc<'p, 'q> {
                 match path[1].name.as_str() {
                     "from_utf8" => self.string_from_utf8(e, v),
                     "from_u32" => self.char_from_u32(e, v.s()),
+                    // What code reads of a `char` is a scalar value
+                    // (ADR-0050 §3). Ghost code assumes nothing.
+                    "from" if is_char_value(path) && !self.ghost => {
+                        self.pc.push(text::scalar(&v.s()));
+                        v
+                    }
                     _ => v,
                 }
             }
