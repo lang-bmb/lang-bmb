@@ -241,21 +241,18 @@ done:
   ret i64 %r
 }
 define internal i64 @bmb_stdin_all(ptr %h) {
-entry:
   %lp = getelementptr inbounds %bmb.vec, ptr %h, i32 0, i32 1
   %start = load i64, ptr %lp
-  br label %next
-next:
-  %n = call i64 @bmb_stdin_fill()
-  %some = icmp sgt i64 %n, 0
-  br i1 %some, label %take, label %end
-take:
-  call void @bmb_stdin_take(ptr %h, i64 %n)
-  br label %next
-end:
+  %at = load i64, ptr @bmb.in_at
+  %end = load i64, ptr @bmb.in_end
+  %left = sub nuw i64 %end, %at
+  call void @bmb_stdin_take(ptr %h, i64 %left)
+  %n = call i64 @bmb_fd_read_all(i32 0, ptr %h)
   %len = load i64, ptr %lp
   %k = sub nuw i64 %len, %start
-  %fine = icmp eq i64 %n, 0
+  %ok = icmp eq i64 %n, 0
+  %closed = icmp eq i64 %n, -10
+  %fine = or i1 %ok, %closed
   %r = select i1 %fine, i64 %k, i64 %n
   ret i64 %r
 }
@@ -279,9 +276,7 @@ end:
 
 /// Files (ADR-0091 §2, slice (b)): `bmb_rt_fs_read` reads the file at the
 /// path into the `Vec<u8>` at `out`, `bmb_rt_fs_read_to_string` also checks
-/// UTF-8 (Rust's `fs::read_to_string`). The space is asked for once, by the
-/// size that `lseek` gives (none for a pipe, and a bound for a directory,
-/// whose `read` then fails). `bmb_rt_fs_write` creates or truncates
+/// UTF-8 (Rust's `fs::read_to_string`). `bmb_rt_fs_write` creates or truncates
 /// the file (mode 0o666 under the umask, as Rust's `File::create`) and
 /// writes every byte. Reads and writes retry on `EINTR` as Rust's do. A
 /// path is copied with a NUL at its end; a path that holds a NUL byte is
@@ -289,47 +284,8 @@ end:
 /// returns 0, or `-1 - code`. Needs the heap and `Vec` runtimes and
 /// `bmb_utf8_valid`.
 const FS: &str = "declare i32 @open(ptr, i32, ...)
-declare i64 @lseek(i32, i64, i32)
 declare i64 @write(i32, ptr, i64)
 declare i32 @close(i32)
-define internal i64 @bmb_fd_read_all(i32 %fd, ptr %h) {
-entry:
-  %lp = getelementptr inbounds %bmb.vec, ptr %h, i32 0, i32 1
-  %cp = getelementptr inbounds %bmb.vec, ptr %h, i32 0, i32 2
-  br label %next
-next:
-  %len = load i64, ptr %lp
-  %cap = load i64, ptr %cp
-  %full = icmp eq i64 %len, %cap
-  br i1 %full, label %grow, label %read
-grow:
-  call void @bmb_vec_grow(ptr %h, i64 1)
-  br label %read
-read:
-  %len1 = load i64, ptr %lp
-  %cap1 = load i64, ptr %cp
-  %room = sub nuw i64 %cap1, %len1
-  %buf = load ptr, ptr %h
-  %at = getelementptr inbounds i8, ptr %buf, i64 %len1
-  %got = call i64 @read(i32 %fd, ptr %at, i64 %room)
-  %fail = icmp slt i64 %got, 0
-  br i1 %fail, label %error, label %some
-error:
-  %intr = call i1 @bmb_interrupted()
-  br i1 %intr, label %next, label %os
-os:
-  %r = call i64 @bmb_errno()
-  ret i64 %r
-some:
-  %none = icmp eq i64 %got, 0
-  br i1 %none, label %done, label %more
-more:
-  %len2 = add nuw i64 %len1, %got
-  store i64 %len2, ptr %lp
-  br label %next
-done:
-  ret i64 0
-}
 define internal i64 @bmb_rt_fs_read(ptr %out, ptr %p, i64 %n) {
 entry:
   call void @bmb_vec_alloc(ptr %out, i64 0, i64 1)
@@ -348,11 +304,6 @@ oserr:
   ret i64 %e
 go:
   call void @free(ptr %c)
-  %end = call i64 @lseek(i32 %fd, i64 0, i32 2)
-  %home = call i64 @lseek(i32 %fd, i64 0, i32 0)
-  %want = add i64 %end, 256
-  %room = call i64 @llvm.umin.i64(i64 %want, i64 1073741824)
-  call void @bmb_vec_alloc(ptr %out, i64 %room, i64 1)
   %r = call i64 @bmb_fd_read_all(i32 %fd, ptr %out)
   call i32 @close(i32 %fd)
   %bad = icmp slt i64 %r, 0
@@ -1516,8 +1467,63 @@ define internal i64 @bmb_child_id(ptr %c) {
 /// whether the last failure was `EINTR`, and the message of an
 /// `std::io::Error` (Rust's `Display`): `strerror` and ` (os error N)` for
 /// an OS error, Rust's own text for invalid UTF-8 (code 0) and for a path
-/// with a NUL byte (code 1000).
-const IO_COMMON: &str = "declare i64 @read(i32, ptr, i64)
+/// with a NUL byte (code 1000). And `bmb_fd_read_all`, which reads a file to
+/// its end behind the `Vec<u8>` at `h`: into one that has no space yet, which
+/// is asked for once by the size that the system tells (`st_size`, at byte 48
+/// of Linux's `struct stat`, and 0 for a pipe).
+const IO_COMMON: &str = "declare i32 @fstat(i32, ptr)
+define internal i64 @bmb_fd_read_all(i32 %fd, ptr %h) {
+entry:
+  %st = alloca [144 x i8], align 8
+  %lp = getelementptr inbounds %bmb.vec, ptr %h, i32 0, i32 1
+  %cp = getelementptr inbounds %bmb.vec, ptr %h, i32 0, i32 2
+  %has = load i64, ptr %cp
+  %rs = call i32 @fstat(i32 %fd, ptr %st)
+  %sum = sext i32 %rs to i64
+  %both = or i64 %has, %sum
+  %fresh = icmp eq i64 %both, 0
+  br i1 %fresh, label %sized, label %next
+sized:
+  %sp = getelementptr inbounds i8, ptr %st, i64 48
+  %size = load i64, ptr %sp
+  %least = call i64 @llvm.umin.i64(i64 %size, i64 1073741824)
+  %want = add nuw i64 %least, 256
+  call void @bmb_vec_alloc(ptr %h, i64 %want, i64 1)
+  br label %next
+next:
+  %len = load i64, ptr %lp
+  %cap = load i64, ptr %cp
+  %full = icmp eq i64 %len, %cap
+  br i1 %full, label %grow, label %read
+grow:
+  call void @bmb_vec_grow(ptr %h, i64 1)
+  br label %read
+read:
+  %len1 = load i64, ptr %lp
+  %cap1 = load i64, ptr %cp
+  %room = sub nuw i64 %cap1, %len1
+  %buf = load ptr, ptr %h
+  %at = getelementptr inbounds i8, ptr %buf, i64 %len1
+  %got = call i64 @read(i32 %fd, ptr %at, i64 %room)
+  %fail = icmp slt i64 %got, 0
+  br i1 %fail, label %error, label %some
+error:
+  %intr = call i1 @bmb_interrupted()
+  br i1 %intr, label %next, label %os
+os:
+  %r = call i64 @bmb_errno()
+  ret i64 %r
+some:
+  %none = icmp eq i64 %got, 0
+  br i1 %none, label %done, label %more
+more:
+  %len2 = add nuw i64 %len1, %got
+  store i64 %len2, ptr %lp
+  br label %next
+done:
+  ret i64 0
+}
+declare i64 @read(i32, ptr, i64)
 define internal i64 @bmb_errno() {
   %ep = call ptr @__errno_location()
   %e = load i32, ptr %ep
