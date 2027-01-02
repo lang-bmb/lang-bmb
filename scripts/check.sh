@@ -108,7 +108,7 @@ rm -rf target/key-audit
 mkdir -p target/key-audit
 for i in $(seq 1 "$audit_shards"); do
   audit_parts+=("target/key-audit/$i.json")
-  audit_jobs+=(--job "key audit $i/$audit_shards=python3 scripts/key_audit.py --jobs 2 --bmb $BMB_PROOF_BMB --shard $i/$audit_shards --tables target/key-audit/$i.json")
+  audit_jobs+=(--job "key audit $i/$audit_shards=python3 scripts/key_audit.py --jobs 2 --bmb $BMB_PROOF_BMB --shard $i/$audit_shards --tables target/key-audit/$i.json" --limit "key audit $i/$audit_shards=3600")
 done
 
 step "test, surface, port checks, port difftest 1..$port_shards, bootstrap fixed point, full fixed point, gate scripts, stage2 skips, gate power rules, solver stability rules, query equivalence, key audit 1..$audit_shards, touch audit, conformance suite, components and port ledger (concurrent)"
