@@ -10,7 +10,7 @@ mod encode_spec {
     struct Def { unit: String, d: ast::FnDef, tsub: types::Subst, inst: bool }
 
     #[summary("Symbolic state of one definition (stage0 Enc, the fields specification terms read). path and unit are the definition's, tsub the substitution of the type parameters of the text being translated, spec_mod the unit whose names it refers to. fr holds the declarations and the counters of fresh names, pc the path condition, obls the obligations, trivial those that hold by their own text. spec_pc are the conditions around the specification being translated, term_check the recursion check context, foralls and triggers the quantifiers around it, bound the number of bound names made")]
-    struct Enc { path: String, unit: String, tsub: types::Subst, spec_mod: String, fr: encode_terms::Fresh, pc: Vec<String>, obls: Vec<Obl>, trivial: Vec<Trivial>, spec_pc: Vec<String>, term_check: Option<TermCheck>, foralls: Vec<Forall>, triggers: Vec<Vec<Vec<String>>>, bound: u64, leaf_facts: table::Table<bool>, roots: Vec<Root> }
+    struct Enc { path: String, unit: String, tsub: types::Subst, spec_mod: String, fr: encode_terms::Fresh, pc: Vec<String>, obls: Vec<Obl>, trivial: Vec<Trivial>, spec_pc: Vec<String>, term_check: Option<TermCheck>, foralls: Vec<Forall>, triggers: Vec<Vec<Vec<String>>>, bound: u64, leaf_facts: table::Table<bool>, roots: Vec<Root>, known: table::Table<encode_terms::Val>, part: Option<Part> }
 
     impl Enc {
         #[summary("A bound name no other quantifier of the definition has: base!n with the next number (stage0 Enc::bound_name)")]
@@ -122,6 +122,35 @@ mod encode_spec {
             let some: String = encode_terms::scalar_of(&variant_value(&opt, "Some", one.as_slice()));
             let none: String = encode_terms::scalar_of(&variant_value(&opt, "None", no.as_slice()));
             encode_terms::Val::S(encode_terms::ite(ok, some.as_str(), none.as_str()))
+        }
+
+        #[summary("What is read of an element, v of the type t, is in its type: a fact for an index i below the length (ADR-0214)")]
+        #[effects(alloc)]
+        fn element_facts(self: &mut Enc, t: &ast::TypeKind, v: &encode_terms::Val, i: &str, len: &str, pg: &Prog) -> () {
+            let mut ls: Vec<encode_decls::NamedLeaf> = Vec::new();
+            encode_decls::leaves(t, &pg.pr.t, "", &mut ls, 100000);
+            let mut terms: Vec<String> = Vec::new();
+            encode_terms::flatten(v, &mut terms, 100000);
+            let mut facts: Vec<String> = Vec::new();
+            for j in 0..ls.len()
+                invariant 0 <= j && j <= ls.len(),
+            {
+                if j < terms.len() {
+                    match encode_terms::leaf_fact(&ls[j].leaf, terms[j].as_str()) {
+                        None => {},
+                        Some(fact) => facts.push(fact),
+                    }
+                }
+            }
+            let g: String = types::cat7("(=> (and (<= 0 ", i, ") (< ", i, " ", len, types::cat3(")) ", encode_terms::and(facts.as_slice()).as_str(), ")").as_str());
+            for j in 0..self.pc.len()
+                invariant 0 <= j && j <= self.pc.len(),
+            {
+                if self.pc[j].as_str() == g.as_str() {
+                    return;
+                }
+            }
+            self.pc.push(g);
         }
 
         #[summary("Rust `==` on values a, b of type t (stage0 Enc::ext_eq, ADR-0026 §2): SMT equality for scalars and enums without arrays; field by field for structs; equal lengths and elements below the length for arrays (element by element up to 16 of a fixed length, a quantifier otherwise); for an enum with an array in a payload, the same variant with equal payloads. Values of another shape than t, which the encoder passes none of, compare as nothing to compare")]
@@ -337,6 +366,15 @@ mod encode_spec {
                 Some(r) => { self.leaf_facts.insert(r.as_str(), true); self.pc.push(r); },
             }
             encode_terms::Val::S(c)
+        }
+
+        #[summary("Whether the place e starts from a value of code or a parameter of a lemma, and not from another value of that name in env (stage0 typed_place)")]
+        #[effects(alloc)]
+        fn is_known(self: &Enc, e: &ast::Expr, env: &table::Table<encode_terms::Val>) -> bool {
+            match encode_exec::root_var(e, 100000) {
+                None => false,
+                Some(n) => match self.known.find(n.as_str()) { None => false, Some(k) => match env.find(n.as_str()) { None => false, Some(at) => encode_exec::same_val(&self.known.items[k], &env.items[at], 100000) && !encode_exec::same_val(&self.known.items[k], &encode_terms::Val::Unit, 2), }, },
+            }
         }
 
         #[summary("Whether t, a type under this instance's substitution, is a type argument String in the encoder's view (stage0 Enc::is_lowered_text): text lowers to &[u8], and the only Ord type of that form is String, whose order is Rust's byte-lexicographic one")]
@@ -750,7 +788,7 @@ mod encode_spec {
                 ast::ExprKind::Var(id) => { if id.name == "None" && !env.has("None") { let no: Vec<encode_terms::Val> = Vec::new(); variant_value(&self.ty(e, pg), "None", no.as_slice()) } else { match env.find(id.name.as_str()) { None => encode_terms::Val::Unit, Some(at) => env.items[at].clone(), } } },
                 ast::ExprKind::Call(c) => self.spec_call(e, c, env, was, pg, f - 1),
                 ast::ExprKind::Method(mc) => self.spec_method(e, mc, env, was, pg, f - 1),
-                ast::ExprKind::Index(ib, ii) => self.spec_index(&**ib, &**ii, env, was, pg, f - 1),
+                ast::ExprKind::Index(ib, ii) => self.spec_index(e, &**ib, &**ii, env, was, pg, f - 1),
                 ast::ExprKind::Unary(uop, ux) => self.spec_unary(*uop, &**ux, env, was, pg, f - 1),
                 ast::ExprKind::Binary(bop, lhs, rhs) => self.spec_binary(e, *bop, &**lhs, &**rhs, env, was, pg, f - 1),
                 ast::ExprKind::Ref(sp_m, rx) => self.spec_expr(&**rx, env, was, pg, f - 1),
@@ -765,7 +803,7 @@ mod encode_spec {
                 ast::ExprKind::StructLit(lit) => self.spec_struct_lit(e, lit, env, was, pg, f - 1),
                 ast::ExprKind::Path(segs) => self.spec_path(e, segs.as_slice(), pg),
                 ast::ExprKind::Deref(dx) => self.spec_expr(&**dx, env, was, pg, f - 1),
-                ast::ExprKind::Field(fb, fname) => self.spec_field(&**fb, fname.name.as_str(), env, was, pg, f - 1),
+                ast::ExprKind::Field(fb, fname) => self.spec_field(e, &**fb, fname.name.as_str(), env, was, pg, f - 1),
                 ast::ExprKind::Match(mx) => self.spec_match(mx, env, was, pg, f - 1),
                 ast::ExprKind::Return(sp_return0) => encode_terms::Val::Unit,
                 ast::ExprKind::Try(sp_try0) => encode_terms::Val::Unit,
@@ -779,7 +817,7 @@ mod encode_spec {
 
         #[summary("A field read in a specification (the Field arm of stage0 Enc::spec): the field's value of a struct held as leaves, the selector's of a recursive struct")]
         #[effects(alloc)]
-        fn spec_field(self: &mut Enc, base: &ast::Expr, name: &str, env: &table::Table<encode_terms::Val>, was: &table::Table<encode_terms::Val>, pg: &Prog, f: usize) -> encode_terms::Val
+        fn spec_field(self: &mut Enc, e: &ast::Expr, base: &ast::Expr, name: &str, env: &table::Table<encode_terms::Val>, was: &table::Table<encode_terms::Val>, pg: &Prog, f: usize) -> encode_terms::Val
             decreases f,
         {
             if f == 0 {
@@ -787,6 +825,11 @@ mod encode_spec {
             }
             let bt: ast::TypeKind = self.ty(base, pg);
             let k: usize = encode_decls::field_index(&bt, &pg.pr.t, name);
+            self.part = if is_index(base) {
+                Some(Part { at: k, ty: self.ty(e, pg) })
+            } else {
+                None
+            };
             let bv: encode_terms::Val = self.spec_expr(base, env, was, pg, f - 1);
             match &bv {
                 encode_terms::Val::S(x) => { if encode_decls::dt_struct(&bt, &pg.pr.t) { let dfs: Vec<encode_terms::Val> = encode_terms::dt_fields(&lowered::value_ty(&bt), x.as_str(), &pg.pr.t); if k < dfs.len() { dfs[k].clone() } else { encode_terms::Val::Unit } } else { encode_terms::Val::Unit } },
@@ -820,19 +863,29 @@ mod encode_spec {
 
         #[summary("An index in a specification (the Index arms of stage0 Enc::spec): `&s[a..b]` is the bytes between (ADR-0050 §2), `a[i]` the element")]
         #[effects(alloc)]
-        fn spec_index(self: &mut Enc, base: &ast::Expr, index: &ast::Expr, env: &table::Table<encode_terms::Val>, was: &table::Table<encode_terms::Val>, pg: &Prog, f: usize) -> encode_terms::Val
+        fn spec_index(self: &mut Enc, e: &ast::Expr, base: &ast::Expr, index: &ast::Expr, env: &table::Table<encode_terms::Val>, was: &table::Table<encode_terms::Val>, pg: &Prog, f: usize) -> encode_terms::Val
             decreases f,
         {
             if f == 0 {
                 return encode_terms::Val::Unit;
             }
+            let part: Option<Part> = self.part.clone();
+            self.part = None;
             let bv: encode_terms::Val = self.spec_expr(base, env, was, pg, f - 1);
             match codegen::range_of(index) {
                 None => {},
                 Some(rg) => { let lo: String = encode_terms::scalar_of(&self.spec_expr(&*rg.lo, env, was, pg, f - 1)); let hi: String = encode_terms::scalar_of(&self.spec_expr(&*rg.hi, env, was, pg, f - 1)); return sub_text(&bv, lo.as_str(), hi.as_str()); },
             }
             let i: String = encode_terms::scalar_of(&self.spec_expr(index, env, was, pg, f - 1));
-            elem_at(&bv, i.as_str())
+            let v: encode_terms::Val = elem_at(&bv, i.as_str());
+            match &bv {
+                encode_terms::Val::S(six_s0) => {},
+                encode_terms::Val::A(six_a0, six_a1) => {},
+                encode_terms::Val::Unit => {},
+                encode_terms::Val::Struct(six_struct0) => {},
+                encode_terms::Val::Arr(elem, len) => { if self.foralls.len() == 0 && self.is_known(base, env) { let mut t: ast::TypeKind = self.ty(e, pg); let mut read: encode_terms::Val = v.clone(); match &part { None => {}, Some(p) => match &v { encode_terms::Val::S(sip_s0) => {}, encode_terms::Val::A(sip_a0, sip_a1) => {}, encode_terms::Val::Unit => {}, encode_terms::Val::Struct(fs) => { if p.at < fs.len() { t = p.ty.clone(); read = fs[p.at].clone(); } }, encode_terms::Val::Arr(sip_arr0, sip_arr1) => {}, }, } self.element_facts(&t, &read, i.as_str(), len.as_str(), pg); } },
+            }
+            v
         }
 
         #[summary("A `match` in a specification (stage0 Enc::spec_match): an ite over the testers, each arm translated under its tester with its bindings read from the selectors")]
@@ -1307,6 +1360,9 @@ mod encode_spec {
     #[summary("The types of the parameters of one name over the program's functions (stage0 ParamTypes): known is false when one of them is not known here")]
     struct ParamTys { known: bool, tys: Vec<ast::TypeKind> }
 
+    #[summary("The field that is read of an element, by its place, with its type (ADR-0214)")]
+    struct Part { at: usize, ty: ast::TypeKind }
+
     #[summary("The payload of a datatype value read as one variant: one value per position, and the range facts of its leaves")]
     struct Payload { vals: Vec<encode_terms::Val>, facts: Vec<String> }
 
@@ -1743,7 +1799,6 @@ mod encode_spec {
         }
     }
 
-    #[summary("Element i of array value v: a select of its elements, or of each leaf array of an array of aggregates. The unit value for a value that is no array, which the encoder passes none of")]
     #[effects(alloc)]
     fn elem_at(v: &encode_terms::Val, i: &str) -> encode_terms::Val {
         match v {
@@ -2135,6 +2190,48 @@ mod encode_spec {
         }
     }
 
+    #[summary("Element i of array value v: a select of its elements, or of each leaf array of an array of aggregates. The unit value for a value that is no array, which the encoder passes none of")]
+    #[effects(alloc)]
+    fn is_index(e: &ast::Expr) -> bool {
+        match &e.kind {
+            ast::ExprKind::Int(isi_1, isi_2) => false,
+            ast::ExprKind::Float(isi_3) => false,
+            ast::ExprKind::ByteLit(isi_4) => false,
+            ast::ExprKind::ByteStr(isi_5) => false,
+            ast::ExprKind::StrLit(isi_6) => false,
+            ast::ExprKind::CharLit(isi_7) => false,
+            ast::ExprKind::Bool(isi_8) => false,
+            ast::ExprKind::Unit => false,
+            ast::ExprKind::Var(isi_9) => false,
+            ast::ExprKind::Call(isi_10) => false,
+            ast::ExprKind::Method(isi_11) => false,
+            ast::ExprKind::Index(isi_b, isi_i) => true,
+            ast::ExprKind::Unary(isi_12, isi_13) => false,
+            ast::ExprKind::Binary(isi_14, isi_15, isi_16) => false,
+            ast::ExprKind::Ref(isi_17, isi_18) => false,
+            ast::ExprKind::If(isi_19) => false,
+            ast::ExprKind::Block(isi_20) => false,
+            ast::ExprKind::Array(isi_21) => false,
+            ast::ExprKind::Repeat(isi_22) => false,
+            ast::ExprKind::Old(isi_23) => false,
+            ast::ExprKind::Quant(isi_24) => false,
+            ast::ExprKind::Trigger(isi_25) => false,
+            ast::ExprKind::Closure(isi_26) => false,
+            ast::ExprKind::StructLit(isi_27) => false,
+            ast::ExprKind::Path(isi_28) => false,
+            ast::ExprKind::Deref(isi_29) => false,
+            ast::ExprKind::Field(isi_30, isi_31) => false,
+            ast::ExprKind::Match(isi_32) => false,
+            ast::ExprKind::Return(isi_33) => false,
+            ast::ExprKind::Try(isi_34) => false,
+            ast::ExprKind::Loop(isi_35) => false,
+            ast::ExprKind::Break(isi_36) => false,
+            ast::ExprKind::Continue(isi_37) => false,
+            ast::ExprKind::Range(isi_38) => false,
+            ast::ExprKind::Error => false,
+        }
+    }
+
     #[summary("Whether t is a numeral term with a value (stage0 numeral(t).is_some())")]
     #[effects(pure)]
     #[uses(wide::small, wide::stepped)]
@@ -2262,7 +2359,7 @@ mod encode_spec {
             None => types::Subst { names: Vec::new(), tys: Vec::new() },
             Some(at) => pg.defs.items[at].tsub.clone(),
         };
-        Enc { path: String::from(path), unit: String::from(mod_path), tsub: tsub, spec_mod: String::from(mod_path), fr: encode_terms::Fresh { counters: table::new::<u64>(), decls: Vec::new() }, pc: Vec::new(), obls: Vec::new(), trivial: Vec::new(), spec_pc: Vec::new(), term_check: None, foralls: Vec::new(), triggers: Vec::new(), bound: 0, leaf_facts: table::new::<bool>(), roots: Vec::new() }
+        Enc { path: String::from(path), unit: String::from(mod_path), tsub: tsub, spec_mod: String::from(mod_path), fr: encode_terms::Fresh { counters: table::new::<u64>(), decls: Vec::new() }, pc: Vec::new(), obls: Vec::new(), trivial: Vec::new(), spec_pc: Vec::new(), term_check: None, foralls: Vec::new(), triggers: Vec::new(), bound: 0, leaf_facts: table::new::<bool>(), roots: Vec::new(), known: table::new::<encode_terms::Val>(), part: None }
     }
 
     #[summary("Whether spec fn path, or the generic one it is an instance of, is a method of a trait declaration")]

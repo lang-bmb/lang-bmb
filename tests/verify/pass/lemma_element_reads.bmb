@@ -1,0 +1,45 @@
+#[summary("A lemma's own clauses read an element of a struct array: its integers and lengths are in their types there too, with no lemma over one element between (ADR-0214)")]
+mod ler {
+    struct E { a: usize, b: usize }
+
+    struct F { es: Vec<E>, two: [E; 2], n: u32 }
+
+    spec fn all(v: &[E], n: usize) -> bool {
+        forall|k: usize| k < v.len() ==> #[trigger] good(v[k], n)
+    }
+
+    #[effects(pure)]
+    fn code(v: &Vec<E>, n: usize) -> ()
+        requires v.len() > 0, all(v.as_slice(), n),
+        ensures v[0].a < n,
+    {
+        proof {
+            first(v.as_slice(), n);
+            assert(0 <= v[0].b);
+        }
+    }
+
+    #[uses(all, good)]
+    proof fn first(v: &[E], n: usize)
+        requires v.len() > 0, all(v, n),
+        ensures v[0].a < v[0].b, v[0].b <= n,
+    {
+        assert(good(v[0], n));
+    }
+
+    spec fn good(e: E, n: usize) -> bool {
+        e.a < e.b && e.b <= n
+    }
+
+    proof fn inside(f: &F, i: usize, j: usize)
+        requires i < f.es.len(), j < 2,
+        ensures 0 <= f.es[i].a, f.es[i].b <= 18446744073709551615, 0 <= f.two[j].a,
+    {
+    }
+
+    proof fn lengths(v: &[F], i: usize, j: usize)
+        requires i < v.len(), j < v[i].es.len(),
+        ensures 0 <= v[i].es.len(), 0 <= v[i].es[j].a, v[i].n <= 4294967295,
+    {
+    }
+}

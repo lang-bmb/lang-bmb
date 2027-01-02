@@ -1,0 +1,77 @@
+#[summary("What a lemma knows of an element where it reads one, each call owes: arrays built in a proof that hold a negative number are refused (ADR-0214)")]
+mod lef {
+    struct E { a: usize, b: usize }
+
+    struct F { es: [E; 2], n: usize }
+
+    #[uses(mk)]
+    proof fn bad_element(k: usize)
+        ensures false,
+    {
+        let w: [E; 2] = [mk(0), mk(0 - 5)];
+        read(&w, 1);
+    }
+
+    #[uses(mk)]
+    proof fn bad_field(k: usize)
+        ensures false,
+    {
+        let w: F = F { es: [mk(0), mk(0 - 5)], n: 0 };
+        whole(&w);
+    }
+
+    #[uses(mk)]
+    proof fn bad_nested(k: usize)
+        ensures false,
+    {
+        let w: [F; 1] = [F { es: [mk(0), mk(0 - 5)], n: 0 }];
+        nested(&w, 0);
+    }
+
+    proof fn beyond(v: &[E], k: usize)
+        ensures 0 <= v[k].a,
+    {
+    }
+
+    #[uses(mk)]
+    proof fn built(k: usize)
+        ensures false,
+    {
+        let w: [E; 2] = [mk(0), mk(0 - 5)];
+        assert(0 <= w[1].a);
+    }
+
+    spec fn mk(x: usize) -> E {
+        E { a: x, b: 0 }
+    }
+
+    proof fn nested(v: &[F], k: usize)
+        requires k < v.len(),
+        ensures 0 <= v[k].es[1].a,
+    {
+    }
+
+    proof fn read(v: &[E], k: usize)
+        requires k < v.len(),
+        ensures 0 <= v[k].a,
+    {
+    }
+
+    spec fn not_low(v: &[E]) -> bool {
+        0 <= v[1].a
+    }
+
+    #[uses(mk, not_low)]
+    proof fn shadow(v: &[E])
+        requires v.len() == 2,
+        ensures false,
+    {
+        let w: [E; 2] = [mk(0), mk(0 - 5)];
+        assert(not_low(&w));
+    }
+
+    proof fn whole(f: &F)
+        ensures 0 <= f.es[1].a,
+    {
+    }
+}

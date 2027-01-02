@@ -11,7 +11,7 @@
 {"def":"lpp::deep","status":"verified","obligations":1,"failed":0,"rlimit":417,"rlimit_max":417}
 {"def":"lpp::deep_o","status":"verified","obligations":2,"failed":0,"rlimit":362,"rlimit_max":224}
 {"def":"lpp::elem","status":"verified","obligations":2,"failed":0,"rlimit":406,"rlimit_max":246}
-{"def":"lpp::elem_field","status":"verified","obligations":2,"failed":0,"rlimit":406,"rlimit_max":246}
+{"def":"lpp::elem_field","status":"verified","obligations":2,"failed":0,"rlimit":456,"rlimit_max":271}
 {"def":"lpp::held","status":"verified","obligations":2,"failed":0,"rlimit":564,"rlimit_max":378}
 {"def":"lpp::held_r","status":"verified","obligations":2,"failed":0,"rlimit":826,"rlimit_max":475}
 {"def":"lpp::natural","status":"verified","obligations":1,"failed":0,"rlimit":412,"rlimit_max":412}

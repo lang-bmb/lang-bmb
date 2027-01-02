@@ -1533,6 +1533,10 @@
    "out": "a0949a03734e7464",
    "src": "b833e1bba8eb029f"
   },
+  "tests/verify/fail/lemma_element_reads.bmb": {
+   "out": "2b7602fea13e61c2",
+   "src": "697f44c679d06a66"
+  },
   "tests/verify/fail/lemma_elements.bmb": {
    "out": "19929615c5e0a9b8",
    "src": "3bcd2206ade96ae6"
@@ -1884,6 +1888,10 @@
   "tests/verify/pass/key_valid_elements.bmb": {
    "out": "6b27a3889f5fabb9",
    "src": "231cc8d6dbfaf406"
+  },
+  "tests/verify/pass/lemma_element_reads.bmb": {
+   "out": "bc19d5649be0557c",
+   "src": "fa12332084397794"
   },
   "tests/verify/pass/lemma_elements.bmb": {
    "out": "e702be192aa08c8c",

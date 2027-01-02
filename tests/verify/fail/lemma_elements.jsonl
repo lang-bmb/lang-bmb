@@ -9,27 +9,27 @@
 {"code":"E0819","severity":"error","message":"argument `&s` of `lef::in_struct` may be outside `&lef::S` in `lef::bad_struct`; counterexample: x = 0","file":"fail/lemma_elements.bmb","line":82,"col":19,"end_line":82,"end_col":21,"fix":{"message":"a proof computes without limits, so a value built in it (by arithmetic or a `spec fn`) is in a machine type only once that is proved: state its range before this call, for a `spec fn` by a lemma whose `ensures` bounds the result"}}
 {"code":"E0811","severity":"error","message":"argument `&v[i..j]` of `lef::counted` may be outside `&[u32]` in `lef::bad_subslice`: solver could not decide (smt tactic failed to show goal to be sat/unsat (incomplete (theory array)))","file":"fail/lemma_elements.bmb","line":88,"col":17,"end_line":88,"end_col":25,"obligation":"E0819","fix":{"message":"a proof computes without limits, so a value built in it (by arithmetic or a `spec fn`) is in a machine type only once that is proved: state its range before this call, for a `spec fn` by a lemma whose `ensures` bounds the result"}}
 {"code":"E0811","severity":"error","message":"argument `&v[i..j]` of `lef::counted` may be outside `&[u32]` in `lef::bad_subslice_code`: solver could not decide (smt tactic failed to show goal to be sat/unsat (incomplete (theory array)))","file":"fail/lemma_elements.bmb","line":96,"col":21,"end_line":96,"end_col":29,"obligation":"E0819","fix":{"message":"a proof computes without limits, so a value built in it (by arithmetic or a `spec fn`) is in a machine type only once that is proved: state its range before this call, for a `spec fn` by a lemma whose `ensures` bounds the result"}}
-{"code":"E0819","severity":"error","message":"argument `v[k].w` of `lef::natural` may be outside `u32` in `lef::bad_wide`; counterexample: v = [P { n: 0, w: 4294967296, o: O::A(0) }] (len 1), k = 0","file":"fail/lemma_elements.bmb","line":105,"col":17,"end_line":105,"end_col":23,"fix":{"message":"a proof computes without limits, so a value built in it (by arithmetic or a `spec fn`) is in a machine type only once that is proved: state its range before this call, for a `spec fn` by a lemma whose `ensures` bounds the result"}}
+{"code":"E0819","severity":"error","message":"argument `v[k].w` of `lef::natural` may be outside `u32` in `lef::bad_wide`; counterexample: v = [P { n: 0, w: 4294967296, o: O::B }] (len 1), k = 0","file":"fail/lemma_elements.bmb","line":105,"col":17,"end_line":105,"end_col":23,"fix":{"message":"a proof computes without limits, so a value built in it (by arithmetic or a `spec fn`) is in a machine type only once that is proved: state its range before this call, for a `spec fn` by a lemma whose `ensures` bounds the result"}}
 {"code":"E0819","severity":"error","message":"argument `v[0].w` of `lef::natural` may be outside `u32` in `lef::bad_wide_code`; counterexample: v = [P { n: 0, w: 4294967296, o: O::B }] (len 1)","file":"fail/lemma_elements.bmb","line":114,"col":21,"end_line":114,"end_col":27,"fix":{"message":"a proof computes without limits, so a value built in it (by arithmetic or a `spec fn`) is in a machine type only once that is proved: state its range before this call, for a `spec fn` by a lemma whose `ensures` bounds the result"}}
 {"def":"lef::bad_array","status":"failed","obligations":3,"failed":1,"rlimit":28410,"rlimit_max":27728}
 {"def":"lef::bad_block","status":"failed","obligations":3,"failed":1,"rlimit":28410,"rlimit_max":27728}
 {"def":"lef::bad_deep","status":"failed","obligations":3,"failed":1,"rlimit":1415,"rlimit_max":615}
 {"def":"lef::bad_element","status":"failed","obligations":2,"failed":1,"rlimit":28037,"rlimit_max":27718}
 {"def":"lef::bad_handed_on","status":"failed","obligations":3,"failed":1,"rlimit":28410,"rlimit_max":27728}
-{"def":"lef::bad_inner_subslice","status":"failed","obligations":2,"failed":1,"rlimit":3017,"rlimit_max":2668}
+{"def":"lef::bad_inner_subslice","status":"failed","obligations":2,"failed":1,"rlimit":3362,"rlimit_max":2957}
 {"def":"lef::bad_nested","status":"failed","obligations":3,"failed":1,"rlimit":28150,"rlimit_max":27690}
-{"def":"lef::bad_payload","status":"failed","obligations":2,"failed":1,"rlimit":914,"rlimit_max":609}
+{"def":"lef::bad_payload","status":"failed","obligations":2,"failed":1,"rlimit":948,"rlimit_max":626}
 {"def":"lef::bad_struct","status":"failed","obligations":2,"failed":1,"rlimit":28113,"rlimit_max":27728}
 {"def":"lef::bad_subslice","status":"failed","obligations":2,"failed":1,"rlimit":2693,"rlimit_max":2353}
 {"def":"lef::bad_subslice_code","status":"failed","obligations":2,"failed":1,"rlimit":2693,"rlimit_max":2353}
-{"def":"lef::bad_wide","status":"failed","obligations":2,"failed":1,"rlimit":835,"rlimit_max":610}
-{"def":"lef::bad_wide_code","status":"failed","obligations":2,"failed":1,"rlimit":700,"rlimit_max":486}
+{"def":"lef::bad_wide","status":"failed","obligations":2,"failed":1,"rlimit":1014,"rlimit_max":776}
+{"def":"lef::bad_wide_code","status":"failed","obligations":2,"failed":1,"rlimit":855,"rlimit_max":628}
 {"def":"lef::byte","status":"verified","obligations":1,"failed":0,"rlimit":412,"rlimit_max":412}
 {"def":"lef::counted","status":"verified","obligations":1,"failed":0,"rlimit":412,"rlimit_max":412}
-{"def":"lef::deep","status":"verified","obligations":1,"failed":0,"rlimit":222,"rlimit_max":222}
-{"def":"lef::first","status":"verified","obligations":1,"failed":0,"rlimit":214,"rlimit_max":214}
-{"def":"lef::handed_on","status":"verified","obligations":2,"failed":0,"rlimit":330,"rlimit_max":208}
-{"def":"lef::in_struct","status":"verified","obligations":1,"failed":0,"rlimit":190,"rlimit_max":190}
+{"def":"lef::deep","status":"verified","obligations":1,"failed":0,"rlimit":270,"rlimit_max":270}
+{"def":"lef::first","status":"verified","obligations":1,"failed":0,"rlimit":243,"rlimit_max":243}
+{"def":"lef::handed_on","status":"verified","obligations":2,"failed":0,"rlimit":359,"rlimit_max":237}
+{"def":"lef::in_struct","status":"verified","obligations":1,"failed":0,"rlimit":227,"rlimit_max":227}
 {"def":"lef::natural","status":"verified","obligations":1,"failed":0,"rlimit":412,"rlimit_max":412}
-{"def":"lef::nested","status":"verified","obligations":1,"failed":0,"rlimit":218,"rlimit_max":218}
+{"def":"lef::nested","status":"verified","obligations":1,"failed":0,"rlimit":239,"rlimit_max":239}
 {"def":"lef::one","status":"verified","obligations":1,"failed":0,"rlimit":186,"rlimit_max":186}

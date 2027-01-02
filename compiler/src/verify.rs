@@ -2877,6 +2877,8 @@ pub struct Enc<'p, 'q> {
     /// The parameters of the `proof fn` proved: every call proves that what
     /// they hold is in its type.
     typed: BTreeSet<String>,
+    /// The field, with its type, that is read of the element translated next.
+    part: Option<(usize, TypeKind)>,
     /// The text values known valid UTF-8 here, bytes and length
     /// (`assume_text`).
     texts: Vec<(String, String)>,
@@ -4057,6 +4059,7 @@ impl<'p, 'q> Enc<'p, 'q> {
             ghost: false,
             coded: BTreeSet::new(),
             typed: BTreeSet::new(),
+            part: None,
             texts: Vec::new(),
             valid_decl: BTreeSet::new(),
             valid_depth: 0,
@@ -4772,11 +4775,29 @@ impl<'p, 'q> Enc<'p, 'q> {
                 self.sub_text(&bv, &lo, &hi)
             }
             ExprKind::Index { base, index } => {
+                let part = self.part.take();
                 let bv = self.spec(base, env, old);
                 let i = self.spec(index, env, old).s();
                 match bv {
                     Val::A { elems, .. } => Val::S(format!("(select {elems} {i})")),
-                    Val::Arr { elem, .. } => select_val(&elem, &i),
+                    Val::Arr { elem, len } => {
+                        let v = select_val(&elem, &i);
+                        // What is read of an element of a typed place is in
+                        // its type here too (ADR-0214); a name of `env` may
+                        // be another value's.
+                        let own = root_var(base).is_some_and(|x| env.get(&x) == self.vars.get(&x));
+                        if own && self.foralls.is_empty() && self.typed_place(base) {
+                            let facts = match (&v, part) {
+                                (Val::Struct(fs), Some((k, t))) => self.leaf_facts(&t, &fs[k]),
+                                _ => self.leaf_facts(&self.ty(e), &v),
+                            };
+                            let f = format!("(=> (and (<= 0 {i}) (< {i} {len})) {})", and(&facts));
+                            if !self.pc.contains(&f) {
+                                self.pc.push(f);
+                            }
+                        }
+                        v
+                    }
                     _ => panic!("index of non-array"),
                 }
             }
@@ -5043,6 +5064,7 @@ impl<'p, 'q> Enc<'p, 'q> {
             ExprKind::Field { base, name } => {
                 let bt = self.ty(base);
                 let k = field_index(&bt, self.prog.t, &name.name);
+                self.part = matches!(base.kind, ExprKind::Index { .. }).then(|| (k, self.ty(e)));
                 match self.spec(base, env, old) {
                     Val::Struct(mut fs) => fs.swap_remove(k),
                     Val::S(x) if dt_struct(&bt, self.prog.t) => {
@@ -5510,16 +5532,8 @@ impl<'p, 'q> Enc<'p, 'q> {
                     Val::Arr { elem, .. } => {
                         // Element ranges hold where an element is read.
                         let v = select_val(&elem, &i);
-                        let et = self.ty(e);
-                        let mut ls = Vec::new();
-                        leaves(&et, self.prog.t, "", &mut ls);
-                        let mut terms = Vec::new();
-                        flatten(&v, &mut terms);
-                        for ((_, leaf), x) in ls.iter().zip(&terms) {
-                            if let Some(f) = leaf.fact(x) {
-                                self.pc.push(f);
-                            }
-                        }
+                        let facts = self.leaf_facts(&self.ty(e), &v);
+                        self.pc.extend(facts);
                         return v;
                     }
                     Val::A { elems, .. } => elems,
@@ -6187,6 +6201,7 @@ impl<'p, 'q> Enc<'p, 'q> {
         }
         self.block(body);
         self.ghost = ghost;
+        self.coded.retain(|_| ghost);
         self.vars.retain(|k, _| before.contains(k));
     }
 
@@ -7506,6 +7521,16 @@ impl<'p, 'q> Enc<'p, 'q> {
             }
             _ => panic!("not a place"),
         }
+    }
+
+    /// The ranges of the integers and lengths that `v` of the type `t` holds.
+    fn leaf_facts(&self, t: &TypeKind, v: &Val) -> Vec<String> {
+        let (mut ls, mut terms) = (Vec::new(), Vec::new());
+        leaves(t, self.prog.t, "", &mut ls);
+        flatten(v, &mut terms);
+        (ls.iter().zip(&terms))
+            .filter_map(|((_, l), x)| l.fact(x))
+            .collect()
     }
 
     /// Whether `e` is a value of code or a lemma's parameter, or a part of

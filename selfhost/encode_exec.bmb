@@ -2314,9 +2314,13 @@ mod encode_exec {
             self.ghost = true;
             if !ghost {
                 self.coded = coded_vars(&before);
+                self.enc.known = before.clone();
             }
             self.block(b, pg, f - 1);
             self.ghost = ghost;
+            if !ghost {
+                self.enc.known = table::new::<encode_terms::Val>();
+            }
             self.vars = retain(&self.vars, &before);
         }
 
@@ -2330,6 +2334,7 @@ mod encode_exec {
                 self.typed.insert(d.params[i].name.name.as_str(), true);
                 let v: encode_terms::Val = sh.v.clone();
                 self.inputs.push(sh);
+                self.enc.known.insert(d.params[i].name.name.as_str(), v.clone());
                 self.bind_var(d.params[i].name.name.as_str(), v);
             }
             let env: table::Table<encode_terms::Val> = self.vars.clone();
@@ -2551,7 +2556,7 @@ mod encode_exec {
                 if k < pl.vals.len() {
                     match &arm.pat.binds[k] {
                         None => {},
-                        Some(id) => { self.coded.insert(id.name.as_str(), coded); self.typed.insert(id.name.as_str(), typed && !coded); self.bind_var(id.name.as_str(), pl.vals[k].clone()); },
+                        Some(id) => { self.coded.insert(id.name.as_str(), coded); self.typed.insert(id.name.as_str(), typed && !coded); self.enc.known.insert(id.name.as_str(), if coded || typed { pl.vals[k].clone() } else { encode_terms::Val::Unit }); self.bind_var(id.name.as_str(), pl.vals[k].clone()); },
                     }
                 }
             }
@@ -2604,7 +2609,7 @@ mod encode_exec {
                 return;
             }
             match s {
-                ast::Stmt::Let(sl) => { if self.ghost { let genv: table::Table<encode_terms::Val> = self.vars.clone(); let gwas: table::Table<encode_terms::Val> = self.was.clone(); let gv: encode_terms::Val = self.enc.spec_expr(&sl.init, &genv, &gwas, pg, 100000); self.coded.insert(sl.name.name.as_str(), false); self.typed.insert(sl.name.name.as_str(), false); self.bind_var(sl.name.name.as_str(), gv); } else { let v: encode_terms::Val = self.eval(&sl.init, pg, f - 1); self.bind_var(sl.name.name.as_str(), v); } },
+                ast::Stmt::Let(sl) => { if self.ghost { let genv: table::Table<encode_terms::Val> = self.vars.clone(); let gwas: table::Table<encode_terms::Val> = self.was.clone(); let gv: encode_terms::Val = self.enc.spec_expr(&sl.init, &genv, &gwas, pg, 100000); self.coded.insert(sl.name.name.as_str(), false); self.typed.insert(sl.name.name.as_str(), false); self.enc.known.insert(sl.name.name.as_str(), encode_terms::Val::Unit); self.bind_var(sl.name.name.as_str(), gv); } else { let v: encode_terms::Val = self.eval(&sl.init, pg, f - 1); self.bind_var(sl.name.name.as_str(), v); } },
                 ast::Stmt::Assign(sa) => { let av: encode_terms::Val = self.eval(&sa.value, pg, f - 1); self.write_place(&sa.target, &av, true, pg, f - 1); },
                 ast::Stmt::While(w) => { let wc: Option<ast::Expr> = Some(w.cond.clone()); let ws: Option<ForStep> = None; self.loop_core(&w.label, &wc, w.invariants.as_slice(), &w.measure, &w.body, &ws, w.span, pg, f - 1); },
                 ast::Stmt::For(fo) => self.stmt_for(fo, pg, f - 1),
