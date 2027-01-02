@@ -7,6 +7,7 @@ compiler/tests/data/std_intern_diff.bmb
 compiler/tests/data/std_num_diff.bmb
 compiler/tests/data/std_sha256_diff.bmb
 compiler/tests/data/std_slice_diff.bmb
+compiler/tests/data/std_utf8_diff.bmb
 compiler/tests/data/std_str_diff.bmb
 compiler/tests/data/std_text_keys_diff.bmb
 lib/std/base64.bmb

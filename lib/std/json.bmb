@@ -1673,13 +1673,13 @@ mod json {
         x.len() == y.len() + 1 && x[y.len()] == n && (forall|d: usize| d < y.len() ==> #[trigger] x[d] == y[d])
     }
 
-    #[summary("`s` as a JSON string, as `push_string` writes it. The buffer has room from the start for a text with nothing to escape")]
+    #[summary("`s` as a JSON string, as `push_string` writes it. The buffer has room from the start for a text with few bytes to escape")]
     #[effects(alloc)]
     fn quote(s: &str) -> (r: String)
         ensures quote_grew(r.as_str(), "", s), string_at(r.as_bytes(), 0, s.as_bytes()),
     {
         let n: usize = if s.len() < 4611686018427387904 {
-            s.len() + 2
+            s.len() + s.len() / 8 + 16
         } else {
             s.len()
         };
