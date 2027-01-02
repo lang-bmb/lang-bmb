@@ -41,6 +41,25 @@ mod prove {
         }
     }
 
+    #[summary("The names to add to `#[uses(..)]` for a failed obligation of the definition at path (stage0's advised): the spec fns hidden from it, without the recursive ones when it is a spec fn itself, whose termination proof sees no recursive definition")]
+    #[effects(alloc)]
+    fn advised(pg: &encode_spec::Prog, path: &str, revealed: &[encode_terms::Pair], text: &str, unit: &str) -> Vec<String> {
+        let hidden: Vec<String> = hidden_predicates(pg, revealed, text, unit);
+        let ends: bool = match pg.defs.find(path) {
+            None => false,
+            Some(at) => body::is_spec(pg.defs.items[at].d.kind),
+        };
+        let mut out: Vec<String> = Vec::new();
+        for i in 0..hidden.len()
+            invariant 0 <= i && i <= hidden.len(),
+        {
+            if !(ends && (pg.recursive.has(hidden[i].as_str()) || pg.recursive.has(types::cat3(unit, "::", hidden[i].as_str()).as_str()))) {
+                out.push(hidden[i].clone());
+            }
+        }
+        out
+    }
+
     #[summary("The solver's verdict r as an Ans: kind 0 for unsat and for nothing else (ADR-0153, P1)")]
     #[effects(alloc)]
     fn ans_of(r: Result<solver::Answer, String>) -> (a: Ans)
@@ -358,7 +377,7 @@ mod prove {
                 Err(why) => { let exact: String = model::f64_interpreted(answered.as_str()); let mut ps7: Vec<String> = Vec::new(); ps7.push(exact.clone()); let a7: Ans = asked(sol, ps7.as_slice()); if a7.kind == 1 { model::f64_model_check(sol, exact.as_str()) } else if a7.kind == 0 { Err(String::from("it holds with IEEE 754 arithmetic, which only `by (bit_vector)` uses")) } else { Err(why) } },
             };
             match confirmed {
-                Ok(u1) => { let cex: String = model::counterexample(sol, shown.as_slice(), &pg.pr.t, names); let hidden: Vec<encode_terms::Pair> = hidden_pairs(pg, cx.axioms.as_slice(), types::cat2(pl.q.as_str(), pl.relevant.as_str()).as_str(), unit); let rnames: Vec<String> = results_named(pg, pl.q.as_str(), pl.relevant.as_str(), unit); if cex.len() > 0 && (hidden.len() > 0 || rnames.len() > 0) && opts.jobs.len() == 0 { let mut ticked: Vec<String> = Vec::new(); let seen: Vec<String> = names_once(hidden.as_slice()); for h in 0..seen.len() invariant 0 <= h && h <= seen.len(), { ticked.push(types::cat3("`", seen[h].as_str(), "`")); } for rn in 0..rnames.len() invariant 0 <= rn && rn <= rnames.len(), { ticked.push(types::cat3("the result of `", rnames[rn].as_str(), "`")); } msg.push_str(types::cat3("; counterexample with ", encode_terms::join(ticked.as_slice(), ", ").as_str(), " unknown: ").as_str()); msg.push_str(cex.as_str()); let inst: String = match encode_query::retry_script(cx, pl.decls.as_str(), pg, pl.q.as_str()) { None => String::new(), Some(r9) => r9.inst.clone(), }; let assumed: Vec<String> = model::assumed(sol, answered.as_str(), inst.as_str(), hidden.as_slice(), pg, shown.as_slice()); if assumed.len() > 0 { msg.push_str(", assuming "); msg.push_str(encode_terms::join(assumed.as_slice(), ", ").as_str()); } } else if cex.len() > 0 { msg.push_str("; counterexample: "); msg.push_str(cex.as_str()); } if cex.len() > 0 && !bounded_found && opts.jobs.len() == 0 { msg.push_str(outside(sol, cx, pg, pl, false).as_str()); } if bounded_found { msg.push_str(" (found by the search within |integers| <= 8, lengths <= 4, after the solver could not decide)"); } let hint: Vec<String> = hidden_predicates(pg, cx.axioms.as_slice(), types::cat2(pl.q.as_str(), pl.relevant.as_str()).as_str(), unit); let d: diag::Diag = with_range(with_results(with_hint(diag::new(o.code.as_str(), o.span, msg.as_str()), hint.as_slice(), false), rnames.as_slice()), o.code.as_str()); let plain: bool = no_fix(&d); if plain && o.code == "E0820" { diags.push(diag::fix(d, "check `s.is_char_boundary(a) && s.is_char_boundary(b) && a <= b` before `&s[a..b]`, or require it", None)); } else if plain && cex.len() == 0 { diags.push(diag::fix(d, model::no_inputs_help(o.code.as_str()).as_str(), None)); } else { diags.push(d); } },
+                Ok(u1) => { let cex: String = model::counterexample(sol, shown.as_slice(), &pg.pr.t, names); let hidden: Vec<encode_terms::Pair> = hidden_pairs(pg, cx.axioms.as_slice(), types::cat2(pl.q.as_str(), pl.relevant.as_str()).as_str(), unit); let rnames: Vec<String> = results_named(pg, pl.q.as_str(), pl.relevant.as_str(), unit); if cex.len() > 0 && (hidden.len() > 0 || rnames.len() > 0) && opts.jobs.len() == 0 { let mut ticked: Vec<String> = Vec::new(); let seen: Vec<String> = names_once(hidden.as_slice()); for h in 0..seen.len() invariant 0 <= h && h <= seen.len(), { ticked.push(types::cat3("`", seen[h].as_str(), "`")); } for rn in 0..rnames.len() invariant 0 <= rn && rn <= rnames.len(), { ticked.push(types::cat3("the result of `", rnames[rn].as_str(), "`")); } msg.push_str(types::cat3("; counterexample with ", encode_terms::join(ticked.as_slice(), ", ").as_str(), " unknown: ").as_str()); msg.push_str(cex.as_str()); let inst: String = match encode_query::retry_script(cx, pl.decls.as_str(), pg, pl.q.as_str()) { None => String::new(), Some(r9) => r9.inst.clone(), }; let assumed: Vec<String> = model::assumed(sol, answered.as_str(), inst.as_str(), hidden.as_slice(), pg, shown.as_slice()); if assumed.len() > 0 { msg.push_str(", assuming "); msg.push_str(encode_terms::join(assumed.as_slice(), ", ").as_str()); } } else if cex.len() > 0 { msg.push_str("; counterexample: "); msg.push_str(cex.as_str()); } if cex.len() > 0 && !bounded_found && opts.jobs.len() == 0 { msg.push_str(outside(sol, cx, pg, pl, false).as_str()); } if bounded_found { msg.push_str(" (found by the search within |integers| <= 8, lengths <= 4, after the solver could not decide)"); } let hint: Vec<String> = advised(pg, path, cx.axioms.as_slice(), types::cat2(pl.q.as_str(), pl.relevant.as_str()).as_str(), unit); let d: diag::Diag = with_range(with_results(with_hint(diag::new(o.code.as_str(), o.span, msg.as_str()), hint.as_slice(), false), rnames.as_slice()), o.code.as_str()); let plain: bool = no_fix(&d); if plain && o.code == "E0820" { diags.push(diag::fix(d, "check `s.is_char_boundary(a) && s.is_char_boundary(b) && a <= b` before `&s[a..b]`, or require it", None)); } else if plain && cex.len() == 0 { diags.push(diag::fix(d, model::no_inputs_help(o.code.as_str()).as_str(), None)); } else { diags.push(d); } },
                 Err(why2) => diags.push(f64_undecided(o, path, why2.as_str())),
             }
             return v;
@@ -383,7 +402,7 @@ mod prove {
                 None
             };
             let d2: diag::Diag = diag::Diag { code: String::from("E0811"), span: o.span, message: msg, fix: None, obligation: Some(o.code.clone()), bounded: bound, first: None };
-            let hint2: Vec<String> = hidden_predicates(pg, cx.axioms.as_slice(), types::cat2(pl.q.as_str(), pl.relevant.as_str()).as_str(), unit);
+            let hint2: Vec<String> = advised(pg, path, cx.axioms.as_slice(), types::cat2(pl.q.as_str(), pl.relevant.as_str()).as_str(), unit);
             let tables2: Vec<String> = tables_in(pg, cx.axioms.as_slice(), pl.relevant.as_str());
             diags.push(with_tables(with_range(with_hint(d2, hint2.as_slice(), has_nonlinear_product(types::cat2(pl.q.as_str(), pl.relevant.as_str()).as_str())), o.code.as_str()), tables2.as_slice()));
             return v;

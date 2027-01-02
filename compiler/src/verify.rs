@@ -11092,6 +11092,18 @@ fn verify_pass(
                 names.dedup();
                 names
             };
+            // Those to add to `#[uses]`: a termination proof sees no recursive
+            // definition, named there or not.
+            let advised = || {
+                let unseen = |n: &String| {
+                    d.f.kind == FnKind::Spec
+                        && (t.recursive.contains_key(n)
+                            || t.recursive.contains_key(&format!("{}::{n}", d.mod_path)))
+                };
+                let mut names = hint_of(&hidden_of());
+                names.retain(|n| !unseen(n));
+                names
+            };
             // The executable functions whose result symbol the query holds
             // (ADR-0177): unknown but for "equal arguments, equal results".
             let results: Vec<String> = result_syms
@@ -11601,7 +11613,7 @@ fn verify_pass(
                                     " (found by the search within |integers| <= {BOUND}, lengths <= {BOUND_LEN}, after the solver could not decide)"
                                 ));
                             }
-                            let d = with_hint(Diag::new(o.code, o.span, msg), &hint, false);
+                            let d = with_hint(Diag::new(o.code, o.span, msg), &advised(), false);
                             let d = with_range(with_results(d, &results), o.code);
                             // A slice off the boundaries (ADR-0050 §2): the guard that proves it.
                             diags.push(if d.fix.is_none() && o.code == "E0820" {
@@ -11638,9 +11650,8 @@ fn verify_pass(
                     if bounded_none {
                         d.bounded = Some((BOUND, BOUND_LEN));
                     }
-                    let hint: Vec<String> = hint_of(&hidden_of());
                     let nonlinear = has_nonlinear_product(&format!("{q}{relevant_text}"));
-                    let d = with_range(with_hint(d, &hint, nonlinear), o.code);
+                    let d = with_range(with_hint(d, &advised(), nonlinear), o.code);
                     diags.push(with_tables(d, &tables_of()));
                 }
                 // The resource limit can also stop a command before `check-sat`.

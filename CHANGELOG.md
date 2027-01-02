@@ -38,6 +38,7 @@ The language surface carries its own version, apart from the compiler crate's.
 ### Compiler
 
 - **A false proof is refused.** What the right side of `&&` or `||` changed was taken as changed also where the right side did not run: after `if a && is_some(v.pop()) {}` the proof had one element fewer even when `a` was false. It now has the value of before there, as after an `if`. The fault was there from the first proof gate on; no code of the library, the port, the benchmarks or the packages had it in a proof. A right side that calls a function with a `&mut` argument was refused too often for the same reason, and no longer is.
+- The advice for a termination proof that fails no longer asks to add a recursive `spec fn` to `#[uses(..)]`: that proof sees no recursive definition, so the same advice came again after it was followed.
 - The termination proof of a recursive `spec fn` sees the definitions named in its `#[uses(..)]`, but for those that are recursive themselves. The refusal had told the writer to add names there, which changed nothing.
 - A proof left undecided says when its question holds every element of a table of 256 or more, and how to keep the table out of it. The reason could only be found by reading the query.
 - A table that is a const is the same value to code and to proofs. A lemma about `&TABLE[0..n]` did not reach the slice that code passes when the table was long, so a table of 1,400 entries could not be used with what was proved of it.

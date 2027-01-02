@@ -1630,6 +1630,10 @@
    "out": "1dc2174b1b3f0f2c",
    "src": "4e1c14537bcc07c1"
   },
+  "tests/verify/fail/spec_uses_recursive.bmb": {
+   "out": "8c38ad076c785a1c",
+   "src": "cced3e47eb025fc4"
+  },
   "tests/verify/fail/string_lengths.bmb": {
    "out": "8e613f8700f3779b",
    "src": "d688c70569191e50"

@@ -1,0 +1,5 @@
+{"code":"E0813","severity":"error","message":"recursive call to `spec_uses_recursive::walk` may not decrease its `decreases` measure in `spec_uses_recursive::walk`","file":"fail/spec_uses_recursive.bmb","line":24,"col":13,"end_line":24,"end_col":30,"fix":{"message":"the recursive call's `decreases` value must be below this call's and not below 0; with the same arguments it is the same"}}
+{"code":"E0813","severity":"error","message":"recursive call to `spec_uses_recursive::walk_half` may not decrease its `decreases` measure in `spec_uses_recursive::walk_half`","file":"fail/spec_uses_recursive.bmb","line":34,"col":13,"end_line":34,"end_col":45,"fix":{"message":"the proof sees `half` only by name; if the failure depends on its definition, add to #[uses(half)]"}}
+{"def":"spec_uses_recursive::size","status":"verified","obligations":1,"failed":0,"rlimit":146,"rlimit_max":146}
+{"def":"spec_uses_recursive::walk","status":"failed","obligations":1,"failed":1,"rlimit":354,"rlimit_max":354}
+{"def":"spec_uses_recursive::walk_half","status":"failed","obligations":1,"failed":1,"rlimit":692,"rlimit_max":692}
