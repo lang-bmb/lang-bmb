@@ -590,12 +590,32 @@
    "kind": "result changed",
    "name": "tests/run/std_slice.bmb",
    "reason": "std::slice merges keys of a few runs (`few_turns`), and the language is the same"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_json.bmb",
+   "reason": "std::utf8 goes over runs of sequences of two and of three bytes in loops of their own: the program reads the library's new definitions, and the language is the same"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_str.bmb",
+   "reason": "std::utf8 goes over runs of sequences of two and of three bytes in loops of their own: the program reads the library's new definitions, and the language is the same"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/verify/fail/pushed_char.bmb",
+   "reason": "std::utf8 goes over runs of sequences of two and of three bytes in loops of their own: the program reads the library's new definitions, and the language is the same"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/verify/pass/pushed_char.bmb",
+   "reason": "std::utf8 goes over runs of sequences of two and of three bytes in loops of their own: the program reads the library's new definitions, and the language is the same"
   }
  ],
  "programs": {
   "lib/std": {
-   "out": "78b2d70444b80e22",
-   "src": "cd9e2af216371ce2"
+   "out": "a85c1d4e004dcd4a",
+   "src": "eaa943fa3dd5016a"
   },
   "tests/check/err/arith_methods.bmb": {
    "out": "0316b2e9f7cbdc81",
@@ -1258,7 +1278,7 @@
    "src": "95ba6f81a6925d5c"
   },
   "tests/run/std_json.bmb": {
-   "out": "c5df67dba59fae1b",
+   "out": "636731fe9f0005d9",
    "src": "c9f0ce07ea273fde"
   },
   "tests/run/std_moved_values.bmb": {
@@ -1274,7 +1294,7 @@
    "src": "2b82eb5ba9bb733f"
   },
   "tests/run/std_str.bmb": {
-   "out": "b8ed3ec570b5d5b4",
+   "out": "5fd8aaa19997d2c2",
    "src": "f685a34c5a94f9b4"
   },
   "tests/run/std_text_keys.bmb": {
@@ -1554,7 +1574,7 @@
    "src": "393b54eb925d4a53"
   },
   "tests/verify/fail/pushed_char.bmb": {
-   "out": "566efdca585f7219",
+   "out": "7f3c530811dcd70f",
    "src": "f272c6b30b02f725"
   },
   "tests/verify/fail/ranges.bmb": {
@@ -1890,7 +1910,7 @@
    "src": "8d07cb3394d0ab17"
   },
   "tests/verify/pass/pushed_char.bmb": {
-   "out": "e14cd85039029bc8",
+   "out": "69d4bc41fe2c26b1",
    "src": "613fd8165e315d6b"
   },
   "tests/verify/pass/range_instances.bmb": {

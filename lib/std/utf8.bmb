@@ -397,8 +397,114 @@ mod utf8 {
         }
     }
 
+    spec fn three_lead(s: &[u8], i: usize) -> bool {
+        i + 4 <= s.len() && 225 <= s[i] && s[i] <= 239
+    }
+
+    #[summary("Goes over sequences of three bytes from `i` on, each with the byte of ASCII after it when there is one: words of Hangul or Kana with a space between are one run. `i` itself when it starts none")]
+    #[effects(pure)]
+    #[uses(cont, parses, second3, seq_len, valid_upto)]
+    fn threes(s: &[u8], i: usize) -> (r: usize)
+        requires valid_upto(s, i), three_lead(s, i),
+        ensures valid_upto(s, r), i <= r, r == i ==> seq_len(s, i) == 0,
+    {
+        let mut k: usize = i;
+        let mut alone: usize = 0;
+        while s.len() - k >= 4 && s[k] >= 225 && s[k] <= 239
+            invariant i <= k, valid_upto(s, k),
+            decreases s.len() - k,
+        {
+            let most: u8 = if s[k] == 237 {
+                159
+            } else {
+                191
+            };
+            if s[k + 1] < 128 || s[k + 1] > most || s[k + 2] < 128 || s[k + 2] > 191 {
+                return k;
+            }
+            let one: usize = if s[k + 3] < 128 {
+                1
+            } else {
+                0
+            };
+            proof {
+                parses_extend(s, 0, k);
+                if one == 1 {
+                    parses_extend(s, 0, k + 3);
+                }
+            }
+            k = k + 3 + one;
+            alone = if one == 1 {
+                0
+            } else if alone < 8 {
+                alone + 1
+            } else {
+                8
+            };
+            if alone == 8 {
+                k = threes_only(s, k);
+            }
+        }
+        k
+    }
+
+    #[summary("Goes over sequences of three bytes from `i` on, with no byte of ASCII between: in long runs the next place does not wait for a byte to be read")]
+    #[effects(pure)]
+    #[uses(cont, parses, second3, seq_len, valid_upto)]
+    fn threes_only(s: &[u8], i: usize) -> (r: usize)
+        requires valid_upto(s, i),
+        ensures valid_upto(s, r), i <= r,
+    {
+        let mut k: usize = i;
+        while s.len() - k >= 3 && s[k] >= 225 && s[k] <= 239 && s[k] != 237 && s[k + 1] >= 128 && s[k + 1] <= 191 && s[k + 2] >= 128 && s[k + 2] <= 191
+            invariant i <= k, valid_upto(s, k),
+            decreases s.len() - k,
+        {
+            proof {
+                parses_extend(s, 0, k);
+            }
+            k = k + 3;
+        }
+        k
+    }
+
     spec fn two_ends(s: &[u8], a: usize, r: usize, n: usize) -> bool {
         a <= r && r < n && parses(s, a, r) && parses(s, a, n)
+    }
+
+    spec fn two_lead(s: &[u8], i: usize) -> bool {
+        i + 3 <= s.len() && 194 <= s[i] && s[i] <= 223
+    }
+
+    #[summary("Goes over sequences of two bytes from `i` on, each with the byte of ASCII after it when there is one. `i` itself when it starts none")]
+    #[effects(pure)]
+    #[uses(cont, parses, seq_len, valid_upto)]
+    fn twos(s: &[u8], i: usize) -> (r: usize)
+        requires valid_upto(s, i), two_lead(s, i),
+        ensures valid_upto(s, r), i <= r, r == i ==> seq_len(s, i) == 0,
+    {
+        let mut k: usize = i;
+        while s.len() - k >= 3 && s[k] >= 194 && s[k] <= 223
+            invariant i <= k, valid_upto(s, k),
+            decreases s.len() - k,
+        {
+            if s[k + 1] < 128 || s[k + 1] > 191 {
+                return k;
+            }
+            let one: usize = if s[k + 2] < 128 {
+                1
+            } else {
+                0
+            };
+            proof {
+                parses_extend(s, 0, k);
+                if one == 1 {
+                    parses_extend(s, 0, k + 2);
+                }
+            }
+            k = k + 2 + one;
+        }
+        k
     }
 
     spec fn valid(s: &[u8]) -> bool {
@@ -436,6 +542,20 @@ mod utf8 {
                     }
                     i = i + 128;
                 }
+            } else if s.len() - i >= 4 && s[i] >= 225 && s[i] <= 239 {
+                let n: usize = threes(s, i);
+                if n == i {
+                    break;
+                }
+                look = true;
+                i = n;
+            } else if s.len() - i >= 3 && s[i] >= 194 && s[i] <= 223 {
+                let n: usize = twos(s, i);
+                if n == i {
+                    break;
+                }
+                look = true;
+                i = n;
             } else {
                 let w: usize = width(s, i);
                 if w == 0 {
