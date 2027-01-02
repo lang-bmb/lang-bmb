@@ -630,12 +630,27 @@
    "kind": "result changed",
    "name": "tests/run/std_intern.bmb",
    "reason": "the test interns enough texts for the hash table of std::intern to grow several times"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/verify/fail/pushed_char.bmb",
+   "reason": "std::bytes::eq compares 32 bytes at a time with a helper of its own, so its proof is another; the contract is the same"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/verify/pass/pushed_char.bmb",
+   "reason": "std::bytes::eq compares 32 bytes at a time with a helper of its own, so its proof is another; the contract is the same"
+  },
+  {
+   "kind": "result changed",
+   "name": "tests/run/std_str.bmb",
+   "reason": "std::bytes::eq compares 32 bytes at a time with a helper of its own, so its proof is another; the contract is the same"
   }
  ],
  "programs": {
   "lib/std": {
-   "out": "b8e1b15bbe576aa0",
-   "src": "a224d5c2e17cff81"
+   "out": "404344d473019322",
+   "src": "db9fcfc8464c2839"
   },
   "tests/check/err/arith_methods.bmb": {
    "out": "0316b2e9f7cbdc81",
@@ -1314,7 +1329,7 @@
    "src": "2b82eb5ba9bb733f"
   },
   "tests/run/std_str.bmb": {
-   "out": "5fd8aaa19997d2c2",
+   "out": "b3c3998d4b877b71",
    "src": "f685a34c5a94f9b4"
   },
   "tests/run/std_text_keys.bmb": {
@@ -1598,7 +1613,7 @@
    "src": "393b54eb925d4a53"
   },
   "tests/verify/fail/pushed_char.bmb": {
-   "out": "7f3c530811dcd70f",
+   "out": "619c88422be22a39",
    "src": "f272c6b30b02f725"
   },
   "tests/verify/fail/ranges.bmb": {
@@ -1942,7 +1957,7 @@
    "src": "8d07cb3394d0ab17"
   },
   "tests/verify/pass/pushed_char.bmb": {
-   "out": "69d4bc41fe2c26b1",
+   "out": "89dd48446a125f53",
    "src": "613fd8165e315d6b"
   },
   "tests/verify/pass/range_instances.bmb": {

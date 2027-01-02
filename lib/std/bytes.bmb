@@ -90,23 +90,53 @@ mod bytes {
         if a.len() != b.len() {
             false
         } else {
-            let mut ok: bool = true;
+            let n: usize = a.len();
             let mut i: usize = 0;
-            while i < a.len() && ok
-                invariant i <= a.len(), a.len() == b.len(), scan(ok, a, b, i),
-                decreases a.len() - i,
+            if n >= 32 {
+                while n - i > 32
+                    invariant 32 <= n, i < n, n == a.len(), a.len() == b.len(), same_upto(a, b, i),
+                    decreases n - i,
+                {
+                    if !eq_run(a, b, i) {
+                        return false;
+                    }
+                    i = i + 32;
+                }
+                return eq_run(a, b, n - 32);
+            }
+            while i < n
+                invariant i <= n, n == a.len(), a.len() == b.len(), same_upto(a, b, i),
+                decreases n - i,
             {
                 if a[i] != b[i] {
-                    ok = false;
+                    return false;
                 }
                 i = i + 1;
             }
-            ok
+            true
         }
     }
 
     spec fn eq_result(r: bool, a: &[u8], b: &[u8]) -> bool {
         r && same(a, b) || !r && !same(a, b)
+    }
+
+    #[summary("Whether `a` and `b`, the same before `i`, are the same in the 32 bytes from there too. Every one of them is looked at, so that the compiler can compare 16 with one instruction")]
+    #[effects(pure)]
+    #[uses(same_upto)]
+    fn eq_run(a: &[u8], b: &[u8], i: usize) -> (r: bool)
+        requires i + 32 <= a.len(), a.len() == b.len(), same_upto(a, b, i),
+        ensures r ==> same_upto(a, b, i + 32), !r ==> !same_upto(a, b, a.len()),
+    {
+        let mut ok: bool = true;
+        for k in 0..STEP
+            invariant i + 32 <= a.len(), a.len() == b.len(), ok ==> same_upto(a, b, i + k), !ok ==> !same_upto(a, b, a.len()),
+        {
+            if a[i + k] != b[i + k] {
+                ok = false;
+            }
+        }
+        ok
     }
 
     #[summary("Appends `s` (Rust `extend_from_slice`)")]
@@ -316,10 +346,6 @@ mod bytes {
         n <= a.len() && n <= b.len() && (forall|k: usize| k < n ==> #[trigger] a[k] == b[k])
     }
 
-    spec fn scan(ok: bool, a: &[u8], b: &[u8], i: usize) -> bool {
-        ok && same_upto(a, b, i) || !ok && 0 < i && i <= a.len() && i <= b.len() && a[i - 1] != b[i - 1]
-    }
-
     #[summary("The byte before `i` is not a digit, or the digits before `i` do not fit a `u64`")]
     spec fn spoilt(s: &[u8], i: usize) -> bool {
         0 < i && i <= s.len() && (!digit(s[i - 1]) || digits(s, i) && dec(s, i) > 18446744073709551615)
@@ -343,25 +369,14 @@ mod bytes {
 
     #[summary("Whether `s` starts with `p`")]
     #[effects(pure)]
-    #[uses(prefix, same_upto)]
+    #[uses(eq_result, prefix, same, same_upto)]
     fn starts_with(s: &[u8], p: &[u8]) -> (r: bool)
         ensures prefix_result(r, s, p),
     {
         if p.len() > s.len() {
             false
         } else {
-            let mut ok: bool = true;
-            let mut i: usize = 0;
-            while i < p.len() && ok
-                invariant i <= p.len(), p.len() <= s.len(), scan(ok, s, p, i),
-                decreases p.len() - i,
-            {
-                if s[i] != p[i] {
-                    ok = false;
-                }
-                i = i + 1;
-            }
-            ok
+            eq(&s[0..p.len()], p)
         }
     }
 

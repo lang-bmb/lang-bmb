@@ -59,6 +59,35 @@ mod app {
         print_bytes(out.as_slice());
     }
 
+    // Every length up to 100 and every place of the one byte that differs:
+    // blocks of 32 bytes are compared at once, and the last block overlaps.
+    #[effects(alloc, io)]
+    fn lengths() -> () {
+        let mut wrong: u64 = 0;
+        let most: usize = 101;
+        for n in 0..most {
+            let mut a: Vec<u8> = Vec::new();
+            a.resize(n, 7);
+            let mut long: Vec<u8> = a.clone();
+            long.push(9);
+            if !std::bytes::eq(a.as_slice(), a.as_slice()) || !std::bytes::starts_with(long.as_slice(), a.as_slice()) || std::bytes::eq(long.as_slice(), a.as_slice()) || std::bytes::starts_with(a.as_slice(), long.as_slice()) {
+                wrong = wrong.wrapping_add(1);
+            }
+            for d in 0..n {
+                let mut b: Vec<u8> = a.clone();
+                if d < b.len() {
+                    b[d] = 8;
+                }
+                if std::bytes::eq(a.as_slice(), b.as_slice()) || std::bytes::starts_with(long.as_slice(), b.as_slice()) {
+                    wrong = wrong.wrapping_add(1);
+                }
+            }
+        }
+        if wrong == 0 {
+            print_bytes(b"every length\n");
+        }
+    }
+
     #[effects(alloc, io)]
     #[uses(short, std::bytes::room, std::bytes::grew_by, std::bytes::kept, std::bytes::fits, std::bytes::appended, std::bytes::copied)]
     fn main() -> () {
@@ -75,6 +104,7 @@ mod app {
         if std::bytes::starts_with(b"bytes", b"by") && !std::bytes::starts_with(b"by", b"bytes") {
             print_bytes(b"prefix\n");
         }
+        lengths();
         signed();
     }
 }
