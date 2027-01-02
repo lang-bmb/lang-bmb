@@ -1780,6 +1780,10 @@
    "out": "e727a36e6c528ab6",
    "src": "93905e66e1b67d68"
   },
+  "tests/verify/pass/char_range.bmb": {
+   "out": "a8e684d84343091c",
+   "src": "4e8f8d9e36e666ed"
+  },
   "tests/verify/pass/closure_context.bmb": {
    "out": "e10e2e43c622d9e9",
    "src": "b11061fdeab38da4"

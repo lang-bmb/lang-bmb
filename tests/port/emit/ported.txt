@@ -557,6 +557,7 @@ tests/verify/pass/bits.bmb
 tests/verify/pass/boxes.bmb
 tests/verify/pass/byte_round_trips.bmb
 tests/verify/pass/bytes.bmb
+tests/verify/pass/char_range.bmb
 tests/verify/pass/closure_context.bmb
 tests/verify/pass/closure_facts.bmb
 tests/verify/pass/conditions.bmb
